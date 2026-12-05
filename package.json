@@ -2,7 +2,7 @@
   "name": "conclave",
   "version": "1.52.0",
   "description": "Self-hosted mission control for AI coding agents: run Claude Code, Codex, OpenCode, Gemini, DeepSeek, Grok and more 24/7 in tmux, from any device.",
-  "mcpName": "io.github.arkiven4/conclave",
+  "mcpName": "io.github.Mentari-Studio/conclave",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -172,12 +172,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/arkiven4/conclave.git"
+    "url": "git+https://github.com/Mentari-Studio/conclave.git"
   },
   "bugs": {
-    "url": "https://github.com/arkiven4/conclave/issues"
+    "url": "https://github.com/Mentari-Studio/conclave/issues"
   },
-  "homepage": "https://github.com/arkiven4/conclave",
+  "homepage": "https://github.com/Mentari-Studio/conclave",
   "files": [
     "dist",
     "scripts/postinstall.js",

@@ -69,7 +69,7 @@ You need **Linux or macOS**, and:
 **1. Clone and run setup**
 
 ```bash
-git clone https://github.com/arkiven4/conclave.git
+git clone https://github.com/Mentari-Studio/conclave.git
 cd conclave
 npm run setup
 ```
@@ -93,7 +93,7 @@ node dist/index.js service install
 You need **Docker + Docker Compose v2**.
 
 ```bash
-git clone https://github.com/arkiven4/conclave.git
+git clone https://github.com/Mentari-Studio/conclave.git
 cd conclave
 bash docker/Start-Conclave.sh
 ```
