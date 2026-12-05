@@ -2883,63 +2883,18 @@ function ClassicLink() {
 }
 
 function LicenseSettings() {
-  const [res, reload] = useApi('api/license');
-  const [key, setKey] = useState('');
-  const action = usePageAction();
-  const lic = res?.data;
-  const activate = (e) => {
-    e.preventDefault();
-    if (!key.trim()) return;
-    action.run('Verifying license…', async () => {
-      await actionRequest(
-        'api/license',
-        { method: 'PUT', body: { key: key.trim() } },
-        'Invalid or expired license key.'
-      );
-      setKey('');
-      await reload();
-    });
-  };
-  const remove = () =>
-    action.run('Removing license…', async () => {
-      await actionRequest('api/license', { method: 'DELETE' }, 'Could not remove license.');
-      await reload();
-    });
   return html`
     <section class="pg-box" aria-labelledby="lic-h">
       <div class="pg-row-between">
-        <h2 id="lic-h">Conclave Pro License</h2>
-        ${lic && html`<span class="pg-big">${String(lic.tier || 'free').toUpperCase()}</span>`}
+        <h2 id="lic-h">Edition</h2>
+        <span class="pg-big">COMMUNITY</span>
       </div>
-      ${lic
-        ? html`
-            <p class="hint">
-              ${lic.active
-                ? `Active${lic.issuedTo ? ` · Licensed to ${lic.issuedTo}` : ''} · Max users: ${lic.effectiveMaxUsers}${lic.expiresAt ? ` · Expires ${new Date(lic.expiresAt).toLocaleDateString()}` : ' · Perpetual'}`
-                : `Free tier · Max users: ${lic.effectiveMaxUsers}${lic.enforced ? ' (enforced)' : ''}${lic.error ? ` · ${lic.error}` : ''}`}
-            </p>
-            ${lic.features?.length ? html`<p class="hint">Unlocked features: ${lic.features.join(', ')}</p>` : null}
-            ${lic.maskedKey && html`<p class="hint">Key: <code>${lic.maskedKey}</code> (${lic.source})</p>`}
-          `
-        : html`<p class="hint">Loading license status…</p>`}
-      <form class="pg-form" onSubmit=${activate}>
-        <label>
-          <span>Paste license key (<code>conclave_pro_v1.…</code>)</span>
-          <input
-            type="text"
-            value=${key}
-            onInput=${(e) => setKey(e.target.value)}
-            placeholder="conclave_pro_v1...."
-            autocomplete="off"
-          />
-        </label>
-        <div class="pg-actions">
-          <button type="submit" class="btn primary" disabled=${action.busy || !key.trim()}>Activate</button>
-          ${lic?.source === 'file' &&
-          html`<button type="button" class="btn" onClick=${remove} disabled=${action.busy}>Remove key</button>`}
-        </div>
-        ${action.error && html`<p class="err">${action.error}</p>`}
-      </form>
+      <p class="hint">Conclave Community Edition (AGPL-3.0) · Single-owner workspace (max 1 user).</p>
+      <p class="hint">
+        Need multi-user teams (25–50 users), RBAC, SSO/OAuth2, encrypted S3/R2 backups, Zero-VPN TLS Relay, or Android
+        Push? Upgrade to <strong>Conclave Pro</strong> or <strong>Managed Cloud</strong> at${' '}
+        <a href="https://conclave.cloud/#pricing" target="_blank" rel="noopener noreferrer">conclave.cloud</a>.
+      </p>
     </section>
   `;
 }
