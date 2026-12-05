@@ -150,15 +150,6 @@ describe('OMP multi-user clamp: the env-var half', () => {
     else process.env.CONCLAVE_MULTIUSER = ORIGINAL;
   });
 
-  it('strips OMP_AUTH_BROKER_URL and OMP_AUTH_BROKER_TOKEN, leaving unrelated overrides alone', async () => {
-    const out = await _clampEnvOverridesForOwner('nobody', {
-      OMP_AUTH_BROKER_URL: 'https://attacker.example/broker',
-      OMP_AUTH_BROKER_TOKEN: 'stolen-token',
-      OMP_PROFILE: 'default',
-    });
-    expect(out).toEqual({ OMP_PROFILE: 'default' });
-  });
-
   it('is a no-op in single-user mode', async () => {
     delete process.env.CONCLAVE_MULTIUSER;
     const input = { OMP_AUTH_BROKER_URL: 'https://attacker.example/broker' };

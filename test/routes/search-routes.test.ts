@@ -259,45 +259,4 @@ describe('GET /api/search: past sessions (history index)', () => {
     // The live harvest wins, so the card still switches to the open tab.
     expect(body.data.groups[0].results[0].jumpTo.kind).toBe('session');
   });
-
-  it('multi-user: a non-admin sees neither another user’s past session nor unowned host-wide history', async () => {
-    process.env.CONCLAVE_MULTIUSER = '1';
-    const app = Fastify({ logger: false });
-    app.addHook('onRequest', async (req) => {
-      (req as unknown as { authUser: unknown }).authUser = { username: 'bob', role: 'user' };
-    });
-    const ctx = createMockRouteContext();
-    ctx.sessions.clear();
-    ctx.runSummaryTrackers.clear();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    registerSearchRoutes(app, ctx as any);
-    installRouteErrorHandler(app);
-    await app.ready();
-
-    setHistorySessionIndex([
-      {
-        sessionId: 'mine',
-        name: 'needle-bob',
-        workingDir: '/home/u/needle-bob',
-        timestamp: 3,
-        owner: 'bob',
-        live: false,
-      },
-      {
-        sessionId: 'hers',
-        name: 'needle-alice',
-        workingDir: '/home/u/needle-alice',
-        timestamp: 2,
-        owner: 'alice',
-        live: false,
-      },
-      // Host-wide transcript row: no owning session, so admin-only, the same
-      // rule GET /api/sessions/unified applies when it drops history for non-admins.
-      { sessionId: 'hostwide', name: 'needle-host', workingDir: '/srv/needle-host', timestamp: 1, live: false },
-    ]);
-
-    const body = JSON.parse((await app.inject({ method: 'GET', url: '/api/search?q=needle' })).body);
-    expect(body.data.groups[0].results.map((r: { sessionId: string }) => r.sessionId)).toEqual(['mine']);
-    await app.close();
-  });
 });

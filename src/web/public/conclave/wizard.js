@@ -281,20 +281,59 @@ function Msg({ err, ok }) {
 // ---------------------------------------------------------------- step 0: hub or member
 
 function RoleStep({ role, setRole, member, onJoined }) {
-  const [join, setJoin] = useState({ hubUrl: '', token: '' });
+  const [join, setJoin] = useState({ hubUrl: '', port: '', token: '' });
+  const [probeMsg, setProbeMsg] = useState('');
+  const [probeOk, setProbeOk] = useState(false);
   const action = usePageAction();
+  function detectHub() {
+    if (!join.hubUrl.trim()) return;
+    action.run('Detecting hub…', async () => {
+      setProbeMsg('');
+      const r = await actionRequest(
+        'api/member/discover',
+        {
+          method: 'POST',
+          body: {
+            address: join.hubUrl.trim(),
+            ...(join.port.trim() ? { port: join.port.trim() } : {}),
+            ...(join.token.trim() ? { token: join.token.trim() } : {}),
+          },
+        },
+        'Could not check the hub address.'
+      );
+      const d = r.json.data;
+      if (!d?.found) {
+        setProbeOk(false);
+        setProbeMsg(d?.hint || 'Hub not found on default ports. Enter a custom port or check the hub firewall.');
+        return '';
+      }
+      setJoin((prev) => ({ ...prev, hubUrl: d.hubUrl, port: '' }));
+      setProbeOk(true);
+      setProbeMsg(
+        d.tokenValid === false
+          ? `Found hub at ${d.hubUrl}, but the member token was refused. Check your token.`
+          : `Found Conclave hub at ${d.hubUrl}.`
+      );
+      return '';
+    });
+  }
   function joinHub(e) {
     e.preventDefault();
     action.run('Joining…', async () => {
+      setProbeMsg('');
       await actionRequest(
         'api/member',
         {
           method: 'PUT',
-          body: { hubUrl: join.hubUrl.trim(), token: join.token.trim() },
+          body: {
+            hubUrl: join.hubUrl.trim(),
+            ...(join.port.trim() ? { port: join.port.trim() } : {}),
+            token: join.token.trim(),
+          },
         },
-        'Check the hub address and member token, then try again.'
+        'Hub not reachable. Enter a custom port, check the hub firewall, or verify your member token.'
       );
-      setJoin({ hubUrl: '', token: '' });
+      setJoin({ hubUrl: '', port: '', token: '' });
       await onJoined();
       return 'This computer is now a member. It connects to the hub in a moment.';
     });
@@ -328,13 +367,25 @@ function RoleStep({ role, setRole, member, onJoined }) {
     html`<form class="panel" onSubmit=${joinHub}>
       <h3>Join the hub</h3>
       <div class="field">
-        <label for="jh-url">Hub address</label>
+        <label for="jh-url">Hub IP, hostname, or URL</label>
         <input
           id="jh-url"
           value=${join.hubUrl}
           onInput=${(e) => setJoin({ ...join, hubUrl: e.currentTarget.value })}
-          placeholder="http://hub-pc:3155"
+          placeholder="192.168.1.50 or https://hub.conclave.cloud"
           required
+        />
+      </div>
+      <div class="field">
+        <label for="jh-port">Port (optional — leave blank to auto-detect 3155 / 3000 / 443)</label>
+        <input
+          id="jh-port"
+          type="number"
+          min="1"
+          max="65535"
+          value=${join.port}
+          onInput=${(e) => setJoin({ ...join, port: e.currentTarget.value })}
+          placeholder="Auto (3155)"
         />
       </div>
       <div class="field">
@@ -348,7 +399,13 @@ function RoleStep({ role, setRole, member, onJoined }) {
           required
         />
       </div>
-      <button class="btn primary" disabled=${!!action.busy}>${action.busy || 'Join hub'}</button>
+      ${probeMsg && html`<p class=${probeOk ? 'ok' : 'error'} role="status">${probeMsg}</p>`}
+      <div class="pg-actions">
+        <button class="btn primary" disabled=${!!action.busy}>${action.busy || 'Join hub'}</button>
+        <button class="btn" type="button" onClick=${detectHub} disabled=${!!action.busy || !join.hubUrl.trim()}>
+          Auto-detect port
+        </button>
+      </div>
     </form>`}
     <${ActionStatus} action=${action} />`;
 }

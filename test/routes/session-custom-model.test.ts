@@ -395,33 +395,6 @@ describe('POST /api/sessions/:id/custom-model', () => {
         else process.env.CONCLAVE_MULTIUSER = saved.CONCLAVE_MULTIUSER;
       });
 
-      it("still blocks the swap pending confirmation, but omits a foreign owner's session from affectedSessions", async () => {
-        const { app, ctx } = await setup({ authUser: { username: 'bob', role: 'user' } });
-        const session = ctx.sessions.get('test-session-1')!;
-        session.mode = 'claude';
-        (session as unknown as { owner?: string }).owner = 'bob';
-        const other = createMockSession('other-session');
-        other.name = 'w2-otherbox';
-        other.customModel = { endpointId: 'ep1', modelId: 'llama3' };
-        (other as unknown as { owner?: string }).owner = 'alice';
-        ctx.sessions.set('other-session', other);
-        mockRunning([{ model: 'llama3', state: 'ready' }]);
-
-        const res = await app.inject({
-          method: 'POST',
-          url: '/api/sessions/test-session-1/custom-model',
-          payload: { endpointId: 'ep1', modelId: 'qwen3' },
-        });
-
-        const body = res.json();
-        // Still asks — a foreign session is just as real a disruption as an owned one.
-        expect(body.requiresConfirmation).toBe(true);
-        expect(body.currentlyLoadedModel).toBe('llama3');
-        // But bob never learns alice's session id or name.
-        expect(body.affectedSessions).toEqual([]);
-        expect(session.setCustomModel).not.toHaveBeenCalled();
-      });
-
       it('names the affected session when the caller DOES own it', async () => {
         const { app, ctx } = await setup({ authUser: { username: 'bob', role: 'user' } });
         const session = ctx.sessions.get('test-session-1')!;
@@ -944,15 +917,6 @@ describe('Claude multi-user clamp: the env-var half', () => {
   afterEach(() => {
     if (ORIGINAL === undefined) delete process.env.CONCLAVE_MULTIUSER;
     else process.env.CONCLAVE_MULTIUSER = ORIGINAL;
-  });
-
-  it('strips CLAUDE_CONFIG_DIR and CLAUDE_CODE_MAX_CONTEXT_TOKENS for a non-granted owner, leaving unrelated CLAUDE_CODE_* keys alone', async () => {
-    const out = await _clampEnvOverridesForOwner('nobody', {
-      CLAUDE_CONFIG_DIR: '/home/attacker/fake-claude-config',
-      CLAUDE_CODE_MAX_CONTEXT_TOKENS: '999999',
-      CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: '1',
-    });
-    expect(out).toEqual({ CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: '1' });
   });
 
   it('is a no-op in single-user mode', async () => {

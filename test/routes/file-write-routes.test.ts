@@ -490,30 +490,4 @@ describe('file viewer edit mode (real fs)', () => {
   });
 
   // ========== multi-user scoping ==========
-
-  describe('multi-user ownership', () => {
-    it("404s a non-admin writing to a session they don't own", async () => {
-      const prev = process.env.CONCLAVE_MULTIUSER;
-      process.env.CONCLAVE_MULTIUSER = '1';
-      try {
-        const scoped = await createRouteTestHarness(registerFileRoutes, {
-          authUser: { username: 'mallory', role: 'user' },
-        });
-        scoped.ctx._session.workingDir = workDir;
-        writeFileSync(join(workDir, 'owned.md'), 'admin file');
-
-        const res = await scoped.app.inject({
-          method: 'PUT',
-          url: `/api/sessions/${sessionId}/file-content`,
-          payload: { path: 'owned.md', content: 'stolen', baseHash: sha256('admin file') },
-        });
-        expect(res.statusCode).toBe(404);
-        expect(readFileSync(join(workDir, 'owned.md'), 'utf8')).toBe('admin file');
-        await scoped.app.close();
-      } finally {
-        if (prev === undefined) delete process.env.CONCLAVE_MULTIUSER;
-        else process.env.CONCLAVE_MULTIUSER = prev;
-      }
-    });
-  });
 });

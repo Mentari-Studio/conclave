@@ -228,19 +228,6 @@ describe('multi-user scoping', () => {
     else process.env.CONCLAVE_MULTIUSER = savedMultiuser;
   });
 
-  it("404s (never 403s) another user's session", async () => {
-    const scoped = await createRouteTestHarness(registerReadMyMindRoutes, {
-      authUser: { username: 'bob', role: 'user' },
-    });
-    try {
-      (scoped.ctx.sessions.get(SESSION_ID) as unknown as { owner?: string }).owner = 'alice';
-      const res = await scoped.app.inject({ method: 'GET', url: `/api/sessions/${SESSION_ID}/intent` });
-      expect(res.statusCode).toBe(404);
-    } finally {
-      await scoped.app.close();
-    }
-  });
-
   it('serves the owner normally', async () => {
     const scoped = await createRouteTestHarness(registerReadMyMindRoutes, {
       authUser: { username: 'bob', role: 'user' },

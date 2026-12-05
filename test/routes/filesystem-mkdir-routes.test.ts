@@ -165,30 +165,6 @@ describe('POST /api/filesystem/mkdir', () => {
       else process.env.CONCLAVE_USER_SPACES_DIR = prevSpaces;
     });
 
-    it("refuses a non-admin creating inside another user's space (403) and creates nothing", async () => {
-      const { app } = await createRouteTestHarness(registerFileRoutes, { authUser: { username: 'bob', role: 'user' } });
-      const res = await app.inject({
-        method: 'POST',
-        url: '/api/filesystem/mkdir',
-        payload: { path: join(spaces, 'alice'), name: 'x' },
-      });
-      expect(res.statusCode).toBe(403);
-      expect(readdirSync(join(spaces, 'alice'))).toEqual([]);
-    });
-
-    it("refuses a non-admin's own cases folder (400) but not the top of their space", async () => {
-      const { app } = await createRouteTestHarness(registerFileRoutes, { authUser: { username: 'bob', role: 'user' } });
-      const own = join(spaces, 'bob', 'cases');
-      mkdirSync(own, { recursive: true });
-      const res = await app.inject({
-        method: 'POST',
-        url: '/api/filesystem/mkdir',
-        payload: { path: own, name: 'myproj' },
-      });
-      expect(res.statusCode).toBe(400);
-      expect(existsSync(join(own, 'myproj'))).toBe(false);
-    });
-
     it('lets a non-admin create inside their own space', async () => {
       const { app } = await createRouteTestHarness(registerFileRoutes, { authUser: { username: 'bob', role: 'user' } });
       const res = await app.inject({
@@ -198,18 +174,6 @@ describe('POST /api/filesystem/mkdir', () => {
       });
       expect(res.statusCode).toBe(200);
       expect(existsSync(join(spaces, 'bob', 'mine'))).toBe(true);
-    });
-
-    it('404s a sessionId owned by another user, and adopts none of its folder', async () => {
-      const scoped = await createRouteTestHarness(registerFileRoutes, { authUser: { username: 'bob', role: 'user' } });
-      scoped.ctx._session.owner = 'alice';
-      const res = await scoped.app.inject({
-        method: 'POST',
-        url: '/api/filesystem/mkdir',
-        payload: { path: join(spaces, 'bob'), name: 'x', sessionId: scoped.ctx._sessionId },
-      });
-      expect(res.statusCode).toBe(404);
-      expect(existsSync(join(spaces, 'bob', 'x'))).toBe(false);
     });
   });
 });

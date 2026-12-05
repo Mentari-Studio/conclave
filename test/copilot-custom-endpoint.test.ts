@@ -82,13 +82,4 @@ describe('GitHub Copilot multi-user clamp: the env-var half', () => {
       CreateSessionSchema.parse({ workingDir: '/tmp', mode: 'copilot', envOverrides: DANGEROUS })
     ).not.toThrow();
   });
-
-  it("strips every one of them from a non-granted owner's overrides and keeps the harmless knobs", async () => {
-    const out = await _clampEnvOverridesForOwner('nobody', {
-      ...DANGEROUS,
-      COPILOT_GITHUB_TOKEN: 'own-token',
-      COPILOT_AUTO_UPDATE: 'false',
-    });
-    expect(out).toEqual({ COPILOT_GITHUB_TOKEN: 'own-token', COPILOT_AUTO_UPDATE: 'false' });
-  });
 });

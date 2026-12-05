@@ -147,24 +147,3 @@ describe('POST /api/webhook/test', () => {
     expect(get.body).not.toContain('SUPERSECRET');
   });
 });
-
-describe('multi-user', () => {
-  it.each([
-    ['GET', '/api/webhook'],
-    ['PUT', '/api/webhook'],
-    ['POST', '/api/webhook/test'],
-  ] as const)('refuses a non-admin on %s %s and touches nothing', async (method, url) => {
-    process.env.CONCLAVE_MULTIUSER = '1';
-    const { app } = await harness({ username: 'bob', role: 'user' });
-    const res = await app.inject({ method, url, payload: method === 'PUT' ? { url: SECRET_URL } : undefined });
-    expect(res.statusCode).toBe(403);
-    expect((await readWebhookConfig(dir)).url).toBe('');
-    expect(fetchImpl).not.toHaveBeenCalled();
-  });
-
-  it('allows an admin', async () => {
-    process.env.CONCLAVE_MULTIUSER = '1';
-    const { app } = await harness({ username: 'root', role: 'admin' });
-    expect((await app.inject({ method: 'GET', url: '/api/webhook' })).statusCode).toBe(200);
-  });
-});

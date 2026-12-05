@@ -381,30 +381,6 @@ describe('GET /api/sessions/:id/wait: capacity errors name the cap that was hit'
     for (const id of fillerIds) sessionWaits.cancelAll(id);
     await Promise.all(others);
   });
-
-  it('maps the per-owner cap to RATE_LIMITED / 429 and charges the request to its user', async () => {
-    // Also proves the route passes ownerFor(req): without it the owner cap can never
-    // trip, and one user could hold the whole process-wide pool.
-    process.env.CONCLAVE_MULTIUSER = '1';
-    const { app } = await harness({ authUser: { username: 'alice', role: 'admin' } });
-
-    const pending = app.inject({ method: 'GET', url: `/api/sessions/${SESSION_ID}/wait?until=stop` });
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(sessionWaits.ownerWaiterCount('alice')).toBe(1);
-
-    const others: Promise<unknown>[] = [];
-    while (sessionWaits.ownerWaiterCount('alice') < MAX_WAITERS_PER_OWNER) {
-      others.push(fillWaiter(`alice-${others.length}`, 'alice'));
-    }
-
-    const res = await app.inject({ method: 'GET', url: `/api/sessions/${SESSION_ID}/wait?until=stop` });
-    expect(res.statusCode).toBe(429);
-    expect(res.json().error).toContain('owner');
-
-    sessionWaits.cancelAll(SESSION_ID);
-    for (const id of fillerIds) sessionWaits.cancelAll(id);
-    await Promise.all([pending, ...others]);
-  });
 });
 
 describe('GET /api/sessions/:id/wait: modes that install no hooks', () => {

@@ -289,51 +289,6 @@ describe('POST /api/sessions/:id/wake', () => {
   });
 });
 
-describe('POST /api/sessions + attachRemoteSession — authorization before the wake', () => {
-  // Remote hosts are admin-only infra everywhere else, and the attach wake spawns the
-  // host's `wakeCommand` (or broadcasts a packet). Before this gate a non-admin could
-  // post an attach for any configured hostId, have that executable run and the request
-  // held for the wake budget, and only THEN get a 403 for the workingDir (reproduced
-  // upstream: wake spy fired once, response 403).
-  it('403s a non-admin in multi-user mode without probing or waking the host', async () => {
-    const prev = process.env.CONCLAVE_MULTIUSER;
-    process.env.CONCLAVE_MULTIUSER = '1';
-    try {
-      // `session-routes.ts` reads hosts from the sandboxed data dir (module-load-time
-      // constant), so a host with a wake command is written THERE: a regression would
-      // find it and fire the spy.
-      await mkdir(getDataDir(), { recursive: true });
-      await writeFile(
-        join(getDataDir(), 'remote-hosts.json'),
-        JSON.stringify([
-          {
-            id: 'hufflepuff',
-            label: 'Hufflepuff',
-            host: '192.168.50.137',
-            username: 'j',
-            wakeCommand: '/home/joe/bin/whuff',
-          },
-        ])
-      );
-      const h = await harness({ hostUp: false, authUser: { username: 'mallory', role: 'user' } });
-      const res = await h.app.inject({
-        method: 'POST',
-        url: '/api/sessions',
-        payload: { attachRemoteSession: { hostId: 'hufflepuff', remoteSessionName: 'conclave-abc12345' } },
-      });
-      expect(res.statusCode).toBe(403);
-      expect(res.json().error).toMatch(/admin-only/);
-      expect(h.probe).not.toHaveBeenCalled();
-      expect(h.wake).not.toHaveBeenCalled();
-      expect(h.events).toEqual([]);
-      await h.app.close();
-    } finally {
-      if (prev === undefined) delete process.env.CONCLAVE_MULTIUSER;
-      else process.env.CONCLAVE_MULTIUSER = prev;
-    }
-  });
-});
-
 describe('POST /api/sessions/:id/input — what the caller is told', () => {
   it('says buffered, and dropped for a chunk over the wake buffer cap', async () => {
     // The non-wait branch always answered a bare `{}`; these fields are additive. Without

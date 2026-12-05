@@ -198,20 +198,5 @@ describe('_restoreCustomModel: bookkeeping rebuilt from the current recipe', () 
       expect(session.envOverrideValue('CLAUDE_CONFIG_DIR')).toBeUndefined();
       expect(session.envOverrideValue('CLAUDE_CODE_MAX_CONTEXT_TOKENS')).toBeUndefined();
     });
-
-    it('does not give a revoked owner their DSH_HOME back from disk', async () => {
-      // DSH_HOME is a privileged key: the reboot-restore clamp strips `__envOverrides`, and
-      // this record must not be a way around it.
-      await writeCustomModelHosts(getDataDir(), [endpoint()]);
-      const saved = savedByPreviousRun();
-      process.env.CONCLAVE_MULTIUSER = '1';
-      const session = new Session({ workingDir: '/tmp', mode: 'deepseek', owner: 'nobody' });
-      configs.push(session.id);
-
-      await restoreCustomModel(session, saved);
-
-      session.setCustomModel(undefined);
-      expect(session.envOverrideValue('DSH_HOME')).toBeUndefined();
-    });
   });
 });

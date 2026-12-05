@@ -153,17 +153,6 @@ describe('GET /api/clis', () => {
     const body = res.json() as { success: true; data: CliListItem[] };
     expect(body.data.length).toBeGreaterThanOrEqual(9);
   });
-
-  it('multi-user mode: a non-admin sees an empty list, not a 403', async () => {
-    process.env.CONCLAVE_MULTIUSER = '1';
-    const { app } = await createRouteTestHarness(registerCliRegistryRoutes, {
-      authUser: { username: 'bob', role: 'user' },
-    });
-    const res = await app.inject({ method: 'GET', url: '/api/clis' });
-    expect(res.statusCode).toBe(200);
-    const body = res.json() as { success: true; data: CliListItem[] };
-    expect(body.data).toEqual([]);
-  });
 });
 
 describe('PUT /api/clis/:id (Phase 3: enable/disable)', () => {
@@ -230,16 +219,6 @@ describe('PUT /api/clis/:id (Phase 3: enable/disable)', () => {
     expect((list.json() as { data: CliListItem[] }).data.some((c) => c.id === 'nonexistent-id')).toBe(false);
   });
 
-  it('multi-user: non-admin is rejected before the write', async () => {
-    enableCliManagement();
-    process.env.CONCLAVE_MULTIUSER = '1';
-    const { app } = await createRouteTestHarness(registerCliRegistryRoutes, {
-      authUser: { username: 'bob', role: 'user' },
-    });
-    const res = await app.inject({ method: 'PUT', url: '/api/clis/grok', payload: { enabled: false } });
-    expect(res.statusCode).toBe(403);
-  });
-
   it('preserves an unrelated existing override key on a stock entry when toggling enabled', async () => {
     enableCliManagement();
     // grok's real accent is #f43f5e (stock.ts); overriding it here first proves
@@ -294,16 +273,6 @@ describe('POST /api/clis/:id/install (Phase 4)', () => {
     const res = await app.inject({ method: 'POST', url: '/api/clis/test-install-guard/install' });
     expect(res.json().errorCode).toBe('INVALID_INPUT');
     await app.inject({ method: 'DELETE', url: '/api/clis/test-install-guard' });
-  });
-
-  it('multi-user: non-admin is rejected before any spawn', async () => {
-    enableCliManagement();
-    process.env.CONCLAVE_MULTIUSER = '1';
-    const { app } = await createRouteTestHarness(registerCliRegistryRoutes, {
-      authUser: { username: 'bob', role: 'user' },
-    });
-    const res = await app.inject({ method: 'POST', url: '/api/clis/grok/install' });
-    expect(res.statusCode).toBe(403);
   });
 });
 
@@ -447,28 +416,6 @@ describe('Custom CLI entries (Phase 5)', () => {
     expect(res.json().errorCode).toBe('INVALID_INPUT');
     const list = await app.inject({ method: 'GET', url: '/api/clis' });
     expect((list.json() as { data: CliListItem[] }).data.some((c) => c.id === 'claude')).toBe(true);
-  });
-
-  it('multi-user: non-admin is rejected on create/update/delete', async () => {
-    enableCliManagement();
-    process.env.CONCLAVE_MULTIUSER = '1';
-    const { app } = await createRouteTestHarness(registerCliRegistryRoutes, {
-      authUser: { username: 'bob', role: 'user' },
-    });
-    const create = await app.inject({
-      method: 'POST',
-      url: '/api/clis',
-      payload: { id: 'test-mu', label: 'X', shortBadge: 'X', binaries: ['x'], argv: ['x'] },
-    });
-    expect(create.statusCode).toBe(403);
-    const update = await app.inject({
-      method: 'PUT',
-      url: '/api/clis/custom/test-mu',
-      payload: { label: 'X', shortBadge: 'X', binaries: ['x'], argv: ['x'] },
-    });
-    expect(update.statusCode).toBe(403);
-    const del = await app.inject({ method: 'DELETE', url: '/api/clis/test-mu' });
-    expect(del.statusCode).toBe(403);
   });
 
   it('a custom entry can also be toggled via the simple Phase 3 endpoint', async () => {

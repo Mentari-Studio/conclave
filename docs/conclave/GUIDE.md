@@ -24,14 +24,14 @@ The details behind the [README](../../README.md).
 2. **Admin account.** Enter the code, pick a username and password. You can add more people later.
 3. **The wizard** (all steps can be changed later):
 
-   | Step | What it does |
-   |---|---|
-   | **This computer** | *Main computer (hub)* for your first or only Conclave computer. *Extra computer (joins a hub)* for one more machine that works for a hub you already have: paste the hub's address and a member token, and the wizard skips the steps below that only a hub needs. |
-   | **Coding agents** | Lists the coding agents found on this computer, and the install command for the others. Installing is up to you. |
-   | **Models** (optional) | Adds free extras: an [OpenRouter](https://openrouter.ai) key for its free models, or the address of a model server on your own machine (llama.cpp, llama-swap, Ollama, any OpenAI-compatible server). |
-   | **Computers** (optional) | Creates member tokens so other computers can join this hub (see [Several computers](#several-computers)). |
-   | **First agents** | Creates your first team: pick the kind of project (software, research, game, general), then names, roles, and the coding agent each one uses. |
-   | **Your profile** | A few lines about you, so your agents know how you like to work. |
+   | Step                     | What it does                                                                                                                                                                                                                                                       |
+   | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+   | **This computer**        | _Main computer (hub)_ for your first or only Conclave computer. _Extra computer (joins a hub)_ for one more machine that works for a hub you already have: paste the hub's address and a member token, and the wizard skips the steps below that only a hub needs. |
+   | **Coding agents**        | Lists the coding agents found on this computer, and the install command for the others. Installing is up to you.                                                                                                                                                   |
+   | **Models** (optional)    | Adds free extras: an [OpenRouter](https://openrouter.ai) key for its free models, or the address of a model server on your own machine (llama.cpp, llama-swap, Ollama, any OpenAI-compatible server).                                                              |
+   | **Computers** (optional) | Creates member tokens so other computers can join this hub (see [Several computers](#several-computers)).                                                                                                                                                          |
+   | **First agents**         | Creates your first team: pick the kind of project (software, research, game, general), then names, roles, and the coding agent each one uses.                                                                                                                      |
+   | **Your profile**         | A few lines about you, so your agents know how you like to work.                                                                                                                                                                                                   |
 
 <p align="center">
   <img src="../images/conclave/setup-agents.png" alt="Wizard step 1: the coding agents found on this computer" width="760">
@@ -75,15 +75,15 @@ work in that folder. You can add more folders to a workspace, read-only or edita
 
 Click **Start meeting** in a workspace, pick a mode, a topic and who attends:
 
-| Mode | How it runs |
-|---|---|
-| Standup | One round: each says what they did and what is next. |
-| Brainstorm | Round 1 all at once (so nobody anchors on the first idea), then in turn. |
-| Technical review | In turn; the moderator closes each round. |
-| Research | In turn; the moderator closes each round. |
-| Planning | In turn; ends with decisions. |
-| Debate | In turn, alternating in the order you list them. |
-| Free | The moderator picks who speaks next. |
+| Mode             | How it runs                                                              |
+| ---------------- | ------------------------------------------------------------------------ |
+| Standup          | One round: each says what they did and what is next.                     |
+| Brainstorm       | Round 1 all at once (so nobody anchors on the first idea), then in turn. |
+| Technical review | In turn; the moderator closes each round.                                |
+| Research         | In turn; the moderator closes each round.                                |
+| Planning         | In turn; ends with decisions.                                            |
+| Debate           | In turn, alternating in the order you list them.                         |
+| Free             | The moderator picks who speaks next.                                     |
 
 Each agent appears as a tile. Click one to watch its terminal live. When the meeting ends, the summary and
 decisions are posted to the channel.
@@ -108,7 +108,7 @@ the hub. A member only runs the coding agents and folders you allow on that memb
 
 Installing is the same on both kinds of computer; the first step of the wizard decides the role.
 To connect one: on the hub, the wizard's **Computers** step (later: the Agents panel in the Classic view) →
-*Add a member computer* → copy the token
+_Add a member computer_ → copy the token
 (shown once). On the other computer, start Conclave and pick **Extra computer (joins a hub)** in the wizard's first step, then
 enter the hub's address and that token.
 The two computers must reach each other, for example over [Tailscale](https://tailscale.com) or your LAN.
@@ -136,12 +136,12 @@ Paid plans add up when every agent uses one. **Free mode** lets you pay for one 
 
 ### What counts as free
 
-| Option | Cost | What you need |
-|---|---|---|
-| **OpenCode free models** (model ids ending in `-free`) | $0 | [OpenCode](https://opencode.ai) installed. No key. |
+| Option                                                                                            | Cost                           | What you need                                                                                                             |
+| ------------------------------------------------------------------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| **OpenCode free models** (model ids ending in `-free`)                                            | $0                             | [OpenCode](https://opencode.ai) installed. No key.                                                                        |
 | **OpenRouter free models** (ids ending in `:free`, or `openrouter/free`, which picks one for you) | $0, with a daily request limit | A free [OpenRouter](https://openrouter.ai) account and key, added in the wizard's **Models** step. Used through OpenCode. |
-| **A model on your own computer** (llama.cpp, llama-swap, Ollama...) | $0 (your electricity) | A model server on this machine, added in the **Models** step. |
-| **A coding agent on a free plan** (for example Antigravity with a personal Google account) | $0 under that plan's limits | Tick it under *Coding agents that cost you nothing* in the workspace settings. Check your provider's terms yourself. |
+| **A model on your own computer** (llama.cpp, llama-swap, Ollama...)                               | $0 (your electricity)          | A model server on this machine, added in the **Models** step.                                                             |
+| **A coding agent on a free plan** (for example Antigravity with a personal Google account)        | $0 under that plan's limits    | Tick it under _Coding agents that cost you nothing_ in the workspace settings. Check your provider's terms yourself.      |
 
 Any other endpoint could be a paid API, so Conclave never assumes it is free.
 
@@ -149,7 +149,7 @@ Any other endpoint could be a paid API, so Conclave never assumes it is free.
 
 1. In the wizard's **Models** step (or later in settings), add an OpenRouter key and/or your local model server.
 2. Give each non-lead agent at least one free option in its list of coding agents, for example
-   *OpenCode with `openrouter/free`*, or *OpenCode with a `-free` model*.
+   _OpenCode with `openrouter/free`_, or _OpenCode with a `-free` model_.
 3. Give your lead your paid coding agent (for example Claude Code on your subscription).
 4. Open the workspace's **Settings** → **Cost** → tick **Free mode: only the lead uses paid plans**.
 
@@ -174,15 +174,18 @@ Good to know:
 Conclave starts and drives these command-line coding agents. Install the ones you want and sign in to each one
 yourself; the wizard shows the install command for anything missing.
 
-| Coding agent | Command | Notes |
-|---|---|---|
-| [Claude Code](https://docs.anthropic.com/en/docs/claude-code) | `claude` | Most complete support (memory, hooks, live status) |
-| [OpenCode](https://opencode.ai) | `opencode` | Free models, and the way to use OpenRouter and local models |
-| [Codex](https://github.com/openai/codex) | `codex` | |
-| [GitHub Copilot CLI](https://github.com/github/copilot-cli) | `copilot` | |
-| [Antigravity](https://antigravity.google) | `agy` | |
-| [Gemini CLI](https://github.com/google-gemini/gemini-cli) | `gemini` | |
-| Pi, Grok, DeepSeek, OMP, jcode | various | Supported by the underlying Conclave engine; less tested with Conclave agents |
+| Coding agent                                                  | Command    | Notes                                                                         |
+| ------------------------------------------------------------- | ---------- | ----------------------------------------------------------------------------- |
+| [Claude Code](https://docs.anthropic.com/en/docs/claude-code) | `claude`   | Most complete support (memory, hooks, live status)                            |
+| [OpenCode](https://opencode.ai)                               | `opencode` | Free models, and the way to use OpenRouter and local models                   |
+| [Codex](https://github.com/openai/codex)                      | `codex`    |                                                                               |
+| [GitHub Copilot CLI](https://github.com/github/copilot-cli)   | `copilot`  |                                                                               |
+| [Antigravity](https://antigravity.google)                     | `agy`      |                                                                               |
+| [Gemini CLI](https://github.com/google-gemini/gemini-cli)     | `gemini`   |                                                                               |
+| Pi, Grok, DeepSeek Harness, oh-my-pi (`omp`), jcode           | various    | Supported by the underlying Conclave engine; less tested with Conclave agents |
+| + any CLI agent                                               | custom     | Add any CLI in `~/.conclave/clis.json`                                        |
+
+**Soon will be supported (native presets):** Cursor, Muse, ZCode, MiMo Code, Amp, OpenClaude, Hermes Agent, Devin, Goose, Auggie, Autohand Code, Charm, Cline, CodeBuddy, Codebuff, Freebuff, Command Code, Continue, Droid, Kilocode, Kimi, Kiro, Mistral Vibe, Qwen Code, Rovo Dev.
 
 ---
 
@@ -253,15 +256,15 @@ remove all data (agents, memory, chats).
 
 Most settings are in the web page. On the command line:
 
-| Option | Environment variable | Default | What it does |
-|---|---|---|---|
-| `--port <n>` | `CONCLAVE_PORT` | `3155` | Port to listen on |
-| `--host <addr>` | `CONCLAVE_HOST` | `0.0.0.0` (`127.0.0.1` with `--no-multiuser`) | Address to listen on (see [above](#use-it-from-another-computer-tablet-or-phone)) |
-| `--https` | | off | Serve HTTPS with a self-signed certificate |
-| `--base-url <path>` | `CONCLAVE_BASE_URL` | `/` | Run under a sub-path behind a reverse proxy |
-| `--no-multiuser` | `CONCLAVE_MULTIUSER=0` | accounts on | Single-user mode: one password (`CONCLAVE_PASSWORD`) instead of accounts |
-| | `CONCLAVE_INSTANCE` | | Run a second, separate Conclave (own data folder and own sessions), e.g. for testing |
-| | `CONCLAVE_CASES_PATH` | `~/conclave-cases` | Where new project folders are created |
+| Option              | Environment variable   | Default                                       | What it does                                                                         |
+| ------------------- | ---------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `--port <n>`        | `CONCLAVE_PORT`        | `3155`                                        | Port to listen on                                                                    |
+| `--host <addr>`     | `CONCLAVE_HOST`        | `0.0.0.0` (`127.0.0.1` with `--no-multiuser`) | Address to listen on (see [above](#use-it-from-another-computer-tablet-or-phone))    |
+| `--https`           |                        | off                                           | Serve HTTPS with a self-signed certificate                                           |
+| `--base-url <path>` | `CONCLAVE_BASE_URL`    | `/`                                           | Run under a sub-path behind a reverse proxy                                          |
+| `--no-multiuser`    | `CONCLAVE_MULTIUSER=0` | accounts on                                   | Single-user mode: one password (`CONCLAVE_PASSWORD`) instead of accounts             |
+|                     | `CONCLAVE_INSTANCE`    |                                               | Run a second, separate Conclave (own data folder and own sessions), e.g. for testing |
+|                     | `CONCLAVE_CASES_PATH`  | `~/conclave-cases`                            | Where new project folders are created                                                |
 
 Data lives in `~/.conclave/` (or `~/.conclave-<instance>/`).
 
@@ -275,17 +278,17 @@ all sessions as tabs, watch them live and type into them. The classic view is th
 
 Some keyboard shortcuts there (Ctrl also accepts Cmd on macOS):
 
-| Shortcut | Action |
-|---|---|
-| `Ctrl/Cmd/Option+K` | Find open session or start a new one |
-| `Alt/Option+[` / `Alt/Option+]` | Previous / next session |
-| `Alt/Option+1`-`Alt/Option+9` | Switch to tab N |
-| `Ctrl/Cmd+C` | Copy selection, or interrupt when nothing is selected |
-| `Ctrl+Shift+C` | Copy selection (never interrupts) |
-| `Ctrl+Shift+G` | Open or close the tile grid |
-| `Shift+Enter` | New line without sending |
-| `Ctrl/Cmd+?` | All shortcuts |
-| `Escape` | Close panels and dialogs |
+| Shortcut                        | Action                                                |
+| ------------------------------- | ----------------------------------------------------- |
+| `Ctrl/Cmd/Option+K`             | Find open session or start a new one                  |
+| `Alt/Option+[` / `Alt/Option+]` | Previous / next session                               |
+| `Alt/Option+1`-`Alt/Option+9`   | Switch to tab N                                       |
+| `Ctrl/Cmd+C`                    | Copy selection, or interrupt when nothing is selected |
+| `Ctrl+Shift+C`                  | Copy selection (never interrupts)                     |
+| `Ctrl+Shift+G`                  | Open or close the tile grid                           |
+| `Shift+Enter`                   | New line without sending                              |
+| `Ctrl/Cmd+?`                    | All shortcuts                                         |
+| `Escape`                        | Close panels and dialogs                              |
 
 ---
 

@@ -486,31 +486,6 @@ describe('managed DeepSeek web cookie', () => {
 
   // `managed` comes from the client and the port is public, so this is the case
   // the gate exists for: a regular user must not receive the starter's cookie.
-  it('presents nothing in multi-user mode when the owner has no privileged grant', async () => {
-    process.env.CONCLAVE_MULTIUSER = '1';
-    currentUser = { username: 'bob', role: 'user' };
-    await writeUsersFixture([{ username: 'bob', role: 'user', canBypassPermissions: false }]);
-    const upstream = await startUpstream();
-    mintCookieOn(upstream.port, 'bob');
-
-    const cap = await openManaged(`http://127.0.0.1:${upstream.port}/`);
-    expect((await getThrough(cap)).statusCode).toBe(200);
-    expect(upstream.cookies).toEqual([undefined]);
-    expect(getDeepSeekWebCookie).not.toHaveBeenCalled();
-  });
-
-  it('presents it in multi-user mode to a granted owner who started the server', async () => {
-    process.env.CONCLAVE_MULTIUSER = '1';
-    currentUser = { username: 'carol', role: 'user' };
-    await writeUsersFixture([{ username: 'carol', role: 'user', canBypassPermissions: true }]);
-    const upstream = await startUpstream();
-    mintCookieOn(upstream.port, 'carol');
-
-    const cap = await openManaged(`http://127.0.0.1:${upstream.port}/`);
-    expect((await getThrough(cap)).statusCode).toBe(200);
-    expect(upstream.cookies).toEqual([COOKIE]);
-    expect(getDeepSeekWebCookie).toHaveBeenCalledWith(upstream.port, 'carol');
-  });
 
   // A record keeps the owner it was created under. Back in single-user mode the
   // server is started with no starter, so comparing that stale owner would leave

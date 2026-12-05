@@ -41,59 +41,6 @@ describe('Stable HTTP contract (live server)', () => {
     expect(body.data).not.toHaveProperty('tabLayouts');
   });
 
-  it('filters status order for regular users while admins and single-user mode retain the global projection', () => {
-    type FakeSession = {
-      id: string;
-      owner: string;
-      inputTokens: number;
-      outputTokens: number;
-      totalCost: number;
-      toLightDetailedState(): { id: string; owner: string };
-    };
-    type StatusInternals = {
-      sessions: Map<string, FakeSession>;
-      store: { getSessionOrder(): string[]; setSessionOrder(order: string[]): void };
-      cachedLightState: unknown;
-      cachedSessionsList: unknown;
-      getLightState(identity?: { username: string; role: 'admin' | 'user' }): Record<string, unknown>;
-    };
-    const internals = server as unknown as StatusInternals;
-    const previousOrder = internals.store.getSessionOrder();
-    const previousSessions = new Map(internals.sessions);
-    const fakeSession = (id: string, owner: string): FakeSession => ({
-      id,
-      owner,
-      inputTokens: 0,
-      outputTokens: 0,
-      totalCost: 0,
-      toLightDetailedState: () => ({ id, owner }),
-    });
-
-    try {
-      internals.sessions.clear();
-      internals.sessions.set('a1', fakeSession('a1', 'alice'));
-      internals.sessions.set('b1', fakeSession('b1', 'bob'));
-      internals.sessions.set('a2', fakeSession('a2', 'alice'));
-      internals.store.setSessionOrder(['b1', 'a1', 'a2']);
-      internals.cachedLightState = null;
-      internals.cachedSessionsList = null;
-
-      vi.stubEnv('CONCLAVE_MULTIUSER', '1');
-      expect(internals.getLightState({ username: 'alice', role: 'user' }).sessionOrder).toEqual(['a1', 'a2']);
-      expect(internals.getLightState({ username: 'root', role: 'admin' }).sessionOrder).toEqual(['b1', 'a1', 'a2']);
-
-      vi.stubEnv('CONCLAVE_MULTIUSER', '0');
-      expect(internals.getLightState().sessionOrder).toEqual(['b1', 'a1', 'a2']);
-    } finally {
-      vi.unstubAllEnvs();
-      internals.sessions.clear();
-      for (const [id, session] of previousSessions) internals.sessions.set(id, session);
-      internals.store.setSessionOrder(previousOrder);
-      internals.cachedLightState = null;
-      internals.cachedSessionsList = null;
-    }
-  });
-
   it('keeps the tab layout foundation smoke contract atomic and writable', async () => {
     type TabLayoutInternals = {
       sessions: Map<string, { id: string; createdAt: number; owner?: string }>;

@@ -2079,28 +2079,206 @@ function MemberCard({ m, wss, reload }) {
   <//>`;
 }
 
+function ConvertToMember({ installedClis, localCases, onDone, onCancel }) {
+  const [hubUrl, setHubUrl] = useState('');
+  const [port, setPort] = useState('');
+  const [token, setToken] = useState('');
+  const [removeOldData, setRemoveOldData] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [ok, setOk] = useState(false);
+
+  const detect = async () => {
+    if (!hubUrl.trim()) return;
+    setBusy(true);
+    setMsg('');
+    setOk(false);
+    const r = await api('api/member/discover', {
+      method: 'POST',
+      body: {
+        address: hubUrl.trim(),
+        ...(port.trim() ? { port: port.trim() } : {}),
+        ...(token.trim() ? { token: token.trim() } : {}),
+      },
+    });
+    setBusy(false);
+    const d = r.ok ? r.json.data : null;
+    if (!d?.found) {
+      setMsg(d?.hint || errorText(r, 'No hub found on default ports. Enter a custom port or check the hub firewall.'));
+      return;
+    }
+    setHubUrl(d.hubUrl);
+    setPort('');
+    setOk(d.tokenValid !== false);
+    setMsg(
+      d.tokenValid === false
+        ? `Found hub at ${d.hubUrl}, but the member token was refused. Check your token.`
+        : `Found Conclave hub at ${d.hubUrl}.`
+    );
+  };
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!hubUrl.trim() || !token.trim()) return;
+    if (
+      removeOldData &&
+      !confirm(
+        'Sync all workspaces, agents, meetings, and chat history to the new hub, convert this computer into a member, and remove old local hub data?'
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    setMsg('');
+    setOk(false);
+    const r = await api('api/member/convert-from-hub', {
+      method: 'POST',
+      body: {
+        hubUrl: hubUrl.trim(),
+        ...(port.trim() ? { port: port.trim() } : {}),
+        token: token.trim(),
+        clis: installedClis,
+        cases: localCases,
+        removeOldData,
+      },
+    });
+    setBusy(false);
+    if (!r.ok) {
+      setMsg(errorText(r, 'Migration failed. Local hub data was not changed.'));
+      return;
+    }
+    const imp = r.json.data?.imported ?? {};
+    setOk(true);
+    setMsg(
+      `Synced ${imp.workspaces ?? 0} workspaces, ${imp.agentsWritten ?? 0} agent files, and ${imp.messages ?? 0} messages to ${r.json.data?.hubUrl}. This computer is now a member.`
+    );
+    onDone?.();
+  };
+
+  return html`<form class="panel pg-card" onSubmit=${submit} style="margin-bottom: 16px">
+    <h3>Convert this hub to a member</h3>
+    <p class="pg-note">
+      Syncs your local agents, workspaces, messages, meetings, and tasks to a new hub (such as Managed Cloud), pairs
+      this computer as a member, and removes the old local hub data after verified sync.
+    </p>
+    <div class="field">
+      <label for="ctm-url">New hub IP, hostname, or URL</label>
+      <input
+        id="ctm-url"
+        type="text"
+        required
+        placeholder="192.168.1.50 or https://your-hub.conclave.cloud"
+        value=${hubUrl}
+        onInput=${(e) => setHubUrl(e.target.value)}
+      />
+    </div>
+    <div class="field">
+      <label for="ctm-port">Port (optional — leave blank to auto-detect 3155 / 3000 / 443)</label>
+      <input
+        id="ctm-port"
+        type="number"
+        min="1"
+        max="65535"
+        placeholder="Auto (3155)"
+        value=${port}
+        onInput=${(e) => setPort(e.target.value)}
+      />
+    </div>
+    <div class="field">
+      <label for="ctm-token">Member token (from new hub → Computers → Add a computer)</label>
+      <input
+        id="ctm-token"
+        type="password"
+        required
+        placeholder="amm_..."
+        value=${token}
+        onInput=${(e) => setToken(e.target.value)}
+      />
+    </div>
+    <label class="pg-check">
+      <input type="checkbox" checked=${removeOldData} onChange=${(e) => setRemoveOldData(e.target.checked)} />
+      <span>Remove old local hub data after verified sync</span>
+    </label>
+    ${msg && html`<p class=${ok ? 'ok' : 'error'} role="status">${msg}</p>`}
+    <div class="pg-actions">
+      <button class="btn primary" type="submit" disabled=${busy}>
+        ${busy ? 'Syncing & converting…' : 'Sync & convert to member'}
+      </button>
+      <button class="btn" type="button" onClick=${detect} disabled=${busy || !hubUrl.trim()}>Auto-detect port</button>
+      <button class="btn" type="button" onClick=${onCancel} disabled=${busy}>Cancel</button>
+    </div>
+  </form>`;
+}
+
 export function ComputersPage() {
-  const [member] = useApi('api/member');
+  const [member, reloadMember] = useApi('api/member');
   const [members, reload] = useApi('api/hub/members');
-  const [wss] = useApi('api/workspaces');
+  const [wss, reloadWss] = useApi('api/workspaces');
   const [clis] = useApi('api/clis');
   const [sessions] = useApi('api/sessions');
   const [adding, setAdding] = useState(false);
+  const [converting, setConverting] = useState(false);
   const ws = Array.isArray(wss) ? wss : [];
   const live = Array.isArray(sessions) ? sessions.filter((x) => x.pid).length : 0;
+  const installedClis = (Array.isArray(clis) ? clis : [])
+    .filter((c) => c.kind === 'agent' && c.installed)
+    .map((c) => c.id);
+  const localCases = Array.from(
+    new Set(
+      ws
+        .filter((w) => !w.host || w.host === 'local')
+        .map((w) => w.caseName)
+        .filter(Boolean)
+    )
+  );
   return html`<main class="page wide">
     <${PageHead}
       title="Computers"
-      lead="This computer is the hub. Other computers join as members and host their own workspaces."
+      lead=${member?.configured
+        ? 'This computer is paired as a member of a remote hub.'
+        : 'This computer is the hub. Other computers join as members and host their own workspaces.'}
     >
-      <button class="btn primary" aria-expanded=${adding} onClick=${() => setAdding(!adding)}>Add a computer</button>
+      ${!member?.configured &&
+      html`<button
+        class="btn"
+        aria-expanded=${converting}
+        onClick=${() => {
+          setConverting(!converting);
+          setAdding(false);
+        }}
+      >
+        Convert to member
+      </button>`}
+      <button
+        class="btn primary"
+        aria-expanded=${adding}
+        onClick=${() => {
+          setAdding(!adding);
+          setConverting(false);
+        }}
+      >
+        Add a computer
+      </button>
     <//>
     ${member?.configured &&
-    html`<p class="pg-note">This computer works for a hub: ${member.status?.state ?? 'unknown'}.</p>`}
+    html`<p class="pg-note">
+      This computer works for a hub (${member.hubUrl}): ${member.status?.state ?? 'unknown'}.
+    </p>`}
     <p class="pg-note">
       A member keeps working when the hub is offline; its sessions rejoin the hub when it comes back. Members connect
-      only over Tailscale or your local network.
+      over an encrypted outbound connection.
     </p>
+    ${converting &&
+    html`<${ConvertToMember}
+      installedClis=${installedClis}
+      localCases=${localCases}
+      onDone=${() => {
+        reloadMember();
+        reload();
+        reloadWss();
+      }}
+      onCancel=${() => setConverting(false)}
+    />`}
     ${adding &&
     html`<${AddComputer}
       onDone=${() => {
@@ -2112,11 +2290,11 @@ export function ComputersPage() {
     <ul class="pg-cards grid wide-cards">
       <${ComputerCard}
         name="This computer"
-        role="hub"
+        role=${member?.configured ? 'member' : 'hub'}
         online=${true}
         state=${`Online · ${live} session${live === 1 ? '' : 's'}`}
         workspaces=${ws.filter((w) => !w.host || w.host === 'local').map((w) => w.name)}
-        clis=${(Array.isArray(clis) ? clis : []).filter((c) => c.kind === 'agent' && c.installed).map((c) => c.id)}
+        clis=${installedClis}
       >
         <a class="btn small" href=${BASE + 'sessions'} onClick=${link('/sessions')}>Sessions</a>
       <//>

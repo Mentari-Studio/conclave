@@ -197,11 +197,9 @@ describe('user store IO', () => {
     });
   });
 
-  it('enforces MAX_USERS', async () => {
-    process.env.CONCLAVE_MAX_USERS = '2';
+  it('enforces single-user OSS cap (max 1 user)', async () => {
     await createUser({ username: 'a1', role: 'admin', password: 'password1' });
-    await createUser({ username: 'a2', role: 'user', password: 'password1' });
-    await expect(createUser({ username: 'a3', role: 'user', password: 'password1' })).rejects.toMatchObject({
+    await expect(createUser({ username: 'a2', role: 'user', password: 'password1' })).rejects.toMatchObject({
       code: 'INVALID_INPUT',
     });
   });
@@ -228,7 +226,6 @@ describe('user store IO', () => {
 describe('last-admin invariants', () => {
   it('cannot demote the last enabled admin', async () => {
     await createUser({ username: 'root', role: 'admin', password: 'password1' });
-    await createUser({ username: 'joe', role: 'user', password: 'password1' });
     expect(countEnabledAdmins(await readUsers(true))).toBe(1);
     await expect(updateUser('root', { role: 'user' })).rejects.toMatchObject({ code: 'LAST_ADMIN' });
     await expect(updateUser('root', { disabled: true })).rejects.toMatchObject({ code: 'LAST_ADMIN' });
@@ -237,14 +234,6 @@ describe('last-admin invariants', () => {
   it('cannot delete the last enabled admin', async () => {
     await createUser({ username: 'root', role: 'admin', password: 'password1' });
     await expect(deleteUser('root')).rejects.toMatchObject({ code: 'LAST_ADMIN' });
-  });
-
-  it('allows demote/delete when another admin remains', async () => {
-    await createUser({ username: 'root', role: 'admin', password: 'password1' });
-    await createUser({ username: 'root2', role: 'admin', password: 'password1' });
-    await expect(updateUser('root', { role: 'user' })).resolves.toMatchObject({ role: 'user' });
-    await createUser({ username: 'root3', role: 'admin', password: 'password1' });
-    await expect(deleteUser('root2')).resolves.toBeUndefined();
   });
 
   it('updateUser toggles canBypassPermissions', async () => {

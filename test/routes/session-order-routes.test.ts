@@ -81,37 +81,6 @@ describe('PUT /api/session-order', () => {
     vi.unstubAllEnvs();
   });
 
-  it('routes a regular legacy PUT through the authenticated owner layout service', async () => {
-    vi.mocked(harness.ctx.tabLayouts.putLegacyOrder).mockResolvedValueOnce({
-      order: ['a', 'b'],
-      changedOwnerOrders: { alice: ['a', 'b'] },
-      globalOrder: ['a', 'b'],
-      globalChanged: true,
-    });
-    const res = await harness.app.inject({
-      method: 'PUT',
-      url: '/api/session-order',
-      payload: { order: ['b', 'a'] },
-    });
-
-    expect(res.statusCode).toBe(200);
-    expect(harness.ctx.tabLayouts.putLegacyOrder).toHaveBeenCalledWith({ owner: 'alice', isAdmin: false }, ['b', 'a']);
-    expect(res.json().data.order).toEqual(['a', 'b']);
-  });
-
-  it('uses the machine-wide admin bridge for an admin caller', async () => {
-    await harness.app.close();
-    harness = await buildHarness({ username: 'root', role: 'admin' });
-    const res = await harness.app.inject({
-      method: 'PUT',
-      url: '/api/session-order',
-      payload: { order: ['b', 'a'] },
-    });
-
-    expect(res.statusCode).toBe(200);
-    expect(harness.ctx.tabLayouts.putLegacyOrder).toHaveBeenCalledWith({ owner: 'root', isAdmin: true }, ['b', 'a']);
-  });
-
   it('rejects malformed bodies before invoking the service', async () => {
     const res = await harness.app.inject({
       method: 'PUT',

@@ -48,6 +48,8 @@ import {
   type MemberRecord,
 } from '../../agents/hub-members.js';
 import { parseMacList, sendWakePackets } from '../../remote-wake.js';
+import { discoverHub } from '../../agents/hub-discovery.js';
+import { exportHubMigrationBundle, importHubMigrationBundle, purgeOldHubData } from '../../agents/hub-migration.js';
 import {
   cachedAgents,
   isForwardedAgentPath,
@@ -89,6 +91,31 @@ const AdoptSchema = z
   .object({ agentId: z.string().max(64), cli: z.string().max(24), caseName: z.string().max(100).optional() })
   .strict();
 const TranscriptSchema = z.object({ sessionId: z.string().max(80), text: z.string().max(2 * 1024 * 1024) }).strict();
+const DiscoverSchema = z
+  .object({
+    address: z.string().min(1).max(500),
+    port: z.union([z.number().int().min(1).max(65535), z.string().max(10)]).optional(),
+    token: z.string().max(200).optional(),
+  })
+  .strict();
+const ConvertFromHubSchema = z
+  .object({
+    hubUrl: z.string().min(1).max(500),
+    port: z.union([z.number().int().min(1).max(65535), z.string().max(10)]).optional(),
+    token: z.string().startsWith('amm_').max(200),
+    clis: z.array(z.string().max(24)).max(20).optional(),
+    cases: z
+      .array(
+        z
+          .string()
+          .regex(/^[a-zA-Z0-9_.-]+$/)
+          .max(100)
+      )
+      .max(50)
+      .optional(),
+    removeOldData: z.boolean().default(true),
+  })
+  .strict();
 
 export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): void {
   // ── member side: a member session's agent call goes to the hub (registered first: it short-circuits) ──
@@ -253,6 +280,18 @@ export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): 
     }
   });
 
+  // Accepts a hub-to-member migration bundle from a newly paired member and imports it additively.
+  app.post('/api/hub/m/migrate', { bodyLimit: 55 * 1024 * 1024 }, async (req, reply) => {
+    const m = memberAuth(req, reply);
+    if (!m) return;
+    try {
+      const imported = await importHubMigrationBundle(req.body, m.id);
+      return { success: true, data: { memberId: m.id, imported } };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
   app.all('/api/hub/m/proxy/*', async (req, reply) => {
     const m = memberAuth(req, reply);
     if (!m) return;
@@ -318,16 +357,121 @@ export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): 
     }
   });
 
+  app.post('/api/member/discover', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      humanOnly(req);
+      const b = DiscoverSchema.parse(req.body ?? {});
+      const result = await discoverHub(b);
+      return { success: true, data: result };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
   app.put('/api/member', async (req, reply) => {
     if (!agentGate(req, reply)) return;
     try {
       if (req.headers['x-conclave-parent-session'])
         throw new AgentStoreError('Only the user sets the hub', 'forbidden');
-      const cfg = await writeMemberConfig(req.body);
+      const raw = (req.body ?? {}) as Record<string, unknown>;
+      let nextBody: Record<string, unknown> = raw;
+      const rawUrl = typeof raw.hubUrl === 'string' ? raw.hubUrl.trim() : '';
+      const rawPort = raw.port as string | number | undefined;
+      if (rawUrl && (!/^https?:\/\//i.test(rawUrl) || rawPort)) {
+        const discovered = await discoverHub({
+          address: rawUrl,
+          port: rawPort,
+          token: typeof raw.token === 'string' ? raw.token : undefined,
+        });
+        if (!discovered.found || !discovered.hubUrl) {
+          throw new AgentStoreError(discovered.hint || 'Could not find a Conclave hub at that address', 'refused');
+        }
+        const { port: _dropPort, ...rest } = raw;
+        nextBody = { ...rest, hubUrl: discovered.hubUrl };
+      } else if ('port' in raw) {
+        const { port: _dropPort, ...rest } = raw;
+        nextBody = rest;
+      }
+      const cfg = await writeMemberConfig(nextBody);
       void member?.round().catch(() => {});
       return {
         success: true,
         data: cfg ? { configured: true, hubUrl: cfg.hubUrl, clis: cfg.clis, cases: cfg.cases } : { configured: false },
+      };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  // Converts this local Hub into a Member of a new Hub: syncs data -> verifies ACK -> pairs -> removes old hub data.
+  app.post('/api/member/convert-from-hub', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      humanOnly(req);
+      const b = ConvertFromHubSchema.parse(req.body ?? {});
+      let baseUrl = b.hubUrl.trim().replace(/\/+$/, '');
+      if (!/^https?:\/\//i.test(baseUrl) || b.port) {
+        const discovered = await discoverHub({ address: baseUrl, port: b.port, token: b.token });
+        if (!discovered.found || !discovered.hubUrl) {
+          throw new AgentStoreError(discovered.hint || 'Could not reach a Conclave hub at that address', 'refused');
+        }
+        baseUrl = discovered.hubUrl.replace(/\/+$/, '');
+      }
+      const { bundle, localCaseNames } = await exportHubMigrationBundle();
+
+      let syncRes: Response;
+      try {
+        syncRes = await fetch(`${baseUrl}/api/hub/m/migrate`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            authorization: `Bearer ${b.token}`,
+          },
+          body: JSON.stringify(bundle),
+          signal: AbortSignal.timeout(60_000),
+        });
+      } catch (err) {
+        throw new AgentStoreError(
+          `Could not reach new hub at ${baseUrl}: ${err instanceof Error ? err.message : 'network error'}`,
+          'refused'
+        );
+      }
+
+      const syncJson = (await syncRes.json().catch(() => null)) as {
+        success?: boolean;
+        error?: string;
+        data?: { memberId?: string; imported?: Record<string, number> };
+      } | null;
+
+      if (!syncRes.ok || !syncJson?.success) {
+        throw new AgentStoreError(
+          syncJson?.error || `New hub rejected migration (HTTP ${syncRes.status})`,
+          syncRes.status === 401 || syncRes.status === 403 ? 'forbidden' : 'refused'
+        );
+      }
+
+      const mergedCases = b.cases && b.cases.length > 0 ? b.cases : localCaseNames;
+      const cfg = await writeMemberConfig({
+        hubUrl: baseUrl,
+        token: b.token,
+        clis: b.clis ?? [],
+        cases: mergedCases,
+      });
+
+      const purged = b.removeOldData ? await purgeOldHubData() : undefined;
+      void member?.round().catch(() => {});
+
+      return {
+        success: true,
+        data: {
+          configured: !!cfg,
+          hubUrl: baseUrl,
+          memberId: syncJson.data?.memberId,
+          imported: syncJson.data?.imported,
+          removedOldData: b.removeOldData,
+          purged,
+        },
       };
     } catch (err) {
       return agentErrorReply(reply, err);

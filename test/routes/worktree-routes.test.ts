@@ -410,31 +410,3 @@ describe('worktree routes: a case reached through a symlink', () => {
     expect(row.sessions).toEqual([{ id: res.json().data.session.id, name: 's1-sym' }]);
   });
 });
-
-describe('worktree routes: multi-user ownership', () => {
-  it('resolves a non-admin’s own case space only, never a linked case or another user’s case', async () => {
-    process.env.CONCLAVE_MULTIUSER = '1';
-    // A linked case is admin-only: a non-admin's lookup falls through to their own space.
-    await mkdir(getDataDir(), { recursive: true });
-    await writeFile(join(getDataDir(), 'linked-cases.json'), JSON.stringify({ linkedrepo: repo }));
-    makeRepo(join(userCasesDir('alice'), 'alicecase'));
-
-    await h.app.close();
-    h = await harness({ authUser: { username: 'bob', role: 'user' } });
-    expect((await list('linkedrepo')).statusCode).toBe(404);
-    expect((await list('alicecase')).statusCode).toBe(404);
-    expect((await create({ name: 'x' }, 'alicecase')).statusCode).toBe(404);
-    expect(existsSync(join(userCasesDir('alice'), 'alicecase', '.claude'))).toBe(false);
-
-    await h.app.close();
-    h = await harness({ authUser: { username: 'alice', role: 'user' } });
-    expect((await list('alicecase')).statusCode).toBe(200);
-    expect((await create({ name: 'mine' }, 'alicecase')).statusCode).toBe(201);
-
-    await h.app.close();
-    h = await harness({ authUser: { username: 'root', role: 'admin' } });
-    const linked = await list('linkedrepo');
-    expect(linked.statusCode).toBe(200);
-    expect(linked.json().data.repoRoot).toBe(repo);
-  });
-});

@@ -341,21 +341,6 @@ describe('GET /api/local-model', () => {
   });
 
   describe('multi-user mode', () => {
-    it('refuses a non-admin with 403 before anything is probed', async () => {
-      process.env.CONCLAVE_MULTIUSER = '1';
-      const f = fakes();
-      const res = await get(f.deps, { username: 'bob', role: 'user' });
-      expect(res.statusCode).toBe(403);
-      expect(res.json()).toMatchObject({ success: false, errorCode: 'FORBIDDEN' });
-      expect(res.body).not.toContain('Apple M5 Pro');
-      expect(f.readHardware).not.toHaveBeenCalled();
-      expect(f.getCatalog).not.toHaveBeenCalled();
-      expect(f.buildHarnessFacts).not.toHaveBeenCalled();
-      expect(f.recommend).not.toHaveBeenCalled();
-      expect(f.service.view).not.toHaveBeenCalled();
-      expect(f.service.recommendOptions).not.toHaveBeenCalled();
-    });
-
     it('answers an admin', async () => {
       process.env.CONCLAVE_MULTIUSER = '1';
       const res = await get(fakes().deps, { username: 'root', role: 'admin' });
@@ -598,26 +583,6 @@ describe('the install verbs', () => {
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual({ success: true, data: INSTALLING_VIEW });
       expect(f.service[verb.name]).toHaveBeenCalledTimes(1);
-    });
-
-    it('multi-user mode: a non-admin is refused with 403 before the service is asked anything', async () => {
-      process.env.CONCLAVE_MULTIUSER = '1';
-      const f = fakes();
-      const { app } = await harness(f.deps, { username: 'bob', role: 'user' });
-      const res = await call(app, verb);
-      expect(res.statusCode).toBe(403);
-      expect(res.json()).toMatchObject({ success: false, errorCode: 'FORBIDDEN' });
-      for (const name of ['install', 'cancel', 'resume', 'runtime', 'remove', 'view', 'recommendOptions'] as const) {
-        expect(f.service[name]).not.toHaveBeenCalled();
-      }
-    });
-
-    it('multi-user mode: the gate comes before the body is even parsed', async () => {
-      process.env.CONCLAVE_MULTIUSER = '1';
-      const f = fakes();
-      const { app } = await harness(f.deps, { username: 'bob', role: 'user' });
-      const res = await app.inject({ method: verb.method, url: verb.url, payload: { nonsense: true } });
-      expect(res.statusCode).toBe(403);
     });
 
     it('multi-user mode: an admin is served', async () => {

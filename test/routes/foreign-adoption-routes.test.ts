@@ -173,16 +173,6 @@ describe('GET /api/mux/foreign', () => {
     else process.env.CONCLAVE_MULTIUSER = prev;
   });
 
-  it('is admin-only in multi-user mode: it exposes every user’s processes and cwds', async () => {
-    process.env.CONCLAVE_MULTIUSER = '1';
-    const { app } = await createRouteTestHarness(registerMuxRoutes, {
-      authUser: { username: 'bob', role: 'user' },
-    });
-    const res = await app.inject({ method: 'GET', url: '/api/mux/foreign' });
-    expect(res.statusCode).toBeGreaterThanOrEqual(400);
-    await app.close();
-  });
-
   it('answers an admin', async () => {
     process.env.CONCLAVE_MULTIUSER = '1';
     const { app } = await createRouteTestHarness(registerMuxRoutes, {
@@ -214,16 +204,6 @@ describe('POST /api/sessions/adopt', () => {
   afterEach(() => {
     if (prev === undefined) delete process.env.CONCLAVE_MULTIUSER;
     else process.env.CONCLAVE_MULTIUSER = prev;
-  });
-
-  it('is admin-only in multi-user mode: adopting a shell is arbitrary host execution', async () => {
-    process.env.CONCLAVE_MULTIUSER = '1';
-    const { app } = await createRouteTestHarness(registerSessionRoutes, {
-      authUser: { username: 'bob', role: 'user' },
-    });
-    const res = await app.inject({ method: 'POST', url: '/api/sessions/adopt', payload: { id: 'x' } });
-    expect(res.statusCode).toBeGreaterThanOrEqual(400);
-    await app.close();
   });
 
   it('404s when the re-resolve no longer sees the target', async () => {

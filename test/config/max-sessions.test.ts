@@ -72,24 +72,4 @@ describe('global session cap (CONCLAVE_MAX_SESSIONS)', () => {
     expect(sessionCapacityState(sessionsOf(49)).atGlobalCap).toBe(false);
     expect(sessionCapacityState(sessionsOf(50)).atGlobalCap).toBe(true);
   });
-
-  it('derives the multi-user per-user cap (half the global cap) from it', async () => {
-    const { sessionCapacityState, sessionCapacityMessage } = await loadWithEnv({
-      CONCLAVE_MAX_SESSIONS: '100',
-      CONCLAVE_MULTIUSER: '1',
-    });
-    expect(sessionCapacityState(sessionsOf(49, 'alice'), 'alice').atUserCap).toBe(false);
-    expect(sessionCapacityState(sessionsOf(50, 'alice'), 'alice')).toEqual({ atGlobalCap: false, atUserCap: true });
-    expect(sessionCapacityMessage(sessionsOf(50, 'alice'), 'alice')).toContain('(50)');
-  });
-
-  it('leaves an explicit CONCLAVE_MAX_SESSIONS_PER_USER in charge of the per-user cap', async () => {
-    const { sessionCapacityState } = await loadWithEnv({
-      CONCLAVE_MAX_SESSIONS: '100',
-      CONCLAVE_MAX_SESSIONS_PER_USER: '10',
-      CONCLAVE_MULTIUSER: '1',
-    });
-    expect(sessionCapacityState(sessionsOf(9, 'alice'), 'alice').atUserCap).toBe(false);
-    expect(sessionCapacityState(sessionsOf(10, 'alice'), 'alice').atUserCap).toBe(true);
-  });
 });

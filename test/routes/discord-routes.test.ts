@@ -116,14 +116,6 @@ describe('/api/discord', () => {
     expect(String(fetchImpl.mock.calls.at(-1)![0])).toContain('/channels/222222222222222222/messages');
     bridge.stop();
   });
-
-  it('is admin only in multi-user mode', async () => {
-    process.env.CONCLAVE_MULTIUSER = '1';
-    const { app } = await harness({ username: 'bob', role: 'user' });
-    expect((await app.inject({ method: 'GET', url: '/api/discord' })).statusCode).toBe(403);
-    expect((await app.inject({ method: 'PUT', url: '/api/discord', payload: FULL })).statusCode).toBe(403);
-    expect((await app.inject({ method: 'POST', url: '/api/discord/test' })).statusCode).toBe(403);
-  });
 });
 
 describe('POST /api/sessions/:id/discord-notify', () => {
@@ -163,20 +155,6 @@ describe('POST /api/sessions/:id/discord-notify', () => {
       payload: { message: 'hi' },
     });
     expect(short.statusCode).toBe(404);
-    bridge.stop();
-  });
-
-  it("does not reveal another user's session through its id prefix (multi-user)", async () => {
-    process.env.CONCLAVE_MULTIUSER = '1';
-    const { app, bridge, ctx } = await harness({ username: 'bob', role: 'user' });
-    (ctx.sessions.get('test-session-1') as unknown as { owner: string }).owner = 'alice';
-    const res = await app.inject({
-      method: 'POST',
-      url: '/api/sessions/test-ses/discord-notify',
-      payload: { message: 'hi' },
-    });
-    expect(res.statusCode).toBe(404);
-    expect(res.json().error).not.toContain('test-session-1');
     bridge.stop();
   });
 

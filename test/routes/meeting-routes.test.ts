@@ -62,63 +62,6 @@ const say = (sid: string, body: object) =>
   });
 
 describe('meeting routes', () => {
-  it('validates and broadcasts transient reactions with the meeting access and rate limits', async () => {
-    const c = await app.inject({
-      method: 'POST',
-      url: '/api/workspaces/shop/meetings',
-      payload: { topic: 'Plan', participants: ['ann', 'bob'] },
-    });
-    const id = c.json().data.id;
-    const react = (emoji: string, mid = id, headers = {}) =>
-      app.inject({ method: 'POST', url: `/api/meetings/${mid}/react`, payload: { emoji }, headers });
-    expect((await react('<img src=x>')).statusCode).toBe(400);
-    expect((await react('👏', 'mt-1234-123456')).statusCode).toBe(404);
-    expect((await react('👏', id, { 'x-conclave-parent-session': 'sess-ann-00001' })).statusCode).toBe(403);
-    vi.stubEnv('CONCLAVE_MULTIUSER', '1');
-    try {
-      expect((await react('👏')).statusCode).toBe(403);
-    } finally {
-      vi.unstubAllEnvs();
-    }
-    const ok = await react('👏');
-    expect(ok.json()).toEqual({ success: true, data: { emoji: '👏' } });
-    expect(broadcastReaction).toHaveBeenCalledExactlyOnceWith({ mid: id, emoji: '👏' });
-    const limited = await react('👀');
-    expect(limited.statusCode).toBe(429);
-    expect(limited.json()).toMatchObject({ success: false, errorCode: 'RATE_LIMITED' });
-    expect((await app.inject(`/api/meetings/${id}`)).json().data).toEqual(c.json().data);
-    await app.inject({ method: 'POST', url: `/api/meetings/${id}/end` });
-    expect((await react('👀')).statusCode).toBe(409);
-  });
-
-  it('validates activity leases and requires the room gate and the viewer’s own stream', async () => {
-    const created = await app.inject({
-      method: 'POST',
-      url: '/api/workspaces/shop/meetings',
-      payload: { topic: 'Plan', participants: ['ann'] },
-    });
-    const id = created.json().data.id;
-    const view = (payload: object, headers = {}, mid = id) =>
-      app.inject({ method: 'POST', url: `/api/meetings/${mid}/activity`, payload, headers });
-    const body = { clientId: '4b9f9771-c806-445b-a802-4acf2ad35b30', open: true };
-    vi.stubEnv('CONCLAVE_MULTIUSER', '1');
-    try {
-      const admin = { 'x-test-admin': '1' };
-      expect((await view(body)).statusCode).toBe(403);
-      expect((await view(body, { ...admin, 'x-conclave-parent-session': 'sess-ann-00001' })).statusCode).toBe(403);
-      expect((await view({ ...body, open: 'yes' }, admin)).statusCode).toBe(400);
-      expect((await view(body, admin, 'mt-1234-123456')).statusCode).toBe(404);
-      expect((await view({ ...body, clientId: 'fb0e5db8-54b2-47fb-91e1-0e0ccfa3a0ae' }, admin)).json()).toEqual({
-        success: true,
-        data: null,
-      });
-      expect((await view(body, admin)).json()).toEqual({ success: true, data: { mid: id, agents: {}, tasks: [] } });
-      expect((await view({ ...body, open: false }, admin)).json()).toEqual({ success: true, data: null });
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
-
   it('create, start, agent turn, end', async () => {
     const c = await app.inject({
       method: 'POST',

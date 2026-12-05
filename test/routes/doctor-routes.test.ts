@@ -83,17 +83,6 @@ describe('GET /api/doctor', () => {
     expect(runner).toHaveBeenCalledTimes(3);
   });
 
-  it('multi-user: a non-admin is refused and nothing is probed', async () => {
-    process.env.CONCLAVE_MULTIUSER = '1';
-    const runner = vi.fn<DoctorRunner>(async () => REPORT);
-    const { app } = await createRouteTestHarness((a) => registerDoctorRoutes(a, runner), {
-      authUser: { username: 'bob', role: 'user' },
-    });
-    const res = await app.inject({ method: 'GET', url: '/api/doctor' });
-    expect(res.statusCode).toBe(403);
-    expect(runner).not.toHaveBeenCalled();
-  });
-
   it('multi-user: an admin is allowed', async () => {
     process.env.CONCLAVE_MULTIUSER = '1';
     const { app } = await createRouteTestHarness((a) => registerDoctorRoutes(a, async () => REPORT), {

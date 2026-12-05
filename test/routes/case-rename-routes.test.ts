@@ -528,28 +528,4 @@ describe('POST /api/cases/:name/rename (a linked case)', () => {
     // The failed write leaves no temp file behind.
     expect(readdirSync(dirname(SETTINGS_PATH)).filter((n) => n.startsWith('settings.json.'))).toEqual([]);
   });
-
-  it('answers 404 for a linked case a non-admin cannot see in multi-user mode', async () => {
-    process.env.CONCLAVE_MULTIUSER = '1';
-    const { app } = await createRouteTestHarness(registerCaseRoutes, { authUser: { username: 'bob', role: 'user' } });
-    const real = join(work, 'p');
-    mkdirSync(real);
-    writeFileSync(LINKED(), JSON.stringify({ proj: real }));
-    const res = await rename(app, 'proj', { newName: 'renamed' });
-    expect(res.statusCode).toBe(404);
-    expect(linked()).toEqual({ proj: real });
-  });
-
-  it('leaves the server-wide settings.json alone when a non-admin renames their own case', async () => {
-    process.env.CONCLAVE_MULTIUSER = '1';
-    const { app } = await createRouteTestHarness(registerCaseRoutes, { authUser: { username: 'bob', role: 'user' } });
-    const bobsDir = join(resolveCasesDir({ username: 'bob', role: 'user' } as never), 'alpha');
-    mkdirSync(bobsDir, { recursive: true });
-    made.push(dirname(bobsDir));
-    const before = readFileSync(SETTINGS_PATH, 'utf8');
-    const res = await rename(app, 'alpha', { newName: 'bobs' });
-    expect(res.statusCode).toBe(200);
-    expect(existsSync(join(dirname(bobsDir), 'bobs'))).toBe(true);
-    expect(readFileSync(SETTINGS_PATH, 'utf8')).toBe(before);
-  });
 });

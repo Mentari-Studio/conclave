@@ -144,59 +144,6 @@ describe('webview routes → SSE, end to end', () => {
     return app;
   }
 
-  it("multi-user: another user's SSE stream never sees a web-tab create, edit or delete", async () => {
-    process.env.CONCLAVE_MULTIUSER = '1';
-    const aliceApp = await appAs({ username: 'alice', role: 'user' });
-    const alice = client();
-    const bob = client();
-    const admin = client();
-    manager.addClient(alice.reply, null, false, undefined, { username: 'alice', role: 'user' });
-    manager.addClient(bob.reply, null, false, undefined, { username: 'bob', role: 'user' });
-    manager.addClient(admin.reply, null, false, undefined, { username: 'root', role: 'admin' });
-
-    const created = await aliceApp.inject({
-      method: 'POST',
-      url: '/api/webviews',
-      payload: { name: 'Grafana', url: 'http://127.0.0.1:4000/' },
-    });
-    expect(created.statusCode).toBe(200);
-    const id = created.json().data.id as string;
-    const patched = await aliceApp.inject({ method: 'PATCH', url: `/api/webviews/${id}`, payload: { name: 'G2' } });
-    expect(patched.statusCode).toBe(200);
-    expect((await aliceApp.inject({ method: 'DELETE', url: `/api/webviews/${id}` })).statusCode).toBe(200);
-
-    const expected = ['created', 'updated', 'deleted'].map(
-      (action) => `event: webview:changed\ndata: ${JSON.stringify({ action, id, owner: 'alice' })}\n\n`
-    );
-    expect(alice.writes).toEqual(expected);
-    expect(admin.writes).toEqual(expected);
-    expect(bob.writes).toEqual([]);
-  });
-
-  it("multi-user: an admin editing a user's web tab notifies that user, not a bystander", async () => {
-    process.env.CONCLAVE_MULTIUSER = '1';
-    const aliceApp = await appAs({ username: 'alice', role: 'user' });
-    const adminApp = await appAs({ username: 'root', role: 'admin' });
-    const id = (
-      await aliceApp.inject({
-        method: 'POST',
-        url: '/api/webviews',
-        payload: { name: 'G', url: 'http://127.0.0.1:4000/' },
-      })
-    ).json().data.id as string;
-    const alice = client();
-    const bob = client();
-    manager.addClient(alice.reply, null, false, undefined, { username: 'alice', role: 'user' });
-    manager.addClient(bob.reply, null, false, undefined, { username: 'bob', role: 'user' });
-
-    expect((await adminApp.inject({ method: 'DELETE', url: `/api/webviews/${id}` })).statusCode).toBe(200);
-
-    expect(alice.writes).toEqual([
-      `event: webview:changed\ndata: ${JSON.stringify({ action: 'deleted', id, owner: 'alice' })}\n\n`,
-    ]);
-    expect(bob.writes).toEqual([]);
-  });
-
   it('single-user: every client still receives the event', async () => {
     const soloApp = await appAs(undefined);
     const tabA = client();

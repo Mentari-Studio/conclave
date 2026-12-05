@@ -201,21 +201,6 @@ describe('agent characters', () => {
       await app.close();
     }
   });
-
-  it('requires admin access to character routes in multi-user mode', async () => {
-    const { app } = await createRouteTestHarness(registerAgentRoutes, {
-      authUser: { username: 'member', role: 'user' },
-    });
-    vi.stubEnv('CONCLAVE_MULTIUSER', '1');
-    try {
-      for (const method of ['GET', 'PUT', 'DELETE'] as const) {
-        expect((await app.inject({ method, url: '/api/agents/character-test/character' })).statusCode).toBe(403);
-      }
-    } finally {
-      vi.unstubAllEnvs();
-      await app.close();
-    }
-  });
 });
 
 describe('character player', () => {

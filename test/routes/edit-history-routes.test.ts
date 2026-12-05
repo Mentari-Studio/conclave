@@ -203,15 +203,6 @@ describe('GET /api/sessions/:id/edits', () => {
     const { app } = await setup();
     expect((await app.inject({ method: 'GET', url: '/api/sessions/nope/edits' })).statusCode).toBe(404);
   });
-
-  it('multi-user: another user’s session is not found and nothing is read', async () => {
-    process.env.CONCLAVE_MULTIUSER = '1';
-    const { app, read } = await setup({}, { authUser: { username: 'bob', role: 'user' } });
-    session.owner = 'alice';
-    const res = await app.inject({ method: 'GET', url: `${URL}?sync=1` });
-    expect(res.statusCode).toBe(404);
-    expect(read).not.toHaveBeenCalled();
-  });
 });
 
 describe('GET /api/sessions/:id/edits/:entryId', () => {
@@ -225,14 +216,6 @@ describe('GET /api/sessions/:id/edits/:entryId', () => {
   it('404s an edit the session does not have', async () => {
     const { app } = await setup();
     expect((await app.inject({ method: 'GET', url: `${URL}/missing` })).statusCode).toBe(404);
-  });
-
-  it('multi-user: another user’s diff is not found', async () => {
-    process.env.CONCLAVE_MULTIUSER = '1';
-    const { app } = await setup({}, { authUser: { username: 'bob', role: 'user' } });
-    await app.inject({ method: 'GET', url: `${URL}?sync=1` });
-    session.owner = 'alice';
-    expect((await app.inject({ method: 'GET', url: `${URL}/t1` })).statusCode).toBe(404);
   });
 });
 

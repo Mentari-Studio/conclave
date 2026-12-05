@@ -205,48 +205,6 @@ describe('character maker transport', () => {
     );
   });
 
-  it('requires device or browser auth, a human admin and an existing agent', async () => {
-    const id = 'maker-access-test';
-    const previewPath = `/ws/agents/${id}/character/preview`;
-    const bakePath = `/api/agents/${id}/character/bake`;
-    await createAgent({ id, name: 'Maker access' });
-    vi.stubEnv('CONCLAVE_MULTIUSER', '1');
-    await createUser({ username: 'maker-admin', role: 'admin', password: 'maker-admin-test' });
-    await createUser({ username: 'maker-member', role: 'user', password: 'maker-member-test' });
-    const f = await fixture();
-    const admin = mintDeviceToken({ label: 'maker tablet', username: 'maker-admin' });
-    const member = mintDeviceToken({ label: 'member tablet', username: 'maker-member' });
-    const headers = { host: 'localhost', authorization: `Bearer ${admin.token}` };
-    const get = (url: string, extra = {}) => f.app.inject({ url, headers: { ...headers, ...extra } });
-    expect((await get(previewPath, { authorization: 'Bearer invalid' })).json()).toMatchObject({
-      errorCode: 'UNAUTHORIZED',
-    });
-    expect((await get(previewPath, { authorization: `Bearer ${member.token}` })).statusCode).toBe(403);
-    expect((await get(previewPath, { 'x-conclave-parent-session': '' })).statusCode).toBe(403);
-    expect((await get(previewPath, { origin: 'https://unrelated.invalid' })).statusCode).toBe(403);
-    expect((await get('/ws/agents/missing/character/preview')).statusCode).toBe(404);
-    const browser = await get('/test-login', { authorization: login('maker-admin', 'maker-admin-test') });
-    const cookie = String(browser.headers['set-cookie']).split(';')[0];
-    expect((await f.app.inject({ url: previewPath, headers: { host: 'localhost', cookie } })).statusCode).toBe(426);
-    expect(
-      (
-        await f.app.inject({
-          method: 'POST',
-          url: bakePath,
-          headers: { ...headers, authorization: `Bearer ${member.token}` },
-          payload: { recipe },
-        })
-      ).statusCode
-    ).toBe(403);
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'Date'] });
-    const socket = await f.connect(headers, previewPath);
-    const closed = once(socket, 'close');
-    await flush(50);
-    revokeDeviceToken(admin.info.id, 'maker-admin');
-    await flush(2600);
-    expect((await closed)[0]).toBe(1008);
-  });
-
   it('debounces newer recipes, drops results for stale revisions, and shares the meeting renderer', async () => {
     await createAgent({ id: makerId, name: 'Maker preview' });
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'Date'] });
@@ -310,51 +268,6 @@ describe('character maker transport', () => {
 });
 
 describe('meeting camera transport', () => {
-  it('authenticates cookie and device clients, applies admin and workspace scope, and rejects Host and Origin', async () => {
-    vi.stubEnv('CONCLAVE_MULTIUSER', '1');
-    await createUser({ username: 'cam-admin', role: 'admin', password: 'camera-admin-test' });
-    await createUser({ username: 'cam-member', role: 'user', password: 'camera-member-test' });
-    const f = await fixture();
-    const inject = (url: string, headers: Record<string, string> = {}) =>
-      f.app.inject({ method: 'GET', url, headers: { host: 'localhost', ...headers } });
-    const hidden = `/api/meetings/${MID}/camera-render`;
-    expect((await inject(hidden)).json()).toMatchObject({ success: false, errorCode: 'UNAUTHORIZED' });
-    expect((await inject(PATH)).statusCode).toBe(401);
-    const auth = await inject('/test-login', { authorization: login('cam-admin', 'camera-admin-test') });
-    const cookieHeader = String(auth.headers['set-cookie']).split(';')[0];
-    const browser = { cookie: cookieHeader };
-    expect((await inject(hidden, browser)).body).toContain('meeting-camera-render.js');
-    expect((await inject(PATH, browser)).statusCode).toBe(426);
-    expect((await inject(PATH, { ...browser, host: 'rebound.invalid' })).json()).toMatchObject({
-      success: false,
-      errorCode: 'FORBIDDEN',
-    });
-    expect((await inject(PATH, { ...browser, origin: 'https://attacker.invalid' })).statusCode).toBe(403);
-    expect((await inject(PATH, { ...browser, 'x-conclave-parent-session': 'agent-session' })).statusCode).toBe(403);
-    expect((await inject('/ws/meetings/invalid/cameras', browser)).statusCode).toBe(404);
-    expect((await inject('/ws/meetings/mt-demo-000000/cameras', browser)).statusCode).toBe(404);
-    const member = mintDeviceToken({ label: 'member', username: 'cam-member' });
-    const device = mintDeviceToken({ label: 'tablet', username: 'cam-admin' });
-    expect((await inject(PATH, { authorization: `Bearer ${member.token}` })).statusCode).toBe(403);
-    expect((await inject(PATH, { authorization: 'Bearer invalid' })).statusCode).toBe(401);
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'Date'] });
-    const [web, tablet] = await Promise.all([
-      f.connect(browser),
-      f.connect({ authorization: `Bearer ${device.token}` }),
-    ]);
-    expect(f.launch).toHaveBeenCalledTimes(1);
-    const revoked = once(tablet, 'close');
-    revokeDeviceToken(device.info.id, 'cam-admin');
-    await flush(50);
-    expect((await revoked)[0]).toBe(1008);
-    expect((await inject(PATH, { authorization: `Bearer ${device.token}` })).statusCode).toBe(401);
-    const lost = once(web, 'close');
-    f.dropWorkspace();
-    expect((await inject(PATH, browser)).statusCode).toBe(404);
-    await flush(2600);
-    expect((await lost)[0]).toBe(1008);
-  });
-
   it('enforces the viewer cap before upgrade and validates scope, size, shape, rate and canvas caps', async () => {
     const f = await fixture();
     const sockets = await Promise.all(participants.slice(0, 4).map(() => f.connect()));

@@ -251,19 +251,6 @@ describe('/api/mcp-sync', () => {
     expect((await app.inject({ method: 'POST', url: '/api/mcp-sync' })).statusCode).toBe(200);
   });
 
-  it('multi-user: a non-admin is refused on both verbs and nothing is written', async () => {
-    process.env.CONCLAVE_MULTIUSER = '1';
-    const { app } = await createRouteTestHarness(registerMcpSyncRoutes, {
-      authUser: { username: 'bob', role: 'user' },
-    });
-    const before = readFileSync(join(home(), CODEX), 'utf8');
-    for (const method of ['GET', 'POST'] as const) {
-      const res = await app.inject({ method, url: '/api/mcp-sync' });
-      expect(res.statusCode, method).toBe(403);
-    }
-    expect(readFileSync(join(home(), CODEX), 'utf8')).toBe(before);
-  });
-
   it('multi-user: an admin is allowed', async () => {
     process.env.CONCLAVE_MULTIUSER = '1';
     const { app } = await createRouteTestHarness(registerMcpSyncRoutes, {

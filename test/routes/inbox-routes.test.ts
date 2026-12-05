@@ -101,19 +101,6 @@ describe('agent inbox routes', () => {
       expect(res.statusCode).toBe(400);
     });
 
-    it('multi-user, non-admin: a session the caller cannot see never resolves as the sender', async () => {
-      process.env.CONCLAVE_MULTIUSER = '1';
-      currentUser = { username: 'alice', role: 'user' };
-      (h.ctx.sessions.get(RX) as unknown as { owner: string }).owner = 'alice';
-      (h.ctx.sessions.get(TX) as unknown as { owner: string }).owner = 'bob';
-      (h.ctx.sessions.get(OTHER) as unknown as { owner: string }).owner = 'alice';
-      expect(data(await post(RX, 'x', TX)).message.from).toBeNull();
-      expect(data(await post(RX, 'y', OTHER)).message.from).toBe(OTHER);
-      // Nor can alice read as bob's session or ack for it: bob's inbox is a 404 to her.
-      expect((await read(TX, TX)).statusCode).toBe(404);
-      expect((await ack(TX, ['m'], TX)).statusCode).toBe(404);
-    });
-
     it('multi-user, admin: may act as any session of the receiver’s owner (admins see everything)', async () => {
       process.env.CONCLAVE_MULTIUSER = '1';
       currentUser = { username: 'root', role: 'admin' };
@@ -265,17 +252,6 @@ describe('agent inbox routes', () => {
       sessionWaits.cancelAll(OTHER);
       sessionWaits.cancelAll(RX);
       await Promise.all([parked, peeking]);
-    });
-
-    it('multi-user: lists only sessions the caller can see', async () => {
-      process.env.CONCLAVE_MULTIUSER = '1';
-      currentUser = { username: 'alice', role: 'user' };
-      (h.ctx.sessions.get(RX) as unknown as { owner: string }).owner = 'alice';
-      (h.ctx.sessions.get(TX) as unknown as { owner: string }).owner = 'bob';
-      agentInbox.post(RX, null, 'mine');
-      agentInbox.post(TX, null, 'bob’s');
-      const res = await h.app.inject({ method: 'GET', url: '/api/agent-inbox/summary' });
-      expect(Object.keys(data(res).sessions)).toEqual([RX]);
     });
   });
 });

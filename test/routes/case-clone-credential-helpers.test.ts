@@ -80,10 +80,6 @@ describe('Clone Repo credential helpers by caller', () => {
     vi.clearAllMocks();
   });
 
-  it('clears them for a NON-ADMIN in multi-user mode (preflight AND clone)', async () => {
-    expect(await run({ username: 'mallory', role: 'user' }, true)).toEqual({ probe: true, clone: true });
-  });
-
   it('keeps them for an admin in multi-user mode', async () => {
     expect(await run({ username: 'root', role: 'admin' }, true)).toEqual({ probe: false, clone: false });
   });

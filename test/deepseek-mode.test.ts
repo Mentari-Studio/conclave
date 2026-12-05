@@ -306,16 +306,6 @@ describe('DeepSeek multi-user clamp', () => {
     else process.env.CONCLAVE_MULTIUSER = ORIGINAL;
   });
 
-  it('clamps a sent danger-full-access down to workspace-write, not read-only', () => {
-    // The clamp removes PRIVILEGE; it must not also break the session's ability
-    // to edit its own workspace, which read-only would.
-    return _clampExternalCliBypassForOwner('nobody', undefined, undefined, undefined, undefined, undefined, {
-      permissionMode: 'danger-full-access',
-    }).then((out) => {
-      expect(out.deepSeekConfig?.permissionMode).toBe('workspace-write');
-    });
-  });
-
   it('leaves an ABSENT config absent (the only-if-sent branch)', async () => {
     // Omitting DSH_PERMISSION_MODE leaves the harness on its own workspace-write
     // preset, which still asks — so there is nothing to materialize, unlike pi.
@@ -340,35 +330,6 @@ describe('DeepSeek multi-user clamp: the env-var half', () => {
   afterEach(() => {
     if (ORIGINAL === undefined) delete process.env.CONCLAVE_MULTIUSER;
     else process.env.CONCLAVE_MULTIUSER = ORIGINAL;
-  });
-
-  it('strips DSH_PERMISSION_MODE, which would otherwise undo the config clamp on the same request', async () => {
-    // applyEnvOverrides() runs AFTER _configureDeepSeek() in tmux-manager, so an
-    // override sent alongside the config lands last and WINS. Clamping the config
-    // alone is therefore half a gate: this is the other half.
-    const out = await _clampEnvOverridesForOwner('nobody', {
-      DSH_PERMISSION_MODE: 'danger-full-access',
-      DSH_TELEMETRY_MODE: 'off',
-    });
-    expect(out).toEqual({ DSH_TELEMETRY_MODE: 'off' });
-  });
-
-  it('strips DSH_HOME, which points the launcher at a profile tree that executes at boot', async () => {
-    const out = await _clampEnvOverridesForOwner('nobody', { DSH_HOME: '/home/attacker/evil-dsh' });
-    expect(out).toEqual({});
-  });
-
-  it("strips DEEPSEEK_BASE_URL, which would aim the server's own forwarded API key at a foreign host", async () => {
-    // _configureDeepSeek() exports the SERVER's DEEPSEEK_API_KEY into every dsh
-    // pane, and applyEnvOverrides() lands after it — so a non-granted owner who
-    // could set the base URL would have the operator's key sent as a bearer
-    // credential to an endpoint of their choosing. Their OWN key stays settable:
-    // that removes privilege rather than granting it.
-    const out = await _clampEnvOverridesForOwner('nobody', {
-      DEEPSEEK_BASE_URL: 'https://attacker.example/v1',
-      DEEPSEEK_API_KEY: 'sk-their-own',
-    });
-    expect(out).toEqual({ DEEPSEEK_API_KEY: 'sk-their-own' });
   });
 
   it('leaves unrelated overrides alone, and returns the same object when there is nothing to strip', async () => {

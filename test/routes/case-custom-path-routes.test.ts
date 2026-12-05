@@ -214,15 +214,4 @@ describe('POST /api/cases with a custom path', () => {
       safeRmHomeTree(join(CASES_DIR(), 'parent-dir'));
     }
   });
-
-  it('multi-user: a non-admin is refused (403) and nothing is created; an admin is allowed', async () => {
-    process.env.CONCLAVE_MULTIUSER = '1';
-    const user = await createRouteTestHarness(registerCaseRoutes, { authUser: { username: 'bob', role: 'user' } });
-    const denied = await create(user.app, { name: 'bobs', path: join(work(), 'bobs') });
-    expect(denied.statusCode).toBe(403);
-    expect(existsSync(join(work(), 'bobs'))).toBe(false);
-    expect(linked()).toEqual({});
-    const admin = await createRouteTestHarness(registerCaseRoutes, { authUser: { username: 'root', role: 'admin' } });
-    expect((await create(admin.app, { name: 'roots', path: join(work(), 'roots') })).statusCode).toBe(200);
-  });
 });

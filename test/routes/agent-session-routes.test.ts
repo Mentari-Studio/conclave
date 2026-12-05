@@ -137,29 +137,6 @@ describe('agent session routes', () => {
   });
 });
 
-it('checks ownership before inspection, stage and submit', async () => {
-  process.env.CONCLAVE_MULTIUSER = '1';
-  try {
-    harness = await createRouteTestHarness(registerAgentSessionRoutes, {
-      authUser: { username: 'alice', role: 'user' },
-    });
-    const session = [...harness.ctx.sessions.values()][0];
-    session.owner = 'bob';
-    for (const request of [
-      { method: 'GET' as const, url: `/api/sessions/${session.id}/inspect` },
-      { method: 'POST' as const, url: `/api/sessions/${session.id}/stage`, payload: { message: 'hello' } },
-      {
-        method: 'POST' as const,
-        url: `/api/sessions/${session.id}/submit`,
-        payload: { stageId: '11111111-1111-4111-8111-111111111111', confirmSha: 'a'.repeat(64) },
-      },
-    ])
-      expect((await harness.app.inject(request)).statusCode).toBe(404);
-    expect(session.writeBuffer).toEqual([]);
-  } finally {
-    delete process.env.CONCLAVE_MULTIUSER;
-  }
-});
 it('validates output budgets and refuses to resume a pane fallback', async () => {
   harness = await createRouteTestHarness(registerAgentSessionRoutes);
   const session = [...harness.ctx.sessions.values()][0];

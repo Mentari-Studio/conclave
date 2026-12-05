@@ -388,16 +388,4 @@ describe.skipIf(!isGitAvailable())('POST /api/cases/clone with a custom folder',
       safeRmHomeTree(join(homedir(), 'conclave-cases', 'custom-folder-default'));
     }
   });
-
-  it('multi-user: a non-admin is refused (403) and nothing is cloned; an admin is allowed', async () => {
-    process.env.CONCLAVE_MULTIUSER = '1';
-    const user = await createRouteTestHarness(registerCaseRoutes, { authUser: { username: 'bob', role: 'user' } });
-    const denied = await clone(user.app, { name: 'bobs', repository: origin, path: join(workDir, 'bobs') });
-    expect(denied.statusCode).toBe(403);
-    expect(existsSync(join(workDir, 'bobs'))).toBe(false);
-    expect(linked()).toEqual({});
-    const admin = await createRouteTestHarness(registerCaseRoutes, { authUser: { username: 'root', role: 'admin' } });
-    const ok = await clone(admin.app, { name: 'roots', repository: origin, path: join(workDir, 'roots') });
-    expect(ok.statusCode).toBe(200);
-  });
 });

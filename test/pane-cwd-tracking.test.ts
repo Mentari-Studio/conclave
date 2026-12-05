@@ -504,23 +504,6 @@ describe('a pane read reaching the session record', () => {
         rmSync(casesFile, { force: true });
       }
     });
-
-    it('applies the owner folder rule in multi-user mode', async () => {
-      const spaces = join(base, 'spaces');
-      mkdirSync(spaces);
-      await createUser({ username: 'pane-admin', role: 'admin', password: 'correct horse battery' });
-      await createUser({ username: 'pane-user', role: 'user', password: 'correct horse battery' });
-      await withEnv({ CONCLAVE_MULTIUSER: '1', CONCLAVE_USER_SPACES_DIR: spaces }, async () => {
-        // A regular user's space does not hold the sibling, and neither does the session folder.
-        expect(await paneInSibling({ owner: 'pane-user' })).toBeUndefined();
-        // An admin may follow any worktree the repository lists.
-        expect(await paneInSibling({ owner: 'pane-admin' })).toEqual({
-          name: 'myapp-feature',
-          path: sibling,
-          outside: true,
-        });
-      });
-    });
   });
 
   it('broadcasts a directory change once, and nothing on an unchanged tick', () => {

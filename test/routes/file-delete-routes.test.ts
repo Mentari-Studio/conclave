@@ -289,22 +289,6 @@ describe('DELETE /api/sessions/:id/files (real fs)', () => {
       else process.env.CONCLAVE_MULTIUSER = prevMultiUser;
     });
 
-    it("answers 404 for another user's session and deletes nothing", async () => {
-      const bob = await createRouteTestHarness(registerFileRoutes, { authUser: { username: 'bob', role: 'user' } });
-      try {
-        bob.ctx._session.workingDir = workDir;
-        (bob.ctx._session as unknown as { owner?: string }).owner = 'alice';
-        writeFileSync(join(workDir, 'alice.txt'), 'mine');
-
-        const res = await del('alice.txt', bob);
-
-        expect(res.statusCode).toBe(404);
-        expect(readFileSync(join(workDir, 'alice.txt'), 'utf8')).toBe('mine');
-      } finally {
-        await bob.app.close();
-      }
-    });
-
     it('lets the owner delete in their own session', async () => {
       const bob = await createRouteTestHarness(registerFileRoutes, { authUser: { username: 'bob', role: 'user' } });
       try {

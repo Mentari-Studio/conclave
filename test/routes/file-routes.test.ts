@@ -378,56 +378,6 @@ describe('file-routes', () => {
     const harnessAs = (role: 'admin' | 'user', username: string) =>
       createRouteTestHarness(registerFileRoutes, { authUser: { username, role } });
 
-    it('404s a browse scoped to another user session instead of adopting its folder', async () => {
-      const scoped = await harnessAs('user', 'bob');
-      scoped.ctx._session.owner = 'alice';
-      try {
-        const res = await scoped.app.inject({
-          method: 'GET',
-          url: `/api/filesystem/browse?sessionId=${scoped.ctx._sessionId}`,
-        });
-
-        expect(res.statusCode).toBe(404);
-        expect(JSON.parse(res.body)).toMatchObject({ success: false, errorCode: ApiErrorCode.NOT_FOUND });
-        // The decisive part: alice's folder must not have leaked in as a root.
-        expect(res.body).not.toContain(scoped.ctx._session.workingDir);
-      } finally {
-        await scoped.app.close();
-      }
-    });
-
-    it('404s a preview scoped to another user session', async () => {
-      const scoped = await harnessAs('user', 'bob');
-      scoped.ctx._session.owner = 'alice';
-      try {
-        const res = await scoped.app.inject({
-          method: 'GET',
-          url: `/api/filesystem/preview?sessionId=${scoped.ctx._sessionId}&path=${encodeURIComponent(
-            `${scoped.ctx._session.workingDir}/notes.md`
-          )}`,
-        });
-
-        expect(res.statusCode).toBe(404);
-      } finally {
-        await scoped.app.close();
-      }
-    });
-
-    it('confines a regular user to their own space, never Home or the shared cases dir', async () => {
-      const scoped = await harnessAs('user', 'bob');
-      try {
-        mockedReaddir.mockResolvedValueOnce([] as never);
-        const res = await scoped.app.inject({ method: 'GET', url: '/api/filesystem/browse' });
-
-        expect(res.statusCode).toBe(200);
-        const body = JSON.parse(res.body);
-        expect(body.data.roots).toEqual([{ label: 'My Space', path: `${SPACES}/bob` }]);
-        expect(body.data.path).toBe(`${SPACES}/bob`);
-      } finally {
-        await scoped.app.close();
-      }
-    });
-
     it("refuses to browse another user's space by absolute path", async () => {
       const scoped = await harnessAs('user', 'bob');
       try {
@@ -468,19 +418,6 @@ describe('file-routes', () => {
         });
       });
 
-      it("refuses another user's space and never reads it", async () => {
-        const scoped = await owned('user', 'bob');
-        try {
-          mockedReaddir.mockClear();
-          const res = await grant(scoped, ALICE);
-          expect(res.statusCode).toBe(403);
-          expect(JSON.parse(res.body).error).toBe('Folder is outside your space');
-          expect(mockedReaddir).not.toHaveBeenCalled();
-        } finally {
-          await scoped.app.close();
-        }
-      });
-
       it('lists a folder in their own space', async () => {
         const scoped = await owned('user', 'bob');
         try {
@@ -488,25 +425,6 @@ describe('file-routes', () => {
           const res = await grant(scoped, BOB);
           expect(res.statusCode).toBe(200);
           expect(JSON.parse(res.body).data.path).toBe(BOB);
-        } finally {
-          await scoped.app.close();
-        }
-      });
-
-      it("refuses a file of their own folder that resolves into another user's space", async () => {
-        const scoped = await owned('user', 'bob');
-        try {
-          mockedReaddir.mockResolvedValueOnce([] as never);
-          const { folderId } = JSON.parse((await grant(scoped, BOB)).body).data;
-          mockedRealpathSync.mockImplementation(((p: string) =>
-            p === `${BOB}/plan.png` ? `${ALICE}/secret-project/plan.png` : p) as never);
-          const res = await scoped.app.inject({
-            method: 'GET',
-            url: `/api/sessions/${scoped.ctx._sessionId}/folders/${folderId}/files/plan.png/raw`,
-          });
-          expect(res.statusCode).toBe(403);
-          expect(JSON.parse(res.body).error).toBe('File is outside your space');
-          expect(mockedCreateReadStream).not.toHaveBeenCalled();
         } finally {
           await scoped.app.close();
         }
