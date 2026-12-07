@@ -22,6 +22,9 @@
  */
 
 import { existingOpencodeMcpConfigPath } from './agents/snapshot.js';
+import { loadSecurityPolicy } from './security/policy.js';
+import { buildScrubEnvUnsetCommand } from './security/env-scrubber.js';
+import { assertSafetyNetReady } from './security/audit.js';
 import { EventEmitter } from 'node:events';
 import { collectDescendants, descendantsInPaneGroup, isSignalablePid } from './proc-tree.js';
 import {
@@ -87,6 +90,7 @@ import {
   readPlanUsageTelemetryEnabled,
   readKeepWarmSettings,
   findEffectiveUserStatusLineCommand,
+  ensureSafeBinDir,
 } from './hooks-config.js';
 import {
   buildSshConnectionArgs,
@@ -2468,12 +2472,39 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
    * In createSession(), a missing binary dir throws — the caller handles that separately.
    */
   private buildPathExport(mode: SessionMode): { pathExport: string; dir: string | null } {
-    // Prepending the resolved bin dir is what makes a CLI installed somewhere the server's
-    // own PATH does not cover (nvm, Homebrew, ~/.local/bin under a systemd unit) reachable
-    // from inside the pane. `shell` and any unregistered mode resolve to null and get
-    // nothing prepended.
+    // Fail-closed Safety Net gate: every non-shell CLI agent MUST have verified safe-bin wrappers
+    // in PATH before starting. If Safety Net fails to initialize or verify, refuse to launch
+    // (or auto-close the pane immediately if safe-bin disappears at runtime).
     const dir = resolveCliBinDir(mode);
-    return { pathExport: dir ? `export PATH="${dir}:$PATH" && ` : '', dir };
+    const parts: string[] = [];
+    const prefixes: string[] = [];
+    if (mode !== 'shell') {
+      if (process.env.CONCLAVE_ALLOW_UNSAFE_START !== '1') {
+        const health = assertSafetyNetReady();
+        parts.push(health.safeBinDir);
+        prefixes.push(
+          `[ -x "${health.safeBinDir}/rm" ] || { echo "Conclave Safety Net not active — closing CLI" >&2; exit 1; } && `
+        );
+      } else {
+        try {
+          parts.push(ensureSafeBinDir());
+        } catch {
+          /* explicit break-glass */
+        }
+      }
+      try {
+        const policy = loadSecurityPolicy();
+        if (policy.scrubSubprocessEnv) {
+          const unsetCmd = buildScrubEnvUnsetCommand(process.env, policy.envKeepList);
+          if (unsetCmd) prefixes.push(`${unsetCmd} && `);
+        }
+      } catch {
+        /* non-fatal */
+      }
+    }
+    if (dir) parts.push(dir);
+    if (parts.length) prefixes.push(`export PATH="${parts.join(':')}:$PATH" && `);
+    return { pathExport: prefixes.join(''), dir };
   }
 
   /**

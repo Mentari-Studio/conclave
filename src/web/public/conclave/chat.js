@@ -17,6 +17,7 @@ import { WorkspacePage, agentAvatar, noteOpened } from './workspaces.js';
 import { WorkspaceLogo } from './workspace-logo.js';
 import { AgentPanel } from './agent-panel.js';
 import { NewMeeting } from './meeting.js';
+import { SafetyNetPill } from './safety.js';
 import {
   REACTIONS,
   continues,
@@ -123,15 +124,46 @@ export function useReadMarks() {
 
 /** Closes a popover on Escape or a press outside `ref`. */
 function useDismiss(open, ref, close) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     const down = (e) => ref.current && !ref.current.contains(e.target) && close();
     const key = (e) => e.key === 'Escape' && (e.stopPropagation(), close());
     document.addEventListener('pointerdown', down, true);
+    document.addEventListener('click', down, true);
     document.addEventListener('keydown', key, true);
     return () => {
       document.removeEventListener('pointerdown', down, true);
+      document.removeEventListener('click', down, true);
       document.removeEventListener('keydown', key, true);
+    };
+  }, [open]);
+}
+
+/**
+ * A menu button's popover: light dismiss (useDismiss), focus on the first item when it
+ * opens, Up/Down/Home/End between items, and focus back on the trigger when it closes.
+ * `ref` wraps BOTH the trigger and the menu, so a press on the trigger is not "outside".
+ */
+function useMenu(open, ref, close) {
+  useDismiss(open, ref, close);
+  useLayoutEffect(() => {
+    const root = ref.current;
+    if (!open || !root) return;
+    const items = () => [...root.querySelectorAll('[role^="menuitem"]')];
+    items()[0]?.focus();
+    const nav = (e) => {
+      const list = items();
+      const i = list.indexOf(document.activeElement);
+      const to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: list.length - 1 }[e.key];
+      if (to === undefined || !list.length) return;
+      e.preventDefault();
+      list[(to + list.length) % list.length].focus();
+    };
+    root.addEventListener('keydown', nav);
+    return () => {
+      root.removeEventListener('keydown', nav);
+      const a = document.activeElement;
+      if (a === document.body || root.contains(a)) root.querySelector('[aria-haspopup="menu"]')?.focus();
     };
   }, [open]);
 }
@@ -1432,6 +1464,24 @@ function Composer({
           e.currentTarget.value = '';
         }}
       />
+      ${showFmt &&
+      html`<div class="composer-format" role="group" aria-label="Formatting">
+        ${FORMATS.map(
+          (f) =>
+            html`<button
+              key=${f[2]}
+              type="button"
+              class=${'icon-btn fmt ' + f[4]}
+              aria-label=${f[2]}
+              title=${f[2]}
+              disabled=${preview}
+              onPointerDown=${(e) => e.preventDefault()}
+              onClick=${() => format(f)}
+            >
+              ${f[3]}
+            </button>`
+        )}
+      </div>`}
       <div class="composer-bar">
         <button
           type="button"
@@ -1452,22 +1502,6 @@ function Composer({
         >
           Aa
         </button>
-        ${showFmt &&
-        FORMATS.map(
-          (f) =>
-            html`<button
-              key=${f[2]}
-              type="button"
-              class=${'icon-btn fmt ' + f[4]}
-              aria-label=${f[2]}
-              title=${f[2]}
-              disabled=${preview}
-              onPointerDown=${(e) => e.preventDefault()}
-              onClick=${() => format(f)}
-            >
-              ${f[3]}
-            </button>`
-        )}
         <span class="pop-anchor">
           <button
             type="button"
@@ -2162,7 +2196,8 @@ function PinBar({ pins, onJump, onList }) {
 /** Phones hide the workspace bar; this menu carries its global entries instead. */
 function PhoneNav() {
   const [open, setOpen] = useState(false);
-  const ref = useDismiss(open, () => setOpen(false));
+  const ref = useRef(null);
+  useDismiss(open, ref, () => setOpen(false));
   const cur = currentPath();
   return html`<div class="g-phone" ref=${ref}>
     <button class="g-phone-btn" aria-expanded=${open} aria-label="Menu" onClick=${() => setOpen(!open)}>☰</button>
@@ -2337,6 +2372,7 @@ export function GlobalHeader({ me, shell, children }) {
       >
       ${children}
       <div class="g-right">
+        <${SafetyNetPill} />
         <${HelpMenu} me=${me} />
         <${MeMenu} me=${me} shell=${shell} />
       </div>
@@ -2451,14 +2487,38 @@ function RailLink({ p, label, d, badges, path, short }) {
   </li>`;
 }
 
+// The rail's workspaces from the last answer, so a page (re)mount draws them at once instead of
+// pushing the nav icons down when the request returns. sessionStorage covers a reload of the tab.
+const RAIL_KEY = 'conclave:rail-workspaces';
+let railCache = null;
+function cachedRail() {
+  if (railCache) return railCache;
+  try {
+    railCache = JSON.parse(sessionStorage.getItem(RAIL_KEY) || 'null');
+  } catch {
+    /* blocked storage: no cache */
+  }
+  return railCache;
+}
+function rememberRail(list) {
+  railCache = list;
+  try {
+    // Ids and names only: an uploaded logo can be a large data URL.
+    sessionStorage.setItem(RAIL_KEY, JSON.stringify(list.map(({ id, name }) => ({ id, name }))));
+  } catch {
+    /* blocked or full storage */
+  }
+}
+
 export function TeamBar({ id, path = '' }) {
   useReadMarks();
   const badges = useNavBadges();
   const prefs = usePrefs();
-  const [list, setList] = useState(null);
+  const [list, setList] = useState(cachedRail);
   const [moreOpen, setMoreOpen] = useState(false);
   const [morePos, setMorePos] = useState({ top: 120, left: 72 });
-  const moreRef = useDismiss(moreOpen, () => setMoreOpen(false));
+  const moreRef = useRef(null);
+  useDismiss(moreOpen, moreRef, () => setMoreOpen(false));
   const [mentions, setMentions] = useState({}); // workspace -> mentions of me since my read marks
   const [drag, setDrag] = useState(null);
   const [last, setLast] = useState({}); // workspace -> { channel -> newest message ts }
@@ -2467,6 +2527,7 @@ export function TeamBar({ id, path = '' }) {
     api('api/workspaces').then((r) => {
       if (!r.ok || !live) return;
       setList(r.json.data);
+      rememberRail(r.json.data);
       for (const w of r.json.data)
         api(`api/workspaces/${enc(w.id)}/channels`).then(
           (c) => c.ok && live && setLast((x) => ({ ...x, [w.id]: c.json.data.lastTs ?? {} }))
@@ -2898,6 +2959,8 @@ function Section({ label, onNew, newLabel, open = true, onToggle, drop, menu, ch
   const [own, setOwn] = useState(true);
   const on = onToggle ? open : own;
   const [menuOn, setMenuOn] = useState(false);
+  const menuRef = useRef(null);
+  useMenu(menuOn, menuRef, () => setMenuOn(false));
   return html`<section class="side-sec" ...${drop ?? {}}>
     <div class="side-sec-head">
       <h2 class="side-label">
@@ -2906,7 +2969,7 @@ function Section({ label, onNew, newLabel, open = true, onToggle, drop, menu, ch
         </button>
       </h2>
       ${menu &&
-      html`<span class="row-menu-wrap">
+      html`<span class="row-menu-wrap" ref=${menuRef}>
         <button
           type="button"
           class="side-new"
@@ -2919,14 +2982,7 @@ function Section({ label, onNew, newLabel, open = true, onToggle, drop, menu, ch
           ⋯
         </button>
         ${menuOn &&
-        html`<div
-          class="pop menu-pop side-pop"
-          role="menu"
-          onClick=${() => setMenuOn(false)}
-          onKeyDown=${(e) => e.key === 'Escape' && setMenuOn(false)}
-        >
-          ${menu}
-        </div>`}
+        html`<div class="pop menu-pop side-pop" role="menu" onClick=${() => setMenuOn(false)}>${menu}</div>`}
       </span>`}
       ${onNew && html`<button class="side-new" onClick=${onNew} aria-label=${newLabel} title=${newLabel}>+</button>`}
     </div>
@@ -2957,11 +3013,18 @@ function RowMenu({ x, label, c, onClose }) {
   const [sub, setSub] = useState(false);
   const run = (fn) => () => (onClose(), fn());
   const cat = c.catOf(x);
-  return html`<div
-    class="pop menu-pop row-pop"
-    role="menu"
-    onKeyDown=${(e) => e.key === 'Escape' && (e.stopPropagation(), onClose())}
-  >
+  const menuRef = useRef(null);
+  // The row's wrapper holds the ⋯ trigger too, so pressing it again is not an outside press.
+  useMenu(
+    true,
+    {
+      get current() {
+        return menuRef.current?.parentElement;
+      },
+    },
+    onClose
+  );
+  return html`<div class="pop menu-pop row-pop" role="menu" ref=${menuRef}>
     ${c.unread(x) &&
     html`<button type="button" role="menuitem" onClick=${run(() => c.markRead(x))}>Mark as read</button>`}
     <button type="button" role="menuitem" onClick=${run(() => c.toggleFav(x))}>
@@ -3155,6 +3218,8 @@ export function ChatPage({ id, channel, me, shell, view }) {
   const [flash, setFlash] = useState('');
   const [alsoSend, setAlsoSend] = useState(false);
   const [newMenu, setNewMenu] = useState(false);
+  const newMenuRef = useRef(null);
+  useMenu(newMenu, newMenuRef, () => setNewMenu(false));
   const [taskWorker, setTaskWorker] = useState('');
   const prefs = usePrefs();
   const saved = prefs?.saved?.[id] ?? [];
@@ -3204,6 +3269,8 @@ export function ChatPage({ id, channel, me, shell, view }) {
   const [threadWide, setThreadWide] = useState(false);
   const [threadUnread, setThreadUnread] = useState(0);
   const [nameMenu, setNameMenu] = useState(false);
+  const nameMenuRef = useRef(null);
+  useMenu(nameMenu, nameMenuRef, () => setNameMenu(false));
   const navRef = useRef({ order: [], unread: () => false, go: () => {} });
   const follows = prefs?.follows?.[id] ?? {};
   const [editId, setEditId] = useState(null);
@@ -3350,7 +3417,12 @@ export function ChatPage({ id, channel, me, shell, view }) {
     const hit = msgs.messages.find((m) => m.id === jumpTo);
     if (!hit) {
       if (msgs.more && msgs.messages.length < 500) older();
-      else setJumpTo(null);
+      else {
+        // The link points at a message this channel no longer has: say so instead of ignoring it.
+        setJumpTo(null);
+        toast('That message is no longer in this channel.');
+        if (location.search) history.replaceState(null, '', location.pathname);
+      }
       return;
     }
     requestAnimationFrame(() => {
@@ -3966,7 +4038,14 @@ export function ChatPage({ id, channel, me, shell, view }) {
     toast(on ? `#${x} is archived` : `#${x} is back`);
   }
   const [wsMenu, setWsMenu] = useState(false);
-  const wsMenuRef = useDismiss(wsMenu, () => setWsMenu(false));
+  const wsMenuRef = useRef(null);
+  useDismiss(wsMenu, wsMenuRef, () => setWsMenu(false));
+  if (view !== 'settings' && lists.channels.length > 0 && !ch && !dm)
+    return html`<main class="page" aria-labelledby="missing-channel-title">
+      <h1 id="missing-channel-title">Channel not found</h1>
+      <p>This channel is no longer available in this workspace.</p>
+      <a class="btn" href=${href('general')} onClick=${go('general')} style="align-self:flex-start">Open #general</a>
+    </main>`;
   const isFav = favs.includes(channel);
   return html`<div class="ws-shell">
     <${GlobalHeader} me=${me} shell=${shell}>
@@ -4104,7 +4183,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
               </div>`}
             </div>
             <span class="side-head-btns">
-              <span class="new-wrap">
+              <span class="new-wrap" ref=${newMenuRef}>
                 <button
                   class="icon-btn new-msg"
                   aria-haspopup="menu"
@@ -4320,7 +4399,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
           : html`<main class="chat-main" aria-labelledby="ch-title">
               <header class="chat-head">
                 <button class="btn menu-btn" aria-expanded=${menu} onClick=${() => setMenu(!menu)}>Channels</button>
-                <span class="row-menu-wrap">
+                <span class="row-menu-wrap" ref=${nameMenuRef}>
                   <h1 id="ch-title">
                     <button
                       type="button"
@@ -4333,12 +4412,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
                     </button>
                   </h1>
                   ${nameMenu &&
-                  html`<div
-                    class="pop menu-pop name-pop"
-                    role="menu"
-                    onClick=${() => setNameMenu(false)}
-                    onKeyDown=${(e) => e.key === 'Escape' && setNameMenu(false)}
-                  >
+                  html`<div class="pop menu-pop name-pop" role="menu" onClick=${() => setNameMenu(false)}>
                     <button
                       type="button"
                       role="menuitem"

@@ -2,11 +2,11 @@
  * @fileoverview Conclave Home (workspace picker + create) and the workspace overview (BRAINSTORM L
  * step 3, M). The workspace's chat is chat.js. All server text renders as text, never HTML.
  */
-import { html, useEffect, useState } from './vendor/htm-preact-standalone-3.1.1.js';
+import { html, useEffect, useRef, useState } from './vendor/htm-preact-standalone-3.1.1.js';
 import { api, errorText } from './api.js';
 import { Empty, PageHead } from './page-controls.js';
-import { BASE, link, navigate } from './router.js';
-import { agentAvatar, freeProviderForEndpoint, isFreeTierAgent } from './wizard.js';
+import { BASE, link, markSaved, navigate } from './router.js';
+import { agentAvatar, freeProviderForEndpoint, isFreeTierAgent, useRoles } from './wizard.js';
 import { readMarks, useReadMarks } from './chat.js';
 import { LogoPicker, WorkspaceLogo } from './workspace-logo.js';
 
@@ -171,11 +171,22 @@ function NewWorkspace({ agents, cases, org, endpoints, onCancel }) {
   const path = f.path.trim().replace(/\/+$/, '');
   const known = cases.find((c) => c.path === path);
 
+  // A ref, not only state: two clicks in one frame both see the old `busy` and post twice.
+  const sending = useRef(false);
   async function submit(e) {
     e.preventDefault();
-    if (busy || readingLogo) return;
+    if (sending.current || busy || readingLogo) return;
     const name = f.name.trim();
     if (!name) return setErr('Workspace name is required.');
+    sending.current = true;
+    try {
+      await create(name);
+    } finally {
+      sending.current = false;
+    }
+  }
+
+  async function create(name) {
     setBusy(true);
     setErr('');
     let caseName = known?.name;
@@ -330,6 +341,7 @@ export function Home() {
   const [live, setLive] = useState({});
   const [unreadCount, setUnreadCount] = useState({});
   const [me, setMe] = useState(null);
+  const [hideGuide, setHideGuide] = useState(() => localStorage.getItem('conclave-hide-guide') === '1');
   useEffect(() => {
     api('api/member').then((r) => r.ok && setMember(r.json.data));
     api('api/conclave/profile').then((r) => r.ok && setMe(r.json.data.profile));
@@ -365,12 +377,11 @@ export function Home() {
         <a href=${member.hubUrl}>the hub's page</a> to use them. Keep Conclave running here so the hub can send it work.
       </p>
     </main>`;
-  const create = html`<button class="btn primary create-ws" onClick=${() => setCreating(true)}>
+  const create = html`<button class="btn primary create-ws" disabled=${!ready} onClick=${() => setCreating(true)}>
     + Create a new workspace
   </button>`;
   const liveCount = Object.values(live).filter(Boolean).length;
   const totalUnread = Object.values(unreadCount).reduce((sum, n) => sum + (n || 0), 0);
-  const [hideGuide, setHideGuide] = useState(() => localStorage.getItem('conclave-hide-guide') === '1');
   const dismissGuide = () => {
     localStorage.setItem('conclave-hide-guide', '1');
     setHideGuide(true);
@@ -379,8 +390,68 @@ export function Home() {
     <${PageHead}
       title=${`Welcome back${me?.displayName ? `, ${me.displayName}` : ''}`}
       lead="Open a workspace, or make a new one for another project."
-      >${ready && list_?.length > 0 && !creating && create}<//
+      >${list_?.length > 0 && !creating && create}<//
     >
+    ${err && html`<p class="error" role="alert">${err}</p>`}
+    ${list_ === null && !err && html`<p class="lead">Loading…</p>`}
+    ${ready &&
+    list_ &&
+    (creating
+      ? html`<${NewWorkspace}
+          agents=${agents}
+          cases=${cases}
+          org=${org}
+          endpoints=${endpoints}
+          onCancel=${() => setCreating(false)}
+        />`
+      : !list_.length &&
+        html`<${Empty} title="No workspaces yet" action=${create}>
+          A workspace brings a project folder, agents and chat together.
+        <//>`)}
+    ${list_ &&
+    list_.length > 0 &&
+    !creating &&
+    html`<section class="home-workspaces" aria-labelledby="home-ws">
+      <h2 id="home-ws">Your workspaces</h2>
+      <ul class="list">
+        ${list_.map((w) => {
+          const lead = byId.get(w.lead);
+          return html`<li key=${w.id}>
+            <a
+              class="row ws-row"
+              href=${BASE + 'w/' + encodeURIComponent(w.id)}
+              onClick=${link('/w/' + encodeURIComponent(w.id))}
+            >
+              <span class="workspace-card-info">
+                <${WorkspaceLogo} ws=${w} />
+                <span class="grow">
+                  <span class="name">${w.name}</span>
+                  <span class="meta block"
+                    >${w.agents.length} agent${w.agents.length === 1 ? '' : 's'}${lead ? ` · led by ${lead.name}` : ''}
+                    · ${!w.host || w.host === 'local' ? 'this computer' : w.host}</span
+                  ><span class="meta block ws-path" title=${pathOf(w.caseName)}>${w.caseName}</span>
+                </span>
+              </span>
+              <span class="workspace-card-foot">
+                ${opened(w.id) && html`<span class="meta">opened ${opened(w.id)}</span>`}
+                ${live[w.id] && html`<span class="badge live-badge">Meeting live</span>`}
+                ${unreadCount[w.id] > 0 &&
+                html`<span class="badge unread-badge" aria-label=${unreadCount[w.id] + ' channels with unread messages'}
+                  >${unreadCount[w.id]} unread</span
+                >`}
+                <span class="ws-faces">
+                  ${w.agents.slice(0, 4).map((id) => {
+                    const a = byId.get(id);
+                    return a && html`<img key=${id} class="av" src=${agentAvatar(a)} alt="" width="28" height="28" />`;
+                  })}
+                </span>
+                <span aria-hidden="true">→</span>
+              </span>
+            </a>
+          </li>`;
+        })}
+      </ul>
+    </section>`}
     ${ready &&
     list_ &&
     !creating &&
@@ -430,73 +501,46 @@ export function Home() {
         </li>
       </ol>
     </section>`}
-    ${err && html`<p class="error" role="alert">${err}</p>`}
-    ${(list_ === null || !ready) && !err && html`<p class="lead">Loading…</p>`}
-    ${ready &&
-    list_ &&
-    (creating
-      ? html`<${NewWorkspace}
-          agents=${agents}
-          cases=${cases}
-          org=${org}
-          endpoints=${endpoints}
-          onCancel=${() => setCreating(false)}
-        />`
-      : !list_.length &&
-        html`<${Empty} title="No workspaces yet" action=${create}>
-          A workspace brings a project folder, agents and chat together.
-        <//>`)}
-    ${list_ &&
-    list_.length > 0 &&
-    html`<h2 class="sub">Your workspaces</h2>
-      <ul class="list grid2">
-        ${list_.map((w) => {
-          const lead = byId.get(w.lead);
-          return html`<li key=${w.id}>
-            <a
-              class="row ws-row"
-              href=${BASE + 'w/' + encodeURIComponent(w.id)}
-              onClick=${link('/w/' + encodeURIComponent(w.id))}
-            >
-              <span class="workspace-card-info">
-                <${WorkspaceLogo} ws=${w} />
-                <span class="grow">
-                  <span class="name">${w.name}</span>
-                  <span class="meta block"
-                    >${w.agents.length} agent${w.agents.length === 1 ? '' : 's'}${lead ? ` · led by ${lead.name}` : ''}
-                    · ${!w.host || w.host === 'local' ? 'this computer' : w.host}</span
-                  ><span class="meta block mono ws-path">${pathOf(w.caseName) || w.caseName}</span>
-                </span>
-              </span>
-              <span class="workspace-card-foot">
-                ${opened(w.id) && html`<span class="meta">opened ${opened(w.id)}</span>`}
-                ${live[w.id] && html`<span class="badge live-badge">Meeting live</span>`}
-                ${unreadCount[w.id] > 0 &&
-                html`<span class="badge unread-badge" aria-label=${unreadCount[w.id] + ' channels with unread messages'}
-                  >${unreadCount[w.id]} unread</span
-                >`}
-                <span class="ws-faces">
-                  ${w.agents.slice(0, 4).map((id) => {
-                    const a = byId.get(id);
-                    return a && html`<img key=${id} class="av" src=${agentAvatar(a)} alt="" width="28" height="28" />`;
-                  })}
-                </span>
-                <span aria-hidden="true">→</span>
-              </span>
-            </a>
-          </li>`;
-        })}
-      </ul>`}
   </main>`;
 }
 
 // ---------------------------------------------------------------- workspace overview
+
+function OrgCard({ name, role, avatar, lead }) {
+  return html`<span class="org-card">
+    <span class="org-card-avatar">
+      ${avatar
+        ? html`<img src=${avatar} alt="" width="40" height="40" />`
+        : html`<svg
+            viewBox="0 0 24 24"
+            width="22"
+            height="22"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.75"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+            <circle cx="12" cy="7" r="4" />
+          </svg>`}
+    </span>
+    <span class="org-card-info">
+      <span class="org-card-name">
+        <strong>${name}</strong>${lead && html`<span class="badge org-card-lead">Lead</span>`}
+      </span>
+      <span class="meta">${role}</span>
+    </span>
+  </span>`;
+}
 
 /**
  * The workspace's org chart as a tree: you at the top, then whoever reports to you (the lead), and so on.
  * An agent whose manager is not in this workspace hangs under you. A cycle stops at the second visit.
  */
 function OrgChart({ ws, byId }) {
+  const { roles } = useRoles();
+  const roleLabels = new Map(roles.map(({ id, label }) => [id, label]));
   const boss = (aid) => {
     const to = ws.org.nodes[aid]?.reportsTo;
     return !to || to === 'human' || !ws.agents.includes(to) ? 'human' : to;
@@ -507,15 +551,9 @@ function OrgChart({ ws, byId }) {
     seen.add(aid);
     const kids = ws.agents.filter((x) => x !== aid && boss(x) === aid);
     const a = byId.get(aid);
+    const role = roleLabels.get(a?.roleId) || a?.role?.trim() || a?.roleId?.replaceAll('-', ' ') || 'Agent';
     return html`<li key=${aid}>
-      <span class="org-card">
-        ${a && html`<img class="av" src=${agentAvatar(a)} alt="" width="28" height="28" />`}
-        <span
-          ><strong>${a?.name ?? aid}</strong>${ws.lead === aid ? ' · lead' : ''}<span class="meta block"
-            >${a?.role ?? ''}</span
-          ></span
-        >
-      </span>
+      <${OrgCard} name=${a?.name ?? aid} role=${role} avatar=${a && agentAvatar(a)} lead=${ws.lead === aid} />
       ${kids.length > 0 &&
       html`<ul>
         ${kids.map(node)}
@@ -525,7 +563,7 @@ function OrgChart({ ws, byId }) {
   const top = ws.agents.filter((aid) => boss(aid) === 'human');
   return html`<ul class="org-tree" aria-label="Who reports to whom">
     <li>
-      <span class="org-card you"><strong>You</strong></span>
+      <${OrgCard} name="You" role="Workspace owner" />
       ${top.length > 0 &&
       html`<ul>
         ${top.map(node)}
@@ -535,7 +573,7 @@ function OrgChart({ ws, byId }) {
 }
 
 export function WorkspacePage({ id, onLogoChange }) {
-  const { agents, cases, endpoints } = useData();
+  const { agents, cases, endpoints, ready } = useData();
   const [ws, setWs] = useState(null);
   const [logoDraft, setLogoDraft] = useState(null);
   const [logoBusy, setLogoBusy] = useState(false);
@@ -570,6 +608,7 @@ export function WorkspacePage({ id, onLogoChange }) {
     }
     setWs(r.json.data);
     setMsg(done);
+    markSaved();
   }
   async function saveLogo() {
     if (!logoDraft || logoBusy) return;
@@ -586,6 +625,7 @@ export function WorkspacePage({ id, onLogoChange }) {
       setWs((current) => (current?.id === saved.id ? { ...current, logo: saved.logo } : current));
       setLogoDraft(null);
       setMsg('Logo saved.');
+      markSaved();
       onLogoChange(saved.logo);
       window.dispatchEvent(new CustomEvent('conclave:workspace-logo', { detail: saved }));
     } catch {
@@ -655,7 +695,7 @@ export function WorkspacePage({ id, onLogoChange }) {
       </div>
     </section>
 
-    <section class="pg-sec" aria-labelledby="ws-team">
+    <section class="pg-sec org-section" aria-labelledby="ws-team">
       <div class="pg-sec-head">
         <h2 id="ws-team">Team and org chart</h2>
         <span class="meta grow">Who reports to whom. Agents hand work along this chart.</span>
@@ -695,10 +735,12 @@ export function WorkspacePage({ id, onLogoChange }) {
           }}
         />
       </div>`}
-      <div class="pg-box org-box"><${OrgChart} ws=${ws} byId=${byId} /></div>
+      <div class="pg-box org-box">
+        ${ready ? html`<${OrgChart} ws=${ws} byId=${byId} />` : html`<p class="meta" role="status">Loading team…</p>`}
+      </div>
     </section>
 
-    <section class="pg-sec" aria-labelledby="ws-folders">
+    <section class="pg-sec workspace-folders" aria-labelledby="ws-folders">
       <div class="pg-sec-head">
         <h2 id="ws-folders">Folders</h2>
         <span class="meta grow">Agents of this workspace can see these. Read-only or editable per folder.</span>

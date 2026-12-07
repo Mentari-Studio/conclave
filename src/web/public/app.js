@@ -779,6 +779,8 @@ class ConclaveApp {
     // service-worker shell loads), with the server-injected global as a fallback.
     this.soloSessionId = this._detectSoloSessionId();
     this.isSoloWindow = !!this.soloSessionId;
+    this.isEmbeddedTerminal = this.isSoloWindow && window.parent !== window &&
+      new URLSearchParams(location.search).get('embed') === 'terminal';
     // A session another page asked for with a `#session=<id>` link. It waits
     // here until the session list has that id (see _selectUrlSession).
     this._urlSessionId = this.isSoloWindow ? null : this._takeUrlSession();
@@ -1180,7 +1182,8 @@ class ConclaveApp {
     // Detach/undock: open the cross-window sync channel; if this is a solo
     // (popped-out) window, apply its minimal chrome immediately so the tab
     // strip never flashes before handleInit selects the target session.
-    this._initWindowChannel();
+    if (!this.isEmbeddedTerminal) this._initWindowChannel();
+    if (this.isEmbeddedTerminal) document.body.classList.add('terminal-embed');
     if (this.isSoloWindow) document.body.classList.add('solo-mode');
     // A page holding this window switches its tab by changing only the
     // fragment, which keeps the page loaded (see sessionIdFromFragment).
@@ -1985,6 +1988,16 @@ class ConclaveApp {
     } catch {}
   }
 
+  /** The overlay's button: close the window, and when the browser refuses (a tab the
+   *  user opened, not a script), go to the Sessions page instead of doing nothing. */
+  _leaveSoloWindow() {
+    this._closeSoloWindow();
+    if (this.isEmbeddedTerminal) return;
+    setTimeout(() => {
+      if (!window.closed) location.href = ConclaveBase.url('/sessions');
+    }, 250);
+  }
+
   /**
    * Solo window: a dashboard took the session back (its re-dock, or a
    * dashboard docked it as a tile). Says so at once and stops answering
@@ -2015,7 +2028,7 @@ class ConclaveApp {
     const btn = document.createElement('button');
     btn.className = 'btn-primary';
     btn.textContent = 'Close window';
-    btn.addEventListener('click', () => this._closeSoloWindow());
+    btn.addEventListener('click', () => this._leaveSoloWindow());
     el.append(title, text, btn);
     document.body.appendChild(el);
   }
@@ -2036,7 +2049,7 @@ class ConclaveApp {
     const redock = document.getElementById('soloRedockBtn');
     if (redock) redock.style.display = '';
     // Detach Tiles: the title drags onto a dashboard's tiles to dock there.
-    this._installSoloTileHandle?.();
+    if (!this.isEmbeddedTerminal) this._installSoloTileHandle?.();
     document.title = name + ' — ' + (window.ConclaveI18n?.displayName || 'Conclave');
     if (this.notificationManager) this.notificationManager.originalTitle = document.title;
     // Neutralize the dashboard-only brand click in a solo window.
@@ -2053,7 +2066,7 @@ class ConclaveApp {
     el.className = 'solo-gone-overlay';
     el.innerHTML = '<h2>Session unavailable</h2>'
       + '<p>This session has ended or is no longer available.</p>'
-      + '<button class="btn-primary" onclick="app._closeSoloWindow()">Close window</button>';
+      + '<button class="btn-primary" onclick="app._leaveSoloWindow()">Close window</button>';
     document.body.appendChild(el);
     document.title = (window.conclaveT?.('Session ended') || 'Session ended')
       + ' — ' + (window.ConclaveI18n?.displayName || 'Conclave');

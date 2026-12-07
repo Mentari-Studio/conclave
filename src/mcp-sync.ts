@@ -791,3 +791,32 @@ async function run(targets: McpSyncTarget[], opts: McpSyncOptions, unsupported: 
     unsupported,
   };
 }
+
+export async function discoverMcpServers(
+  targets: McpSyncTarget[],
+  opts: { home?: string; env?: Record<string, string | undefined> } = {}
+): Promise<{ servers: McpServerMap; sources: Record<string, string> }> {
+  const home = opts.home ?? homedir();
+  const env = opts.env ?? (opts.home === undefined ? process.env : {});
+  const seen = new Set<string>();
+  const servers = dict<McpServer>();
+  const sources = dict<string>();
+
+  for (const t of targets) {
+    const { file, skip } = resolveFile(t, home, env);
+    if (skip || seen.has(file)) continue;
+    seen.add(file);
+    try {
+      const text = await readText(file);
+      const parsed = parseConfig(t.format, text);
+      for (const [name, def] of Object.entries(parsed.servers)) {
+        if (name in servers || def.disabled) continue;
+        servers[name] = def;
+        sources[name] = t.label;
+      }
+    } catch {
+      // ignore unreadable/malformed config during discovery
+    }
+  }
+  return { servers, sources };
+}

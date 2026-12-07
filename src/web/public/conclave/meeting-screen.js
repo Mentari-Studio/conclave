@@ -202,7 +202,7 @@ export function SharedScreen({ view, presenter, name, tasks, pinned, setPin, mot
     <div class="stage-head">
       ${presenter && html`<img class="stage-camera" src=${agentAvatar(presenter)} width="40" height="28" alt="" />`}
       <div class="screen-caption" role="status">
-        <strong>${title || labels[kind]}</strong>
+        <strong>${kind === 'live' && title ? `${title} is presenting` : title || labels[kind]}</strong>
         ${title && html`<span class="meta">${labels[kind]}</span>`}
       </div>
       <span class="spacer"></span>

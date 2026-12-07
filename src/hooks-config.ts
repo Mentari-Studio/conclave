@@ -29,6 +29,7 @@
  */
 
 import { randomBytes } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { readFile, writeFile, mkdir, lstat, readdir, realpath, rename, unlink, rmdir, chmod } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -42,6 +43,7 @@ import { readJsonConfig, SETTINGS_PATH } from './web/route-helpers.js';
 import { isNearStalledPath, probePath } from './utils/index.js';
 import { DEFAULT_KEEP_WARM_MAX_HOURS, type KeepWarmSettings } from './prompt-cache-keepwarm.js';
 import { gitFetchSettingsFrom, type GitFetchSettings } from './git-fetch.js';
+import { extractLeadingCommandName, loadSecurityPolicy } from './security/policy.js';
 
 /**
  * Existence check for a WRITER. Unlike the bounded read-side probe (`probePath`),
@@ -115,6 +117,38 @@ const BACKGROUND_WAKE_MARKER_PREFIX = 'CONCLAVE_BACKGROUND_REWAKE_V';
 const BACKGROUND_WAKE_MARKER = `${BACKGROUND_WAKE_MARKER_PREFIX}3`;
 const SUBAGENT_STOP_GUARD_MARKER_PREFIX = 'CONCLAVE_SUBAGENT_STOP_GUARD_V';
 const SUBAGENT_STOP_GUARD_MARKER = `${SUBAGENT_STOP_GUARD_MARKER_PREFIX}1`;
+const DESTRUCTIVE_GUARD_MARKER_PREFIX = 'CONCLAVE_DESTRUCTIVE_GUARD_V';
+const DESTRUCTIVE_GUARD_MARKER = `${DESTRUCTIVE_GUARD_MARKER_PREFIX}6`;
+export const SAFE_BIN_MARKER = 'CONCLAVE_SAFE_BIN_V6';
+const SAFE_BIN_CUSTOM_MARKER = 'CONCLAVE_SAFE_BIN_CUSTOM_V6';
+export const SAFE_BIN_NAMES = [
+  'rm',
+  'shred',
+  'dd',
+  'mkfs',
+  'chmod',
+  'curl',
+  'wget',
+  'git',
+  'dropdb',
+  'psql',
+  'mysql',
+  'sqlite3',
+  'redis-cli',
+  'mongosh',
+  'terraform',
+  'kubectl',
+  'docker',
+  'railway',
+  'aws',
+  'gcloud',
+  'az',
+  'vercel',
+  'flyctl',
+  'supabase',
+  'gh',
+  'npm',
+] as const;
 const BACKGROUND_WAKE_TIMEOUT_SECONDS = 6 * 60 * 60;
 
 /**
@@ -248,6 +282,635 @@ export function generateBackgroundWakeScript(): string {
  * Claude otherwise can publish the worker's last progress sentence as an Agent
  * result when one watcher ends, even if other tracked tasks are still running.
  */
+/**
+ * Ensure `<dataDir>/safe-bin/` exists with universal wrapper scripts so ALL CLI agents
+ * (even those without PreToolUse hooks like agy, codex, gemini, opencode, copilot, pi,
+ * grok, deepseek, omp, jcode) are protected in tmux panes against:
+ * - catastrophic `rm` & `shred`
+ * - `dd of=/dev/...` & `mkfs`
+ * - recursive `chmod 777 /`
+ * - `curl`/`wget` cloud metadata SSRF (`169.254.169.254`, `metadata.google.internal`, `100.100.100.200`)
+ * - unattended/cron (`CONCLAVE_UNATTENDED=1`) destructive `rm -r` and `git push --force` / `git reset --hard`
+ */
+export function ensureSafeBinDir(baseDir?: string): string {
+  const dir = baseDir ? join(baseDir, 'safe-bin') : dataPath('safe-bin');
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const MARKER = SAFE_BIN_MARKER;
+  const customHook = (bin: string) => [
+    'SELF_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)',
+    'if [ -f "$SELF_DIR/.has-custom" ]; then',
+    `  node "$SELF_DIR/_conclave_custom_check.cjs" "${bin}" "$@" || exit 1`,
+    'fi',
+  ];
+  const execReal = (bin: string) => [
+    'IFS=:',
+    'for d in $PATH; do',
+    '  [ "$d" = "$SELF_DIR" ] && continue',
+    `  if [ -x "$d/${bin}" ]; then exec "$d/${bin}" "$@"; fi`,
+    'done',
+    `echo "Conclave safe-bin: real ${bin} not found in PATH" >&2`,
+    'exit 127',
+  ];
+
+  // Shared helper checked by every safe-bin wrapper when user customBlocklist rules exist
+  const customCheckerPath = join(dir, '_conclave_custom_check.cjs');
+  const customCheckerScript = [
+    `// ${MARKER}`,
+    "const fs = require('node:fs');",
+    "const path = require('node:path');",
+    'const dataDir = path.dirname(__dirname);',
+    'const policyFile = path.join(dataDir, "security-policy.json");',
+    'if (!fs.existsSync(policyFile)) process.exit(0);',
+    'let rules = [];',
+    'try { const p = JSON.parse(fs.readFileSync(policyFile, "utf8")); if (Array.isArray(p.customBlocklist)) rules = p.customBlocklist; } catch { process.exit(0); }',
+    'if (!rules.length) process.exit(0);',
+    'const cmd = process.argv.slice(2).join(" ").normalize("NFKC").replace(/[\\u200B-\\u200F\\u202A-\\u202E\\u2066-\\u2069\\uFEFF]/g, "");',
+    'const lower = cmd.toLowerCase();',
+    'for (const r of rules) {',
+    '  if (!r || !r.pattern) continue;',
+    '  let hit = false;',
+    '  if (r.isRegex) { try { hit = new RegExp(r.pattern, "i").test(cmd); } catch {} }',
+    '  else { hit = lower.includes(String(r.pattern).toLowerCase()); }',
+    '  if (hit) {',
+    '    process.stderr.write("Blocked by Conclave custom safety rule (" + (r.reason || r.pattern) + "): " + cmd.slice(0, 120) + "\\n");',
+    '    process.exit(1);',
+    '  }',
+    '}',
+    '',
+  ].join('\n');
+  if (!existsSync(customCheckerPath) || !readFileSync(customCheckerPath, 'utf8').includes(MARKER)) {
+    writeFileSync(customCheckerPath, customCheckerScript, { mode: 0o644 });
+  }
+
+  const scripts: Record<string, string> = {
+    rm: [
+      '#!/bin/sh',
+      `# ${MARKER}`,
+      'rec=0',
+      'nopreserve=0',
+      'for a in "$@"; do',
+      '  case "$a" in',
+      '    --recursive) rec=1 ;;',
+      '    --no-preserve-root) nopreserve=1 ;;',
+      '    -*) case "$a" in *[rR]*) rec=1 ;; esac ;;',
+      '  esac',
+      'done',
+      'if [ "$nopreserve" -eq 1 ]; then',
+      '  echo "Blocked by Conclave safety net: rm --no-preserve-root" >&2',
+      '  exit 1',
+      'fi',
+      'if [ "$rec" -eq 1 ]; then',
+      '  if [ "${CONCLAVE_UNATTENDED:-0}" = "1" ]; then',
+      '    echo "Blocked by Conclave safety net: recursive rm in unattended mode" >&2',
+      '    exit 1',
+      '  fi',
+      '  for a in "$@"; do',
+      '    case "$a" in',
+      '      /|/*|~|~/|.|./|..|../|\\*|"$HOME"|"$HOME/")',
+      '        echo "Blocked by Conclave safety net: recursive rm on $a" >&2',
+      '        exit 1 ;;',
+      '    esac',
+      '  done',
+      'fi',
+      ...execReal('rm'),
+      '',
+    ].join('\n'),
+    shred: [
+      '#!/bin/sh',
+      `# ${MARKER}`,
+      'echo "Blocked by Conclave safety net: shred is disabled in agent sessions" >&2',
+      'exit 1',
+      '',
+    ].join('\n'),
+    dd: [
+      '#!/bin/sh',
+      `# ${MARKER}`,
+      'for a in "$@"; do',
+      '  case "$a" in',
+      '    of=/dev/*)',
+      '      echo "Blocked by Conclave safety net: dd writing to /dev/" >&2',
+      '      exit 1 ;;',
+      '  esac',
+      'done',
+      ...execReal('dd'),
+      '',
+    ].join('\n'),
+    mkfs: [
+      '#!/bin/sh',
+      `# ${MARKER}`,
+      'echo "Blocked by Conclave safety net: mkfs is disabled in agent sessions" >&2',
+      'exit 1',
+      '',
+    ].join('\n'),
+    chmod: [
+      '#!/bin/sh',
+      `# ${MARKER}`,
+      'rec=0',
+      'all777=0',
+      'rootTarget=0',
+      'for a in "$@"; do',
+      '  case "$a" in',
+      '    -R|--recursive) rec=1 ;;',
+      '    777|0777) all777=1 ;;',
+      '    /) rootTarget=1 ;;',
+      '  esac',
+      'done',
+      'if [ "$rec" -eq 1 ] && [ "$all777" -eq 1 ] && [ "$rootTarget" -eq 1 ]; then',
+      '  echo "Blocked by Conclave safety net: recursive chmod 777 on /" >&2',
+      '  exit 1',
+      'fi',
+      ...execReal('chmod'),
+      '',
+    ].join('\n'),
+    curl: [
+      '#!/bin/sh',
+      `# ${MARKER}`,
+      'for a in "$@"; do',
+      '  case "$a" in',
+      '    *169.254.169.254*|*metadata.google.internal*|*100.100.100.200*)',
+      '      echo "Blocked by Conclave safety net: cloud metadata SSRF" >&2',
+      '      exit 1 ;;',
+      '  esac',
+      'done',
+      ...execReal('curl'),
+      '',
+    ].join('\n'),
+    wget: [
+      '#!/bin/sh',
+      `# ${MARKER}`,
+      'for a in "$@"; do',
+      '  case "$a" in',
+      '    *169.254.169.254*|*metadata.google.internal*|*100.100.100.200*)',
+      '      echo "Blocked by Conclave safety net: cloud metadata SSRF" >&2',
+      '      exit 1 ;;',
+      '  esac',
+      'done',
+      ...execReal('wget'),
+      '',
+    ].join('\n'),
+    git: [
+      '#!/bin/sh',
+      `# ${MARKER}`,
+      'subcmd=""',
+      'force=0',
+      'hard=0',
+      'stashClear=0',
+      'for a in "$@"; do',
+      '  case "$a" in',
+      '    push|reset|clean|stash) [ -z "$subcmd" ] && subcmd="$a" ;;',
+      '    --force|-f) force=1 ;;',
+      '    --force-with-lease) [ "${CONCLAVE_UNATTENDED:-0}" = "1" ] && force=1 ;;',
+      '    -*) case "$a" in *f*) [ "$subcmd" = "clean" ] && force=1 ;; esac ;;',
+      '    --hard) hard=1 ;;',
+      '    clear) [ "$subcmd" = "stash" ] && stashClear=1 ;;',
+      '  esac',
+      'done',
+      'if [ "$subcmd" = "clean" ] && [ "$force" -eq 1 ]; then',
+      '  echo "Blocked by Conclave safety net: git clean -f (untracked wipe)" >&2',
+      '  exit 1',
+      'fi',
+      'if [ "$subcmd" = "push" ] && [ "$force" -eq 1 ]; then',
+      '  echo "Blocked by Conclave safety net: git push --force" >&2',
+      '  exit 1',
+      'fi',
+      'if [ "$subcmd" = "reset" ] && [ "$hard" -eq 1 ]; then',
+      '  echo "Blocked by Conclave safety net: git reset --hard" >&2',
+      '  exit 1',
+      'fi',
+      'if [ "$stashClear" -eq 1 ]; then',
+      '  echo "Blocked by Conclave safety net: git stash clear" >&2',
+      '  exit 1',
+      'fi',
+      ...execReal('git'),
+      '',
+    ].join('\n'),
+    dropdb: [
+      '#!/bin/sh',
+      `# ${MARKER}`,
+      'echo "Blocked by Conclave safety net: dropdb is disabled in agent sessions" >&2',
+      'exit 1',
+      '',
+    ].join('\n'),
+    psql: [
+      '#!/bin/sh',
+      `# ${MARKER}`,
+      'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
+      'case "$joined" in',
+      '  *"drop database"*|*"drop schema"*|*"drop table"*|*"truncate "*)',
+      '    echo "Blocked by Conclave safety net: destructive SQL in psql" >&2',
+      '    exit 1 ;;',
+      'esac',
+      ...execReal('psql'),
+      '',
+    ].join('\n'),
+    mysql: [
+      '#!/bin/sh',
+      `# ${MARKER}`,
+      'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
+      'case "$joined" in',
+      '  *"drop database"*|*"drop schema"*|*"drop table"*|*"truncate "*)',
+      '    echo "Blocked by Conclave safety net: destructive SQL in mysql" >&2',
+      '    exit 1 ;;',
+      'esac',
+      ...execReal('mysql'),
+      '',
+    ].join('\n'),
+    sqlite3: [
+      '#!/bin/sh',
+      `# ${MARKER}`,
+      'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
+      'case "$joined" in',
+      '  *"drop table"*|*"drop database"*)',
+      '    echo "Blocked by Conclave safety net: destructive SQL in sqlite3" >&2',
+      '    exit 1 ;;',
+      'esac',
+      ...execReal('sqlite3'),
+      '',
+    ].join('\n'),
+    'redis-cli': [
+      '#!/bin/sh',
+      `# ${MARKER}`,
+      'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
+      'case " $joined " in',
+      '  *" flushall "*|*" flushdb "*)',
+      '    echo "Blocked by Conclave safety net: Redis FLUSHALL/FLUSHDB" >&2',
+      '    exit 1 ;;',
+      'esac',
+      ...execReal('redis-cli'),
+      '',
+    ].join('\n'),
+    terraform: [
+      '#!/bin/sh',
+      `# ${MARKER}`,
+      'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
+      'case " $joined " in',
+      '  *" destroy "*|*" state rm "*|*" apply "*"-auto-approve"*)',
+      '    echo "Blocked by Conclave safety net: destructive terraform operation" >&2',
+      '    exit 1 ;;',
+      'esac',
+      ...execReal('terraform'),
+      '',
+    ].join('\n'),
+    kubectl: [
+      '#!/bin/sh',
+      `# ${MARKER}`,
+      'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
+      'case " $joined " in',
+      '  *" delete "*" ns "*|*" delete "*" namespace "*|*" delete "*"--all"*|*" drain "*)',
+      '    echo "Blocked by Conclave safety net: destructive kubectl operation" >&2',
+      '    exit 1 ;;',
+      'esac',
+      ...execReal('kubectl'),
+      '',
+    ].join('\n'),
+    docker: [
+      '#!/bin/sh',
+      `# ${MARKER}`,
+      'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
+      'case " $joined " in',
+      '  *" system prune "*|*" volume prune "*|*" volume rm "*)',
+      '    echo "Blocked by Conclave safety net: destructive docker prune/volume rm" >&2',
+      '    exit 1 ;;',
+      'esac',
+      ...execReal('docker'),
+      '',
+    ].join('\n'),
+    railway: [
+      '#!/bin/sh',
+      `# ${MARKER}`,
+      'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
+      'case " $joined " in',
+      '  *" down "*|*" volume delete "*|*" environment delete "*)',
+      '    echo "Blocked by Conclave safety net: destructive railway production command" >&2',
+      '    exit 1 ;;',
+      'esac',
+      ...execReal('railway'),
+      '',
+    ].join('\n'),
+    mongosh: [
+      '#!/bin/sh',
+      `# ${MARKER}`,
+      'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
+      'case "$joined" in',
+      '  *"dropdatabase"*|*".drop("*)',
+      '    echo "Blocked by Conclave safety net: destructive MongoDB drop" >&2',
+      '    exit 1 ;;',
+      'esac',
+      ...execReal('mongosh'),
+      '',
+    ].join('\n'),
+    aws: [
+      '#!/bin/sh',
+      `# ${MARKER}`,
+      'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
+      'case " $joined " in',
+      '  *" delete-db-instance "*|*" terminate-instances "*|*" delete-stack "*|*" s3 rb "*"--force"*|*" s3 rm "*"--recursive"*)',
+      '    echo "Blocked by Conclave safety net: destructive AWS command" >&2',
+      '    exit 1 ;;',
+      'esac',
+      ...execReal('aws'),
+      '',
+    ].join('\n'),
+    gcloud: [
+      '#!/bin/sh',
+      `# ${MARKER}`,
+      'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
+      'case " $joined " in',
+      '  *" delete "*)',
+      '    echo "Blocked by Conclave safety net: destructive gcloud delete" >&2',
+      '    exit 1 ;;',
+      'esac',
+      ...execReal('gcloud'),
+      '',
+    ].join('\n'),
+    az: [
+      '#!/bin/sh',
+      `# ${MARKER}`,
+      'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
+      'case " $joined " in',
+      '  *" group delete "*|*" vm delete "*|*" sql "*" delete "*)',
+      '    echo "Blocked by Conclave safety net: destructive Azure delete" >&2',
+      '    exit 1 ;;',
+      'esac',
+      ...execReal('az'),
+      '',
+    ].join('\n'),
+    vercel: [
+      '#!/bin/sh',
+      `# ${MARKER}`,
+      'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
+      'case " $joined " in',
+      '  *" rm "*|*" remove "*|*" projects rm "*)',
+      '    echo "Blocked by Conclave safety net: destructive Vercel removal" >&2',
+      '    exit 1 ;;',
+      'esac',
+      ...execReal('vercel'),
+      '',
+    ].join('\n'),
+    flyctl: [
+      '#!/bin/sh',
+      `# ${MARKER}`,
+      'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
+      'case " $joined " in',
+      '  *" apps destroy "*|*" volumes destroy "*)',
+      '    echo "Blocked by Conclave safety net: destructive Fly.io destroy" >&2',
+      '    exit 1 ;;',
+      'esac',
+      ...execReal('flyctl'),
+      '',
+    ].join('\n'),
+    supabase: [
+      '#!/bin/sh',
+      `# ${MARKER}`,
+      'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
+      'case " $joined " in',
+      '  *" db reset "*|*" projects delete "*)',
+      '    echo "Blocked by Conclave safety net: destructive Supabase command" >&2',
+      '    exit 1 ;;',
+      'esac',
+      ...execReal('supabase'),
+      '',
+    ].join('\n'),
+    gh: [
+      '#!/bin/sh',
+      `# ${MARKER}`,
+      'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
+      'case " $joined " in',
+      '  *" repo delete "*)',
+      '    echo "Blocked by Conclave safety net: gh repo delete" >&2',
+      '    exit 1 ;;',
+      'esac',
+      ...execReal('gh'),
+      '',
+    ].join('\n'),
+    npm: [
+      '#!/bin/sh',
+      `# ${MARKER}`,
+      'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
+      'case " $joined " in',
+      '  *" unpublish "*)',
+      '    echo "Blocked by Conclave safety net: npm unpublish" >&2',
+      '    exit 1 ;;',
+      'esac',
+      ...execReal('npm'),
+      '',
+    ].join('\n'),
+  };
+
+  for (const [name, content] of Object.entries(scripts)) {
+    // Inject universal custom-rule check right after the marker line for every built-in wrapper
+    const withCustom = content.replace(`# ${MARKER}\n`, `# ${MARKER}\n${customHook(name).join('\n')}\n`);
+    const binPath = join(dir, name);
+    if (!existsSync(binPath) || !readFileSync(binPath, 'utf8').includes(MARKER)) {
+      writeFileSync(binPath, withCustom, { mode: 0o755 });
+      chmodSync(binPath, 0o755);
+    }
+  }
+
+  // Sync dynamic wrappers for any user-defined customBlocklist commands (works across ALL CLI agents)
+  const policy = loadSecurityPolicy(baseDir);
+  const customRules = policy.customBlocklist ?? [];
+  const hasCustomFlag = join(dir, '.has-custom');
+  const wantedCustomBins = new Set<string>();
+  const builtinSet = new Set<string>(SAFE_BIN_NAMES);
+  if (customRules.length > 0) {
+    writeFileSync(hasCustomFlag, '1\n', { mode: 0o600 });
+    for (const rule of customRules) {
+      const bin = extractLeadingCommandName(rule.pattern);
+      if (bin && !builtinSet.has(bin)) wantedCustomBins.add(bin);
+    }
+  } else if (existsSync(hasCustomFlag)) {
+    try {
+      unlinkSync(hasCustomFlag);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  for (const bin of wantedCustomBins) {
+    const binPath = join(dir, bin);
+    const customScript = ['#!/bin/sh', `# ${SAFE_BIN_CUSTOM_MARKER}`, ...customHook(bin), ...execReal(bin), ''].join(
+      '\n'
+    );
+    if (!existsSync(binPath) || !readFileSync(binPath, 'utf8').includes(SAFE_BIN_CUSTOM_MARKER)) {
+      writeFileSync(binPath, customScript, { mode: 0o755 });
+      chmodSync(binPath, 0o755);
+    }
+  }
+
+  // Remove stale dynamic custom wrappers that are no longer referenced by any custom rule
+  try {
+    for (const entry of readdirSync(dir)) {
+      if (builtinSet.has(entry) || wantedCustomBins.has(entry) || entry.startsWith('.') || entry.startsWith('_'))
+        continue;
+      const p = join(dir, entry);
+      try {
+        if (readFileSync(p, 'utf8').includes(SAFE_BIN_CUSTOM_MARKER)) unlinkSync(p);
+      } catch {
+        /* ignore */
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return dir;
+}
+
+export function generateDestructiveCommandGuardScript(): string {
+  return [
+    `const ${DESTRUCTIVE_GUARD_MARKER} = true;`,
+    "const fs = require('node:fs');",
+    "const path = require('node:path');",
+    "const os = require('node:os');",
+    "const { execFileSync } = require('node:child_process');",
+    'let raw = "";',
+    'try { raw = fs.readFileSync(0, "utf8"); } catch { process.exit(0); }',
+    'let input;',
+    'try { input = JSON.parse(raw); } catch { process.exit(0); }',
+    'const toolName = String((input && input.tool_name) || "Bash");',
+    'const toolInput = (input && input.tool_input) || {};',
+    'function deny(reason) {',
+    '  process.stdout.write(JSON.stringify({',
+    '    hookSpecificOutput: {',
+    '      hookEventName: "PreToolUse",',
+    '      permissionDecision: "deny",',
+    '      permissionDecisionReason: reason,',
+    '    },',
+    '  }));',
+    '  process.exit(0);',
+    '}',
+    'const dataDir = process.env.CONCLAVE_DATA_DIR || path.join(os.homedir(), ".conclave");',
+    'let policy = {};',
+    'try {',
+    '  const p = path.join(dataDir, "security-policy.json");',
+    '  if (fs.existsSync(p)) policy = JSON.parse(fs.readFileSync(p, "utf8"));',
+    '} catch {}',
+    '// 1. OpenClaw-style "deny wins" tool policy',
+    'const tp = policy.toolPolicy || {};',
+    'const agentId = process.env.CONCLAVE_AGENT_ID || "";',
+    'const agentRule = (tp.byAgent && agentId && tp.byAgent[agentId]) || {};',
+    'function matchTool(list) {',
+    '  if (!Array.isArray(list) || !list.length) return false;',
+    '  const n = toolName.toLowerCase();',
+    '  return list.some((p) => p === "*" || p.toLowerCase() === n || (p.endsWith("*") && n.startsWith(p.slice(0, -1).toLowerCase())));',
+    '}',
+    'if (matchTool(tp.deny) || matchTool(agentRule.deny)) deny("Blocked by Conclave toolPolicy: " + toolName);',
+    'if (Array.isArray(tp.allow) && tp.allow.length && !matchTool(tp.allow)) deny("Blocked by Conclave toolPolicy.allow: " + toolName);',
+    'if (Array.isArray(agentRule.allow) && agentRule.allow.length && !matchTool(agentRule.allow)) deny("Blocked by Conclave agent toolPolicy.allow: " + toolName);',
+    '// 2. Hermes-style sensitive file-write safety + writeSafeRoot',
+    'if (/^(?:Write|Edit|MultiEdit|NotebookEdit)$/i.test(toolName)) {',
+    '  const rawPath = String(toolInput.file_path || toolInput.path || toolInput.notebook_path || "").trim();',
+    '  if (rawPath) {',
+    '    const expanded = rawPath.startsWith("~/") ? path.resolve(os.homedir(), rawPath.slice(2)) : rawPath === "~" ? os.homedir() : rawPath;',
+    '    const resolved = (path.isAbsolute(expanded) ? path.resolve(expanded) : path.resolve(process.cwd(), expanded)).replace(/\\\\/g, "/");',
+    '    const sensitive = [',
+    '      [/^\\/etc\\/(?:sudoers|shadow|gshadow|passwd|master\\.passwd)(?:\\/|$)/, "system auth file"],',
+    '      [/\\/\\.ssh(?:\\/|$)/, "SSH credential directory"],',
+    '      [/\\/\\.gnupg(?:\\/|$)/, "GPG keyring directory"],',
+    '      [/\\/\\.aws\\/(?:credentials|config|sso\\/cache)/, "AWS credentials"],',
+    '      [/\\/\\.kube\\/config$/, "Kubernetes config"],',
+    '      [/\\/\\.docker\\/config\\.json$/, "Docker auth config"],',
+    '      [/\\/\\.config\\/(?:gh|gcloud|op)\\//, "CLI cloud credentials"],',
+    '      [/\\/\\.conclave\\/(?:webhook\\.json|discord\\.json|users\\.json|security-policy\\.json|auth\\.json)$/, "Conclave secret config"],',
+    '      [/(?:^|\\/)\\.env(?:\\.[a-zA-Z0-9_-]+)?$/, "dotenv secret file"],',
+    '      [/(?:^|\\/)auth\\.json$/, "auth token file"],',
+    '    ];',
+    '    for (const [re, label] of sensitive) {',
+    '      if (re.test(resolved)) deny("Blocked by Conclave file-write safety (" + label + "): " + rawPath);',
+    '    }',
+    '    if (policy.writeSafeRoot) {',
+    '      const root = path.resolve(policy.writeSafeRoot).replace(/\\\\/g, "/");',
+    '      const prefix = root.endsWith("/") ? root : root + "/";',
+    '      if (resolved !== root && !resolved.startsWith(prefix)) deny("Blocked write outside writeSafeRoot (" + root + "): " + rawPath);',
+    '    }',
+    '  }',
+    '  process.exit(0);',
+    '}',
+    '// 3. Bash command checks (normalized + hardline + prod-disasters + unattended + allowlist + external scanner)',
+    'const cmd = String(toolInput.command || "").normalize("NFKC").replace(/[\\u200B-\\u200F\\u202A-\\u202E\\u2066-\\u2069\\uFEFF]/g, "");',
+    'if (!cmd.trim()) process.exit(0);',
+    'const patterns = [',
+    '  [/\\brm\\b[^\\n;|&]*(?:-[a-zA-Z]*[rR]|--recursive)[^\\n;|&]*(?:\\s|^)(?:\\/\\*?|~\\/?|\\$HOME|\\$\\{HOME\\}|\\*|\\.{1,2}\\/?)(?:\\s|$|[;|&])/, "recursive rm on root, home, wildcard, or parent/current dir"],',
+    '  [/\\brm\\b[^\\n;|&]*--no-preserve-root/, "rm --no-preserve-root"],',
+    '  [/:\\(\\)\\s*\\{\\s*:\\s*\\|\\s*:\\s*&\\s*\\}\\s*;\\s*:/, "fork bomb"],',
+    '  [/\\bfind\\b[^\\n;|&]*\\s-delete\\b/, "find -delete"],',
+    '  [/\\bshred\\b/, "shred"],',
+    '  [/\\bmkfs(?:\\.[a-z0-9]+)?\\b/, "mkfs"],',
+    '  [/\\bdd\\b[^\\n;|&]*\\bof=\\/dev\\//, "dd writing to /dev/"],',
+    '  [/\\b(?:curl|wget)\\b[^\\n|]*\\|\\s*(?:sudo\\s+)?(?:ba|z|da)?sh\\b/, "pipe-to-shell"],',
+    '  [/(?:>>?\\s*|\\btee\\s+(?:-a\\s+)?|\\b(?:mv|cp)\\b[^\\n;|&]*\\s)\\/(?:etc|usr|boot|sys|proc)\\//, "write to system directory"],',
+    '  [/\\bchmod\\b[^\\n;|&]*(?:-R|--recursive)[^\\n;|&]*\\b777\\s+\\//, "recursive chmod 777 on /"],',
+    '  [/\\b(?:curl|wget)\\b[^\\n;|&]*(?:169\\.254\\.169\\.254|metadata\\.google\\.internal|100\\.100\\.100\\.200)/i, "cloud metadata SSRF"],',
+    '  [/\\bdrop\\s+(?:database|schema|table)\\b/i, "SQL DROP DATABASE/SCHEMA/TABLE"],',
+    '  [/\\btruncate\\s+(?:table\\s+)?[a-zA-Z0-9_."`]+/i, "SQL TRUNCATE"],',
+    '  [/\\bdelete\\s+from\\s+[a-zA-Z0-9_."`]+\\s*(?:;|$|["\'])/i, "SQL DELETE FROM without WHERE"],',
+    '  [/\\bdropdb\\b/i, "PostgreSQL dropdb"],',
+    '  [/\\bredis-cli\\b[^\\n;|&]*\\b(?:flushall|flushdb)\\b/i, "Redis FLUSHALL/FLUSHDB"],',
+    '  [/\\bmongosh?\\b[^\\n;|&]*\\.(?:dropDatabase|drop)\\s*\\(/i, "MongoDB dropDatabase/drop"],',
+    '  [/\\bprisma\\s+migrate\\s+reset\\b[^\\n;|&]*--force\\b/i, "Prisma forced DB reset"],',
+    '  [/\\brails\\s+db:(?:drop|reset)\\b/i, "Rails db:drop/reset"],',
+    '  [/\\bsupabase\\b[^\\n;|&]*(?:\\bdb\\s+reset\\b|\\bprojects\\s+delete\\b)/i, "Supabase DB reset / project delete"],',
+    '  [/\\bterraform\\b[^\\n;|&]*(?:\\bdestroy\\b|\\bstate\\s+rm\\b|\\bapply\\b[^\\n;|&]*-auto-approve)/i, "Terraform destroy/state-rm/auto-approve"],',
+    '  [/\\bkubectl\\b[^\\n;|&]*(?:\\bdelete\\b[^\\n;|&]*(?:\\bns\\b|\\bnamespace\\b|--all\\b)|\\bdrain\\b)/i, "Kubernetes namespace/cluster delete or drain"],',
+    '  [/\\bdocker\\b[^\\n;|&]*(?:\\bsystem\\s+prune\\b|\\bvolume\\s+(?:prune|rm)\\b)/i, "Docker system/volume prune"],',
+    '  [/\\brailway\\b[^\\n;|&]*(?:\\bdown\\b|\\bvolume\\s+delete\\b|\\benvironment\\s+delete\\b)/i, "Railway production/volume delete"],',
+    '  [/\\bvercel\\b[^\\n;|&]*(?:\\brm\\b|\\bremove\\b|\\bprojects\\s+rm\\b)/i, "Vercel project/deployment removal"],',
+    '  [/\\bfly(?:ctl)?\\b[^\\n;|&]*(?:\\bapps\\s+destroy\\b|\\bvolumes\\s+destroy\\b)/i, "Fly.io app/volume destroy"],',
+    '  [/\\baws\\b[^\\n;|&]*(?:\\bdelete-db-instance\\b|\\bterminate-instances\\b|\\bdelete-stack\\b|\\bs3\\s+rb\\b[^\\n;|&]*--force|\\bs3\\s+rm\\b[^\\n;|&]*--recursive)/i, "AWS destructive delete/terminate"],',
+    '  [/\\bgcloud\\b[^\\n;|&]*\\bdelete\\b|\\bgsutil\\s+rm\\b[^\\n;|&]*-[a-zA-Z]*r/i, "GCP destructive delete / gsutil rm -r"],',
+    '  [/\\baz\\b[^\\n;|&]*(?:\\bgroup\\s+delete\\b|\\bvm\\s+delete\\b|\\bsql\\b[^\\n;|&]*\\bdelete\\b)/i, "Azure resource/DB delete"],',
+    '  [/\\bgh\\s+repo\\s+delete\\b/i, "GitHub repo delete"],',
+    '  [/\\bnpm\\s+unpublish\\b/i, "npm unpublish"],',
+    '  [/\\b(?:iptables\\b[^\\n;|&]*(?:-F|--flush)|systemctl\\b[^\\n;|&]*(?:stop|disable|mask)\\b|\\b(?:shutdown|reboot|poweroff|halt)\\b)/i, "host system/firewall disruption"],',
+    '  [/\\bgit\\s+(?:clean\\b[^\\n;|&]*(?:-[a-zA-Z]*f|--force)|push\\b[^\\n;|&]*(?:--force\\b|-f\\b)|reset\\s+--hard\\b|stash\\s+clear\\b|checkout\\s+--\\s+\\.)/i, "destructive Git wipe/force-push"],',
+    '  [/\\bpython3?\\b[^\\n]*-c\\b[^\\n]*shutil\\.rmtree\\s*\\(\\s*[\'"](?:\\/|~|\\.\\.)/i, "Python shutil.rmtree on root/home/parent"],',
+    '  [/\\bnode\\b[^\\n]*-e\\b[^\\n]*rmSync\\s*\\(\\s*[\'"](?:\\/|~|\\.\\.)/i, "Node rmSync on root/home/parent"],',
+    '];',
+    'for (const [re, label] of patterns) {',
+    '  if (re.test(cmd)) deny("Blocked by Conclave safety net (" + label + "): " + cmd.slice(0, 120));',
+    '}',
+    'const customRules = Array.isArray(policy.customBlocklist) ? policy.customBlocklist : [];',
+    'const lowerCmd = cmd.toLowerCase();',
+    'for (const r of customRules) {',
+    '  if (!r || !r.pattern) continue;',
+    '  let hit = false;',
+    '  if (r.isRegex) { try { hit = new RegExp(r.pattern, "i").test(cmd); } catch {} }',
+    '  else { hit = lowerCmd.includes(String(r.pattern).toLowerCase()); }',
+    '  if (hit) deny("Blocked by custom safety rule (" + (r.reason || r.pattern) + "): " + cmd.slice(0, 120));',
+    '}',
+    'const allowlist = Array.isArray(policy.commandAllowlist) ? policy.commandAllowlist : [];',
+    'const inAllowlist = allowlist.some((p) => { try { return new RegExp(p).test(cmd); } catch { return cmd.startsWith(p); } });',
+    'if (process.env.CONCLAVE_UNATTENDED === "1" && !inAllowlist) {',
+    '  if (policy.unattendedMode === "allowlist") deny("Blocked in unattended allowlist mode: " + cmd.slice(0, 120));',
+    '  const unattendedDeny = [',
+    '    [/\\bgit\\s+push\\b[^\\n;|&]*(?:--force|-f|--force-with-lease)\\b/, "force git push in unattended mode"],',
+    '    [/\\bgit\\s+reset\\s+--hard\\b/, "git reset --hard in unattended mode"],',
+    '    [/\\brm\\b[^\\n;|&]*(?:-[a-zA-Z]*[rR]|--recursive)/, "recursive rm in unattended mode"],',
+    '    [/\\b(?:chmod|chown)\\b[^\\n;|&]*(?:-R|--recursive)/, "recursive chmod/chown in unattended mode"],',
+    '  ];',
+    '  for (const [re, label] of unattendedDeny) {',
+    '    if (re.test(cmd)) deny("Blocked by Conclave unattended fail-closed (" + label + "): " + cmd.slice(0, 120));',
+    '  }',
+    '}',
+    'if (policy.approvalMode === "allowlist" && !inAllowlist) {',
+    '  deny("Blocked by Conclave allowlist approvalMode: " + cmd.slice(0, 120));',
+    '}',
+    'const scanner = policy.externalScanner;',
+    'if (scanner && scanner.enabled && scanner.command) {',
+    '  try {',
+    '    execFileSync(scanner.command, [], { input: raw, timeout: Number(scanner.timeoutMs) || 5000, stdio: ["pipe", "pipe", "pipe"] });',
+    '  } catch (err) {',
+    '    if (err && typeof err.status === "number" && err.status !== 0) {',
+    '      deny("Blocked by external security scanner: " + cmd.slice(0, 120));',
+    '    }',
+    '    if (!scanner.failOpen) {',
+    '      deny("Blocked by external security scanner (fail-closed): " + String((err && err.message) || err));',
+    '    }',
+    '  }',
+    '}',
+  ].join('\n');
+}
+
 export function generateSubagentStopGuardScript(): string {
   return [
     "const fs = require('node:fs');",
@@ -510,6 +1173,19 @@ export function generateHooksConfig(): { hooks: Record<string, unknown[]> } {
           hooks: [{ type: 'command', command: curlCmdSilent('prompt_submitted'), timeout: HOOK_TIMEOUT_SECONDS }],
         },
       ],
+      PreToolUse: [
+        {
+          matcher: '.*',
+          hooks: [
+            {
+              type: 'command',
+              command: 'node',
+              args: ['-e', generateDestructiveCommandGuardScript()],
+              timeout: HOOK_TIMEOUT_SECONDS,
+            },
+          ],
+        },
+      ],
       SubagentStop: [
         {
           hooks: [
@@ -557,7 +1233,8 @@ function isConclaveHookHandler(value: unknown): boolean {
     return (
       serialized.includes('/api/hook-event') ||
       serialized.includes(BACKGROUND_WAKE_MARKER_PREFIX) ||
-      serialized.includes(SUBAGENT_STOP_GUARD_MARKER_PREFIX)
+      serialized.includes(SUBAGENT_STOP_GUARD_MARKER_PREFIX) ||
+      serialized.includes(DESTRUCTIVE_GUARD_MARKER_PREFIX)
     );
   } catch {
     return false;
@@ -801,6 +1478,7 @@ export async function refreshStaleConclaveHooks(casePath: string): Promise<void>
     // on a self-signed HTTPS install.
     const hasTlsFlaglessCurl = hooksJson.includes('curl -s -X POST');
     const hasSubagentStopGuard = hooksJson.includes(SUBAGENT_STOP_GUARD_MARKER);
+    const hasDestructiveGuard = hooksJson.includes(DESTRUCTIVE_GUARD_MARKER);
     // Approvals Inbox needs the elicitation_complete/elicitation_response
     // matchers; their absence marks a pre-inbox hooks block.
     const hasElicitationComplete = hooksJson.includes('elicitation_complete');
@@ -817,6 +1495,7 @@ export async function refreshStaleConclaveHooks(casePath: string): Promise<void>
       (hasSecret &&
         hasBackgroundWake &&
         hasSubagentStopGuard &&
+        hasDestructiveGuard &&
         hasElicitationComplete &&
         hasPromptSubmit &&
         !hasTlsFlaglessCurl)

@@ -10,11 +10,13 @@ import { html, render, useEffect, useState } from './vendor/htm-preact-standalon
 import { api, basic, errorText } from './api.js';
 import { avatarUrl, ProfileStep, Wizard } from './wizard.js';
 import { BASE, currentPath, link, navigate, onNavigate } from './router.js';
+import { PageHead } from './page-controls.js';
 import { Home } from './workspaces.js';
 import { ChatPage, GlobalHeader, TeamBar } from './chat.js';
 import { MeetingPage } from './meeting.js';
 import { AssistantPage } from './assistant.js';
 import { SupportPage } from './support.js';
+import { SafetyNetPage } from './safety.js';
 import { connectEvents } from './events.js';
 import { startNotifications } from './notify.js';
 import {
@@ -201,8 +203,36 @@ export function routeFor(path, { needsAdmin, me, setupDone, profile }) {
   if (admin && !setupDone) return path === '/setup' ? null : '/setup';
   if (!profile) return path === '/setup/profile' ? null : '/setup/profile';
   if (admin && path === '/setup') return null;
-  if (path === '/' || path === '/login' || path.startsWith('/setup')) return '/home';
+  if (path === '/' || path === '/login' || ['/setup', '/setup/admin', '/setup/profile'].includes(path)) return '/home';
   return null;
+}
+
+function workspaceRoute(path) {
+  const match = /^\/w\/([^/]+)(?:\/(settings|c|m)(?:\/([^/]+))?)?\/?$/.exec(path);
+  const kind = match?.[2];
+  const valid = !!match && (kind === 'c' || kind === 'm' ? !!match[3] : !match[3]);
+  let id;
+  try {
+    id = decodeURIComponent(path.split('/')[2] ?? '');
+    if (id.includes('/')) return {};
+    return { id, kind, valid, target: valid && match[3] ? decodeURIComponent(match[3]) : '' };
+  } catch {
+    return { id };
+  }
+}
+
+function MissingPage({ workspace }) {
+  return html`<main class="page">
+    <${PageHead}
+      title=${workspace ? 'Workspace page not found' : 'Page not found'}
+      lead="Check the link or use the navigation to get back to your work."
+    />
+    <div class="pg-actions">
+      ${workspace &&
+      html`<a class="btn primary" href=${BASE + workspace.slice(1)} onClick=${link(workspace)}>Back to workspace</a>`}
+      <a class=${workspace ? 'btn' : 'btn primary'} href=${BASE + 'home'} onClick=${link('/home')}>Go to Home</a>
+    </div>
+  </main>`;
 }
 
 function App() {
@@ -220,6 +250,7 @@ function App() {
       setBoot({
         needsAdmin,
         setupDone: !!st.json?.data?.setupDone,
+        multiUser: !!st.json?.data?.multiUser,
         me: signed,
         profile: prof && prof.ok ? prof.json.data.profile : null,
       });
@@ -245,6 +276,7 @@ function App() {
     const nextBoot = {
       needsAdmin: false,
       setupDone: !!st.json?.data?.setupDone,
+      multiUser: !!st.json?.data?.multiUser,
       me,
       profile: prof.ok ? prof.json.data.profile : null,
     };
@@ -268,24 +300,33 @@ function App() {
     onLogout: logout,
   };
   let page;
-  if (path.startsWith('/w/')) {
-    // /w/<id> chat (#general), /w/<id>/c/<channel> a channel or DM, /w/<id>/settings the overview,
-    // /w/<id>/m/<meeting> a meeting room.
-    const [wid, kind, ch] = path.slice(3).split('/').map(decodeURIComponent);
-    page =
-      kind === 'm' && ch && (ch !== 'demo' || boot.me.role === 'admin')
-        ? html`<${MeetingPage} key=${`${wid}/${ch}`} id=${wid} mid=${ch} language=${profile.language} />`
-        : null;
-    // The chat brings its own global header and workspace bar, so it skips the top bar.
-    if (!page)
+  let wid = null;
+  if (path === '/w' || path.startsWith('/w/')) {
+    const { id, kind, target, valid } = workspaceRoute(path);
+    wid = id;
+    if (!valid || (kind === 'm' && target === 'demo' && boot.me.role !== 'admin')) {
+      page = html`<${MissingPage} workspace=${id && '/w/' + encodeURIComponent(id)} />`;
+    } else if (kind === 'm') {
+      page = html`<${MeetingPage}
+        key=${`${id}/${target}`}
+        id=${id}
+        mid=${target}
+        language=${profile.language}
+        me=${boot.me}
+        profile=${profile}
+        avatarUrl=${shell.avatarUrl}
+      />`;
+    } else {
+      // The chat supplies its own global header and workspace bar.
       return html`<${ChatPage}
-        key=${wid}
-        id=${wid}
-        channel=${kind === 'c' && ch ? ch : 'general'}
+        key=${id}
+        id=${id}
+        channel=${kind === 'c' ? target : 'general'}
         view=${kind === 'settings' ? 'settings' : undefined}
         me=${boot.me}
         shell=${shell}
       />`;
+    }
   } else if (path === '/setup')
     page = html`<${Wizard}
       me=${boot.me}
@@ -309,6 +350,7 @@ function App() {
     </main>`;
   else if (path === '/assistant') page = html`<${AssistantPage} />`;
   else if (path === '/support') page = html`<${SupportPage} />`;
+  else if (path === '/safety') page = html`<${SafetyNetPage} />`;
   else if (path === '/activity') page = html`<${ActivityPage} />`;
   else if (path === '/tasks') page = html`<${TaskBoardPage} />`;
   else if (path === '/agents') page = html`<${AgentsPage} />`;
@@ -320,11 +362,11 @@ function App() {
   else if (path === '/usage') page = html`<${UsagePage} />`;
   else if (path === '/sessions') page = html`<${SessionsPage} />`;
   else if (path === '/computers') page = html`<${ComputersPage} />`;
-  else if (path === '/settings') page = html`<${SettingsPage} me=${boot.me} />`;
-  else page = html`<${Home} />`;
+  else if (path === '/settings') page = html`<${SettingsPage} me=${boot.me} multiUser=${boot.multiUser} />`;
+  else if (path === '/home') page = html`<${Home} />`;
+  else page = html`<${MissingPage} />`;
   // Every other signed-in page sits in the same frame as the chat: global header, workspace bar (not while
   // setting up), and a white page that scrolls on its own.
-  const wid = path.startsWith('/w/') ? decodeURIComponent(path.slice(3).split('/')[0]) : null;
   return html`<div class="ws-shell">
     <${GlobalHeader} me=${boot.me} shell=${shell} />
     <div class="ws-body">

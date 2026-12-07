@@ -37,7 +37,7 @@ describe('log viewer pre-connect failures', () => {
       });
     });
     try {
-      await page.goto(`http://127.0.0.1:${server.boundPort}`, { waitUntil: 'domcontentloaded' });
+      await page.goto(`http://127.0.0.1:${server.boundPort}/index.html`, { waitUntil: 'domcontentloaded' });
       await page.waitForFunction(() => (window as any).app?.openLogViewerWindow);
       await page.waitForTimeout(3500);
       await page.evaluate(

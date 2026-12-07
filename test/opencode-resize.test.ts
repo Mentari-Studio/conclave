@@ -11,21 +11,17 @@
  * Run: npx vitest run test/opencode-resize.test.ts
  */
 
-import { execSync } from 'node:child_process';
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { WebServer } from '../src/web/server.js';
 
 let baseUrl: string;
 
-const HAS_OPENCODE = (() => {
-  try {
-    execSync('command -v opencode', { stdio: 'ignore', shell: '/bin/bash' });
-    return true;
-  } catch {
-    return false;
-  }
-})();
+// Vitest disables executable discovery and supplies an echo PTY for the modal fixture.
+vi.mock('../src/utils/cli-launcher.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/utils/cli-launcher.js')>()),
+  resolveCliLaunchError: async () => null,
+}));
 
 let server: WebServer;
 let browser: Browser;
@@ -39,7 +35,7 @@ async function freshPage(): Promise<{ context: BrowserContext; page: Page }> {
 }
 
 async function navigateAndWait(page: Page): Promise<void> {
-  await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${baseUrl}/index.html`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => document.body.classList.contains('app-loaded'), {
     timeout: 5000,
   });
@@ -314,7 +310,7 @@ describe('OpenCode close modal text', () => {
     await context?.close();
   });
 
-  it.skipIf(!HAS_OPENCODE)('shows "Kill Tmux & OpenCode" for opencode sessions', async () => {
+  it('shows "Kill Tmux & OpenCode" for opencode sessions', async () => {
     ({ context, page } = await freshPage());
     await navigateAndWait(page);
 
@@ -326,6 +322,7 @@ describe('OpenCode close modal text', () => {
         body: JSON.stringify({ workingDir: '/tmp', name: 'oc-close-test', mode: 'opencode' }),
       });
       const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? `Session creation failed with HTTP ${res.status}`);
       // POST /api/sessions answers in the { success, data: { session } } envelope.
       return data.data?.session?.id;
     });

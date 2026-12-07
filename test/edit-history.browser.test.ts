@@ -134,7 +134,7 @@ describe('Edit history panel in a real browser', () => {
       }
       return json(route, s);
     });
-    await page.goto(`http://localhost:${server.boundPort}`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`http://localhost:${server.boundPort}/index.html`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => (window as any).app?.terminal, null, { timeout: 30000 });
     sessionA = await createSession(root);
     sessionB = await createSession(root);

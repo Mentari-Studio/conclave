@@ -54,7 +54,10 @@ function PaSetup({ agents, endpoints, onDone }) {
             <label for="pa-pick">Choose an existing agent</label>
             <select id="pa-pick" value=${pick} onChange=${(e) => setPick(e.currentTarget.value)}>
               ${eligible.map(
-                (a) => html`<option key=${a.id} value=${a.id}>${a.name}${a.role ? ` · ${a.role}` : ''}</option>`
+                (a) =>
+                  html`<option key=${a.id} value=${a.id}>
+                    ${a.name}${a.role ? ` · ${a.role.split(':')[0].trim()}` : ''}
+                  </option>`
               )}
             </select>
           </div>

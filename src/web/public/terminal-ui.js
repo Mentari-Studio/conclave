@@ -341,7 +341,8 @@
     try {
       const buf = terminal.buffer.active;
       const line = buf.getLine(buf.baseY + buf.cursorY);
-      return !!line && CODEX_COMPOSER_ROW_RE.test(line.translateToString(true));
+      const text = line?.translateToString(true) ?? '';
+      return CODEX_COMPOSER_ROW_RE.test(text) && (!CODEX_MENU_OPTION_RE.test(text) || !isCodexSelectionMenu(terminal));
     } catch {
       return false;
     }

@@ -211,6 +211,23 @@ const ICON = {
   pin: 'M16 4l4 4-4 3v5l-3 3-4-4-5 5m5-5-4-4 3-3h5z',
   people:
     'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75',
+  back: 'M19 12H5M12 19l-7-7 7-7',
+  soundOn: 'M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14',
+  soundOff: 'M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6',
+  grid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  focus: 'M3 3h18v12H3zM3 18h5v3H3zM10 18h4v3h-4zM16 18h5v3h-5z',
+  react: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01',
+  tree: 'M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a9 9 0 0 1-9 9',
+  transcript: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h6',
+  decisions: 'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11',
+  recap: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
+  help: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01',
+  close: 'M18 6L6 18M6 6l12 12',
+  send: 'M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z',
+  copy: 'M9 9h11v11H9zM5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1',
+  cube: 'M12 2l8.5 5v10L12 22l-8.5-5V7L12 2zM12 22V12M20.5 7L12 12 3.5 7',
+  avatar2d: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20a8 8 0 0 1 16 0',
 };
 const Icon = ({ d, size = 20 }) =>
   html`<svg
@@ -227,14 +244,40 @@ const Icon = ({ d, size = 20 }) =>
     <path d=${d} />
   </svg>`;
 
+const AVATAR_MODE_KEY = 'conclave-meeting-avatar-mode';
+
+function initialsSvg(name = 'U') {
+  const letters =
+    String(name)
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((p) => p[0]?.toUpperCase() || '')
+      .join('') || 'U';
+  const hue = ([...String(name)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 185) + 360) % 360;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="hsl(${hue},58%,42%)"/><stop offset="100%" stop-color="hsl(${(hue + 28) % 360},62%,26%)"/></linearGradient></defs><rect width="96" height="96" rx="48" fill="url(#g)"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#fff" font-family="system-ui,sans-serif" font-size="34" font-weight="700">${letters.replace(/[<>&"]/g, '')}</text></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
 /**
- * An agent's face with a templated animation per state (Option A of the avatar brainstorm):
- * idle breathes, working bobs with typing dots, speaking pulses a ring with sound bars,
- * needs-approval nudges with a badge. Offline and ended are still. Reduced motion keeps the badges only.
+ * A participant's face with animated state + 3D/2D presentation toggle:
+ * idle breathes, working bobs with typing dots, speaking pulses a ring with sound bars
+ * (and in 3D mode adds depth perspective, talking bounce, and volumetric voice wave rings).
  */
-export function AnimatedAvatar({ src, mood, size = 96 }) {
+export function AnimatedAvatar({ src, mood, size = 96, name = '' }) {
+  const fallback = initialsSvg(name);
+  const resolved = src || fallback;
   return html`<span class=${'avs mood-' + mood}>
-    <img class="av" src=${src} alt="" width=${size} height=${size} />
+    <img
+      class="av"
+      src=${resolved}
+      alt=""
+      width=${size}
+      height=${size}
+      onError=${(e) => {
+        if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+      }}
+    />
     ${mood === 'working' && html`<span class="av-typing" aria-hidden="true"><i></i><i></i><i></i></span>`}
     ${mood === 'speaking' && html`<span class="av-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>`}
     ${mood === 'needs' && html`<span class="av-badge" aria-hidden="true">!</span>`}
@@ -249,6 +292,7 @@ export function tileBackground(url) {
 function Tile({
   a,
   agents,
+  human,
   m,
   live,
   state,
@@ -266,6 +310,7 @@ function Tile({
   spotlight,
   tiles,
   quality,
+  avatarMode = '3d',
   motion,
   audio,
   speech,
@@ -274,13 +319,15 @@ function Tile({
   glance,
   layout,
   replayTime,
+  hidden,
 }) {
-  const ag = agents.get(a) ?? { id: a, name: a };
-  const { mood, label, pose, thought } = state;
+  const isHuman = Boolean(human);
+  const ag = human ?? agents.get(a) ?? { id: a, name: a };
+  const { mood, label, pose, thought, bubble: humanBubble } = state;
   const ended = m.state === 'ended';
   const replaying = replayTime !== undefined;
   const tile = useRef(null);
-  const visible = useTileVisibility(tile);
+  const visible = useTileVisibility(tile) && !hidden;
   useLayoutEffect(() => {
     const element = tile.current;
     tiles.current.set(a, element);
@@ -299,8 +346,9 @@ function Tile({
     );
     return () => shake?.cancel();
   }, [failure, motion, visible, leaving]);
-  const talking = speech?.by === a && speech.phase === 'line';
-  const isCharacter = /^character:[a-f0-9]{64}$/.test(ag.avatar ?? '');
+  const talking = isHuman ? mood === 'speaking' : speech?.by === a && speech.phase === 'line';
+  const use3D = avatarMode === '3d';
+  const avatar2dSrc = isHuman ? ag.avatarUrl || initialsSvg(ag.name) : ag.still ? BASE + ag.still : agentAvatar(ag);
   const [shownThought, setShownThought] = useState(false);
   useEffect(() => {
     if (replaying || !thought || !visible || leaving) return;
@@ -313,8 +361,11 @@ function Tile({
     : BACKGROUNDS[[...ag.id].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 0) % BACKGROUNDS.length];
   return html`<li
     ref=${tile}
+    hidden=${hidden}
     class=${'tile mood-' +
     mood +
+    (isHuman ? ' is-human' : '') +
+    (avatarMode === '3d' ? ' mode-3d' : ' mode-2d') +
     (spotlight ? ' spotlight' : '') +
     (talking ? ' speaking' : '') +
     (presenting ? ' shared' : '') +
@@ -322,25 +373,31 @@ function Tile({
     (!visible ? ' call-offscreen' : '')}
     style=${{ backgroundImage: tileBackground(BASE + bg) }}
     onClick=${(e) => {
-      if (!replaying && !leaving && !e.target.closest('button') && !window.getSelection()?.toString()) onDetail(a);
+      if (!isHuman && !replaying && !leaving && !e.target.closest('button') && !window.getSelection()?.toString())
+        onDetail(a);
     }}
     inert=${leaving || undefined}
   >
-    ${!ag.still &&
+    ${!isHuman &&
+    !ag.still &&
     html`<span class="tile-host"
       >${[ag.preferredCli, !ag.host || ag.host === 'local' ? 'this computer' : ag.host]
         .filter(Boolean)
         .join(' · ')}</span
     >`}
-    ${isCharacter
+    ${use3D
       ? html`<${CharacterTile}
-          key=${ag.avatar}
+          key=${ag.avatar || ag.id}
           agent=${ag}
+          fitFrame=${true}
+          isHuman=${isHuman}
+          fallbackSrc=${avatar2dSrc}
           visible=${visible}
           leaving=${leaving}
-          quality=${quality}
-          pose=${pose}
+          quality=${quality === 'avatar' ? 'high' : quality}
+          pose=${isHuman ? (talking ? 'speaking' : 'listening') : pose}
           speech=${speech}
+          talking=${talking}
           speaker=${speaker}
           tiles=${tiles}
           motion=${motion}
@@ -350,7 +407,8 @@ function Tile({
           replayTime=${replayTime}
         />`
       : html`<${AnimatedAvatar}
-          src=${ag.still ? BASE + ag.still : agentAvatar(ag)}
+          src=${avatar2dSrc}
+          name=${ag.name}
           mood=${talking
             ? 'speaking'
             : mood === 'speaking' || (mood === 'working' && !activity?.active)
@@ -360,7 +418,7 @@ function Tile({
     ${leaving
       ? html`<span class="call-bubble">Goodbye</span><span class="call-particles" aria-hidden="true"></span>`
       : talking
-        ? html`<span class="call-bubble" aria-hidden="true">${speech.text}</span>`
+        ? html`<span class="call-bubble" aria-hidden="true">${isHuman ? humanBubble || 'Talking…' : speech.text}</span>`
         : ag.role && html`<span class="tile-doing">${ag.role}</span>`}
     ${thought &&
     (shownThought || mood === 'waiting') &&
@@ -373,7 +431,8 @@ function Tile({
       >${thought}</span
     >`}
     <span class="tile-bar">
-      ${!replaying &&
+      ${!isHuman &&
+      !replaying &&
       !leaving &&
       html`<${ActivityTicker}
         activity=${activity}
@@ -382,14 +441,18 @@ function Tile({
         delegated=${delegatedTo}
         stalled=${mood === 'stuck'}
       />`}
-      ${replaying
+      ${replaying || isHuman
         ? html`<strong class="name">${ag.name}</strong>`
         : html`<button type="button" class="name" aria-label=${'Activity for ' + ag.name} onClick=${() => onDetail(a)}>
             ${ag.name}
           </button>`}
-      ${m.moderator === a && html`<span class="badge">moderator</span>`}
+      ${isHuman && ag.isSelf && html`<span class="badge human-badge">You</span>`}
+      ${isHuman && !ag.isSelf && html`<span class="badge human-badge">Member</span>`}
+      ${!isHuman && m.moderator === a && html`<span class="badge">moderator</span>`}
       <span class="spacer"></span>
-      <span class=${'tile-state st-' + mood}>${leaving ? 'Leaving' : label}</span>
+      <span class=${'tile-state st-' + mood} title=${leaving ? 'Leaving' : label}>
+        ${leaving ? 'Leaving' : label === 'Waiting for a turn' ? 'Waiting' : label}
+      </span>
     </span>
     <span class="tile-btns">
       <button
@@ -399,27 +462,30 @@ function Tile({
         aria-pressed=${pinned}
         onClick=${() => onPin(a)}
       >
-        <${Icon} d=${ICON.pin} size=${16} />
+        <${Icon} d=${ICON.pin} size=${14} /><span>${pinned ? 'Pinned' : 'Pin'}</span>
       </button>
-      ${!replaying &&
+      ${!isHuman &&
+      !replaying &&
+      !ended &&
       html`<button
         class="tbtn"
         disabled=${!live?.sessionId}
-        title=${showingTerminal ? 'Hide terminal' : 'Show terminal'}
-        aria-label=${(showingTerminal ? 'Hide terminal of ' : 'Show terminal of ') + ag.name}
+        title=${showingTerminal ? 'Stop sharing terminal' : 'Share live terminal'}
+        aria-label=${(showingTerminal ? 'Stop sharing terminal of ' : 'Share live terminal of ') + ag.name}
         aria-pressed=${showingTerminal}
         onClick=${() => onStage(showingTerminal ? null : a)}
       >
-        <${Icon} d=${ICON.term} size=${16} />
+        <${Icon} d=${ICON.term} size=${14} /><span>${showingTerminal ? 'Stop share' : 'Terminal'}</span>
       </button>`}
-      ${!ended &&
+      ${!isHuman &&
+      !ended &&
       html`<button
         class="tbtn"
         title="Private message"
         aria-label=${'Private message to ' + ag.name}
         onClick=${() => onNote(a)}
       >
-        <${Icon} d=${ICON.note} size=${16} />
+        <${Icon} d=${ICON.note} size=${14} /><span>Note</span>
       </button>`}
     </span>
   </li>`;
@@ -441,7 +507,7 @@ function Elapsed({ since, visible }) {
   return html`<span class="meta" aria-label="Elapsed time">${h ? `${h}:` : ''}${mm}:${ss}</span>`;
 }
 
-export function MeetingPage({ id, mid, language = 'en' }) {
+export function MeetingPage({ id, mid, language = 'en', me = null, profile = null, avatarUrl = '' }) {
   const demo = mid === DEMO_MEETING.id;
   const [m, setM] = useState(() => (demo ? DEMO_MEETING : null));
   const [replaying, setReplaying] = useState(demo);
@@ -453,18 +519,57 @@ export function MeetingPage({ id, mid, language = 'en' }) {
   const [text, setText] = useState('');
   const [to, setTo] = useState('');
   const [invite, setInvite] = useState('');
+  const [avatarMode, setAvatarMode] = useState(() => {
+    try {
+      const saved = localStorage.getItem(AVATAR_MODE_KEY);
+      if (saved === '2d' || saved === '3d') return saved;
+    } catch {}
+    return '3d';
+  });
+  const toggleAvatarMode = () => {
+    setAvatarMode((cur) => {
+      const next = cur === '3d' ? '2d' : '3d';
+      try {
+        localStorage.setItem(AVATAR_MODE_KEY, next);
+      } catch {}
+      return next;
+    });
+  };
+  const [remoteHumans, setRemoteHumans] = useState([]);
+  const [humanTyping, setHumanTyping] = useState(false);
+  const [selfSpoken, setSelfSpoken] = useState(null);
+  const typingTimer = useRef(null);
+  const spokenTimer = useRef(null);
+  const clientIdRef = useRef(
+    typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
+  );
+  const selfUsername = me?.username || 'owner';
+  const selfId = `user:${selfUsername}`;
+  const selfHuman = useMemo(
+    () => ({
+      id: selfId,
+      isHuman: true,
+      isSelf: true,
+      username: selfUsername,
+      name: profile?.name || me?.username || 'You',
+      role: profile?.role || 'Host',
+      avatarUrl: avatarUrl || '',
+    }),
+    [selfId, selfUsername, profile?.name, profile?.role, me?.username, avatarUrl]
+  );
   const [tab, setTab] = useState(demo ? 'Transcript' : 'Chat');
   const [detail, setDetail] = useState(null);
-  const detailTab = useRef(null);
   const recapControl = useRef(null);
-  const [panel, setPanel] = useState(() => window.innerWidth > 900);
+  const [panel, setPanel] = useState(false);
   const [focus, setFocus] = useState(false);
-  const [list, setList] = useState(() => window.innerWidth > 760);
+  const [focusSide, setFocusSide] = useState(false);
+  const [participantPage, setParticipantPage] = useState(0);
   const [pin, setPin] = useState(null);
   const [toast, setToast] = useState(null);
   const [reaction, setReaction] = useState(null);
   const [glance, setGlance] = useState(null);
-  const [exit, setExit] = useState('');
   const [celebration, setCelebration] = useState(false);
   const [departures, setDepartures] = useState([]);
   const [queued, setQueued] = useState([]);
@@ -520,6 +625,9 @@ export function MeetingPage({ id, mid, language = 'en' }) {
     return () => clearInterval(t);
   }, [!!m, ended]);
   const log = useRef(null);
+  const followChat = useRef(true);
+  const drawerTrigger = useRef(null);
+  const drawerClose = useRef(null);
   const msgBox = useRef(null);
 
   useEffect(() => {
@@ -548,16 +656,16 @@ export function MeetingPage({ id, mid, language = 'en' }) {
       setM((cur) => cur && newer(meeting)(cur));
     });
     const offReaction = subscribe('agent:meetingReaction', (event) => event.mid === mid && setReaction(event));
+    const offPresence = subscribe('agent:meetingPresence', (event) => {
+      if (event.mid === mid && Array.isArray(event.users)) setRemoteHumans(event.users);
+    });
     return () => {
       active = false;
       offMeeting();
       offReaction();
+      offPresence();
     };
   }, [id, mid, demo]);
-
-  useEffect(() => {
-    if (panel && ['Activity', 'Tree', 'Recap'].includes(tab)) detailTab.current?.focus();
-  }, [panel, tab, detail]);
 
   const who = m?.participants.join(',');
   useEffect(() => {
@@ -579,10 +687,18 @@ export function MeetingPage({ id, mid, language = 'en' }) {
     };
   }, [id, who, ended]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (panel) drawerClose.current?.focus();
+  }, [panel, tab, detail]);
+
+  useLayoutEffect(() => {
+    if (panel && tab === 'Chat') followChat.current = true;
+  }, [panel, tab]);
+
+  useLayoutEffect(() => {
     const el = log.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [m?.turns.length]);
+    if (el && followChat.current) el.scrollTop = el.scrollHeight;
+  }, [m?.turns.length, panel, tab]);
 
   useLayoutEffect(() => {
     const visibility = () => {
@@ -661,7 +777,6 @@ export function MeetingPage({ id, mid, language = 'en' }) {
     }
     if (old.state !== 'ended' && m.state === 'ended') {
       audio.finish();
-      setExit('pending');
       setToast({ text: 'The meeting has ended.' });
       if (m.decisions.length && motion) setCelebration(true);
     }
@@ -685,21 +800,6 @@ export function MeetingPage({ id, mid, language = 'en' }) {
   }, [celebration, motion]);
 
   const line = replaying ? null : queued[0];
-  useEffect(() => {
-    if (!exit || exit === 'closed' || line) return;
-    if (!motion) {
-      setExit('closed');
-      return;
-    }
-    const timer = setTimeout(
-      () => {
-        setExit(exit === 'pending' ? 'leaving' : 'closed');
-      },
-      exit === 'pending' ? 2600 : 2700
-    );
-    return () => clearTimeout(timer);
-  }, [exit, line, motion]);
-
   const inRoom = m?.participants.includes(line?.by);
   useLayoutEffect(() => {
     if (!line || !pageVisible) {
@@ -761,26 +861,116 @@ export function MeetingPage({ id, mid, language = 'en' }) {
     }
   }, [soundActive, replaying, who, feed.agents, line]);
 
+  // Broadcast live human presence & typing/talking state for multi-user meetings.
+  const presencePayloadRef = useRef({});
+  presencePayloadRef.current = {
+    clientId: clientIdRef.current,
+    open: true,
+    name: selfHuman.name,
+    role: selfHuman.role,
+    ...(selfHuman.avatarUrl ? { avatarUrl: selfHuman.avatarUrl } : {}),
+    typing: humanTyping,
+    ...(selfSpoken?.text ? { speakingText: selfSpoken.text.slice(0, 200) } : {}),
+  };
+  useEffect(() => {
+    if (demo || !m || replaying) return;
+    let alive = true;
+    const sync = () =>
+      api(`api/meetings/${enc(mid)}/presence`, { method: 'POST', body: presencePayloadRef.current })
+        .then((r) => {
+          if (alive && r.ok && Array.isArray(r.json?.data?.users)) setRemoteHumans(r.json.data.users);
+        })
+        .catch(() => {});
+    sync();
+    const timer = setInterval(sync, 20_000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+      void api(`api/meetings/${enc(mid)}/presence`, {
+        method: 'POST',
+        body: { clientId: clientIdRef.current, open: false },
+      }).catch(() => {});
+    };
+  }, [demo, mid, m?.id, replaying]);
+  useEffect(() => {
+    if (demo || !m || replaying) return;
+    void api(`api/meetings/${enc(mid)}/presence`, { method: 'POST', body: presencePayloadRef.current })
+      .then((r) => {
+        if (r.ok && Array.isArray(r.json?.data?.users)) setRemoteHumans(r.json.data.users);
+      })
+      .catch(() => {});
+  }, [humanTyping, selfSpoken?.text]);
+  useEffect(
+    () => () => {
+      clearTimeout(typingTimer.current);
+      clearTimeout(spokenTimer.current);
+    },
+    []
+  );
+
   const speaker =
     frame?.speaker ||
     (inRoom && speech?.by) ||
     (m && (m.state === 'running' || m.state === 'closing') && m.waiting[0]) ||
     '';
   const participants = replaying ? replay.model.participants : (m?.participants ?? []);
-  const pinned = participants.includes(pin?.id) ? pin.id : '';
-  const spotlight = pinned || speaker || (focus && participants[0]) || '';
+  const humanParticipants = useMemo(() => {
+    if (replaying) return [];
+    const others = remoteHumans.filter((u) => u && u.id && u.id !== selfId).map((u) => ({ ...u, isHuman: true, isSelf: false }));
+    return [selfHuman, ...others];
+  }, [replaying, remoteHumans, selfHuman, selfId]);
+  const humanById = useMemo(() => new Map(humanParticipants.map((h) => [h.id, h])), [humanParticipants]);
+  const allParticipantIds = useMemo(
+    () => [...humanParticipants.map((h) => h.id), ...participants],
+    [humanParticipants, participants]
+  );
+  const pinned = allParticipantIds.includes(pin?.id) ? pin.id : '';
+  const presenter = screen?.kind === 'live' ? screen.agent : null;
+  const activeSpeaker = speaker === 'human' && !replaying ? selfId : speaker;
+  const spotlight =
+    presenter ||
+    pinned ||
+    (allParticipantIds.includes(activeSpeaker) && activeSpeaker) ||
+    (focus && allParticipantIds[0]) ||
+    '';
   const leavingIds =
     !replaying && motion && m
       ? [...new Set([...departures, ...(previous.current?.participants ?? [])])].filter(
           (a) => !m.participants.includes(a)
         )
       : [];
-  const order = m && exit !== 'closed' ? [...participants, ...leavingIds] : [];
-  const firstCamera = pinned || (focus || screen ? screen?.agent || spotlight : null);
+  const order = m ? [...humanParticipants.map((h) => h.id), ...participants, ...leavingIds] : [];
+  const firstCamera = presenter || pinned || (focus || screen ? screen?.agent || spotlight : null);
   if (firstCamera) {
     const i = order.indexOf(firstCamera);
     if (i > 0) order.unshift(...order.splice(i, 1));
   }
+  const focusLayout = focus && !screen && order.length > 0;
+  const otherCount = Math.max(0, order.length - 1);
+  const focusColumns = focusSide && !panel && otherCount > 3 ? 2 : 1;
+  const participantsPerPage = focusColumns * 3;
+  const pageCount = Math.max(1, Math.ceil(otherCount / participantsPerPage));
+  const page = Math.min(participantPage, pageCount - 1);
+  const pageStart = page * participantsPerPage + 1;
+  const pageEnd = Math.min(order.length, pageStart + participantsPerPage);
+  const showPager = focusLayout && pageCount > 1;
+
+  useLayoutEffect(() => {
+    if (!focusLayout) return;
+    const el = gallery.current;
+    const measure = () => {
+      const minSideWidth = panel && window.innerWidth > 900 ? 560 : 800;
+      setFocusSide(el.clientWidth >= minSideWidth);
+      el.style.setProperty('--focus-camera-width', `${(el.clientHeight * 16) / 9}px`);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [focusLayout, panel]);
+  useEffect(() => {
+    setParticipantPage((current) => (focus ? Math.min(current, pageCount - 1) : 0));
+  }, [focus, pageCount]);
   useEffect(() => {
     if (!motion || speaker || !m || m.state === 'ended') return;
     const timer = setInterval(() => {
@@ -792,7 +982,7 @@ export function MeetingPage({ id, mid, language = 'en' }) {
     return () => clearInterval(timer);
   }, [speaker, motion, m?.state]);
 
-  const layout = JSON.stringify([order, spotlight, focus, panel, list, !!screen, leavingIds]);
+  const layout = JSON.stringify([order, spotlight, focus, panel, !!screen, leavingIds, page, focusSide]);
   // Zoom-style gallery: tiles take the size that fills the room for this many people. Runs before the FLIP effect below.
   useLayoutEffect(() => {
     const el = gallery.current;
@@ -817,6 +1007,7 @@ export function MeetingPage({ id, mid, language = 'en' }) {
     positions.current = new Map();
     const animations = [];
     for (const [a, el] of tiles.current) {
+      if (el.hidden) continue;
       const rect = el.getBoundingClientRect();
       positions.current.set(a, rect);
       if (replaying || !motion || !el.animate || el.classList.contains('leaving')) continue;
@@ -865,8 +1056,11 @@ export function MeetingPage({ id, mid, language = 'en' }) {
     lastHumanFlight.current = humanFlight;
     didMountFlight.current ||= !!m;
     if (replaying || (!human && !flightFrom) || !motion || !flight.current?.animate) return;
-    const from = (human ? header.current : tiles.current.get(flightFrom))?.getBoundingClientRect();
-    const to = (tiles.current.get(flightTo) ?? subtitle.current)?.getBoundingClientRect();
+    const source = human ? header.current : tiles.current.get(flightFrom);
+    const destination = tiles.current.get(flightTo) ?? subtitle.current;
+    if (source?.hidden || destination?.hidden) return;
+    const from = source?.getBoundingClientRect();
+    const to = destination?.getBoundingClientRect();
     if (!from || !to) return;
     const animation = flight.current.animate(
       [
@@ -895,6 +1089,12 @@ export function MeetingPage({ id, mid, language = 'en' }) {
   };
   const [armedEnd, setArmedEnd] = useState(false);
   const [armedStop, setArmedStop] = useState(false);
+  const stopAgents = () => {
+    setArmedStop(false);
+    api('api/agents/estop', { method: 'POST', body: { on: true, reason: 'meeting: ' + m.topic } }).then((r) =>
+      !r.ok ? setErr(errorText(r, 'The emergency stop did not turn on.')) : act('pause')
+    );
+  };
   useEffect(() => {
     if (!armedEnd && !armedStop) return;
     const t = setTimeout(() => {
@@ -929,28 +1129,53 @@ export function MeetingPage({ id, mid, language = 'en' }) {
     }
   };
   const openReplay = () => {
-    setExit('');
     setPin(null);
     setQueued([]);
     setCelebration(false);
     setTab('Transcript');
     setReplaying(true);
   };
-  const states =
-    frame?.states ??
-    Object.fromEntries(
-      (m ? [...m.participants, ...leavingIds] : []).map((a) => [
-        a,
-        tileState(
-          m,
+  const states = {
+    ...(frame?.states ??
+      Object.fromEntries(
+        (m ? [...m.participants, ...leavingIds] : []).map((a) => [
           a,
-          live[a],
-          feed.agents[a]?.needsApproval || asking.has(live[a]?.sessionId),
-          inRoom ? speech?.by : null,
-          feed.agents[a]
-        ),
-      ])
-    );
+          tileState(
+            m,
+            a,
+            live[a],
+            feed.agents[a]?.needsApproval || asking.has(live[a]?.sessionId),
+            inRoom ? speech?.by : null,
+            feed.agents[a]
+          ),
+        ])
+      )),
+    ...Object.fromEntries(
+      humanParticipants.map((h) => {
+        if (h.isSelf) {
+          if (humanTyping) {
+            return [h.id, { mood: 'speaking', label: 'Talking…', pose: 'talk', bubble: text.trim().slice(0, 120) || 'Typing…' }];
+          }
+          if (selfSpoken) {
+            return [h.id, { mood: 'speaking', label: 'Speaking', pose: 'talk', bubble: selfSpoken.text }];
+          }
+          return [h.id, { mood: 'idle', label: 'In room', pose: 'idle' }];
+        }
+        if (h.typing || h.speakingText) {
+          return [
+            h.id,
+            {
+              mood: 'speaking',
+              label: h.typing ? 'Talking…' : 'Speaking',
+              pose: 'talk',
+              bubble: h.speakingText || 'Typing…',
+            },
+          ];
+        }
+        return [h.id, { mood: 'idle', label: 'In room', pose: 'idle' }];
+      })
+    ),
+  };
   const urgent = urgencyOrder(participants, states);
   const alerting = urgent.filter((a) => states[a].mood === 'needs' || states[a].mood === 'stuck');
   const priorAlerts = useRef(null);
@@ -962,6 +1187,11 @@ export function MeetingPage({ id, mid, language = 'en' }) {
 
   const onKey = (e) => {
     const target = e.target;
+    if (e.key === 'Escape' && panel && !e.defaultPrevented && !help.current?.open && target.closest?.('.meeting')) {
+      closeDrawer();
+      e.preventDefault();
+      return;
+    }
     if (
       e.defaultPrevented ||
       e.isComposing ||
@@ -977,7 +1207,6 @@ export function MeetingPage({ id, mid, language = 'en' }) {
     )
       return;
     const key = e.key.toLowerCase();
-    if (exit === 'closed' && (key === 'j' || key === 'k')) return;
     if (key === ' ') {
       if (target.closest?.('button, a, summary, [role="button"]')) return;
       if (replaying) replay.toggle();
@@ -986,8 +1215,14 @@ export function MeetingPage({ id, mid, language = 'en' }) {
     } else if (key === 'm' && soundActive && soundAvailable) toggleSound(e);
     else if (key === 't') toggleTranscript();
     else if (key === 'r' && ended) toggleRecap();
-    else if (key === 'l') setList(!list);
-    else if (key === 'g') setFocus(!focus);
+    else if (key === 'l') {
+      if (panel && tab === 'Agents') {
+        setPanel(false);
+      } else {
+        setTab('Agents');
+        setPanel(true);
+      }
+    } else if (key === 'g') setFocus(!focus);
     else if (key === '?') help.current?.showModal();
     else if ((key === 'j' || key === 'k') && urgent.length) {
       select(stepSpotlight(urgent, spotlight, key === 'j' ? 1 : -1));
@@ -998,8 +1233,42 @@ export function MeetingPage({ id, mid, language = 'en' }) {
   keyHandler.current = m ? onKey : null;
   useEffect(() => {
     const key = (e) => keyHandler.current?.(e);
+    let frameFocus;
+    const dismissOutside = (target) => {
+      for (const d of document.querySelectorAll('details.mpop[open]')) {
+        if (!d.contains(target)) d.open = false;
+      }
+    };
+    const onOutside = (e) => dismissOutside(e.target);
+    const dismissOnFrameFocus = () => {
+      clearTimeout(frameFocus);
+      // A click in a shared terminal reaches only the iframe document.
+      frameFocus = setTimeout(() => {
+        if (document.activeElement?.matches('.term-frame')) dismissOutside(document.activeElement);
+      });
+    };
+    const onEsc = (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      for (const d of document.querySelectorAll('details.mpop[open]')) {
+        const restoreFocus = d.contains(document.activeElement);
+        d.open = false;
+        if (restoreFocus) d.querySelector('summary')?.focus();
+        e.preventDefault();
+      }
+    };
+    document.addEventListener('keydown', onEsc);
     document.addEventListener('keydown', key);
-    return () => document.removeEventListener('keydown', key);
+    document.addEventListener('pointerdown', onOutside, true);
+    document.addEventListener('click', onOutside, true);
+    window.addEventListener('blur', dismissOnFrameFocus);
+    return () => {
+      document.removeEventListener('keydown', key);
+      document.removeEventListener('keydown', onEsc);
+      document.removeEventListener('pointerdown', onOutside, true);
+      document.removeEventListener('click', onOutside, true);
+      window.removeEventListener('blur', dismissOnFrameFocus);
+      clearTimeout(frameFocus);
+    };
   }, []);
 
   const name = useCallback((a) => (a === 'human' ? 'You' : (agents.get(a)?.name ?? a)), [agents]);
@@ -1040,24 +1309,48 @@ export function MeetingPage({ id, mid, language = 'en' }) {
   const modeLabel = MODES.find(([v]) => v === m.mode)?.[1] ?? m.mode;
   const others = (ws?.agents ?? []).filter((a) => !m.participants.includes(a));
 
-  /** A toolbar button that opens a small menu above it (a native <details>, closed again after a pick). */
-  const pop = (icon, label, body) =>
-    html`<details class="mpop">
-      <summary class="mbtn" title=${label}>
-        <span class="mbtn-ic"><${Icon} d=${icon} /></span><span class="mbtn-l">${label}</span>
+  const toggleDrawer = (targetTab, trigger) => {
+    if (trigger) drawerTrigger.current = trigger;
+    if (panel && tab === targetTab) {
+      setPanel(false);
+    } else {
+      setTab(targetTab);
+      setPanel(true);
+    }
+  };
+  const closeDrawer = () => {
+    setPanel(false);
+    drawerTrigger.current?.focus();
+  };
+
+  /** A toolbar button that opens a small menu above it (a native <details>, closed on outside click / Esc / pick). */
+  const pop = (icon, label, body, extraClass = '') =>
+    html`<details
+      class="mpop"
+      onToggle=${(e) => {
+        if (!e.currentTarget.open) return;
+        for (const d of document.querySelectorAll('details.mpop[open]')) {
+          if (d !== e.currentTarget) d.open = false;
+        }
+      }}
+    >
+      <summary class=${'mbtn' + (extraClass ? ' ' + extraClass : '')} title=${label}>
+        <span class="mbtn-ic"><${Icon} d=${icon} size=${18} /></span><span class="mbtn-l">${label}</span>
       </summary>
       <div class="mpop-menu">${body}</div>
     </details>`;
   const closePop = (e) => {
     const d = e.currentTarget.closest('details');
-    if (d) d.open = false;
+    if (d) {
+      d.open = false;
+      d.querySelector('summary')?.focus();
+    }
   };
-  const sideTabs = replaying
-    ? ['Transcript', 'Recap']
-    : ['Chat', 'Transcript', `Decisions${m.decisions.length ? ` (${m.decisions.length})` : ''}`];
-  if (!replaying && tab === 'Tree') sideTabs.push('Tree');
-  else if (!replaying && detail) sideTabs.push('Activity');
-  if (ended && !replaying) sideTabs.push('Recap');
+  const tabLabel = (key) => {
+    if (key === 'Agents') return `People (${allParticipantIds.length})`;
+    if (key === 'Decisions') return m.decisions.length ? `Decisions (${m.decisions.length})` : 'Decisions';
+    return key;
+  };
   const facts = ended && panel && tab === 'Recap' ? recapFacts(replay.model, name) : null;
   const needs =
     !ended &&
@@ -1087,6 +1380,14 @@ export function MeetingPage({ id, mid, language = 'en' }) {
     (replaying ? ' replaying' : '')}
   >
     <header class="meet-head" ref=${header}>
+      <a
+        class="btn small meet-back-btn"
+        aria-label=${`Back to ${demo ? 'chat' : '#' + m.channel}`}
+        href=${`${BASE}w/${enc(id)}/c/${enc(m.channel)}`}
+        onClick=${link(`/w/${enc(id)}/c/${enc(m.channel)}`)}
+      >
+        <${Icon} d=${ICON.back} size=${15} /><span>${demo ? 'Chat' : `#${m.channel}`}</span>
+      </a>
       <span class=${'meet-dot mstate-' + m.state} aria-hidden="true"></span>
       <div class="meet-title">
         <h1 id="mt-title">${m.topic}</h1>
@@ -1095,66 +1396,34 @@ export function MeetingPage({ id, mid, language = 'en' }) {
             ws?.name,
             modeLabel,
             replaying ? 'Replay' : STATE_LABEL[m.state],
-            !replaying && m.round && `round ${m.round} of ${m.limits.maxRounds}`,
-            m.moderator && `moderator ${name(m.moderator)}`,
+            !replaying && m.round && `Round ${m.round}/${m.limits.maxRounds}`,
+            m.moderator && `Mod: ${name(m.moderator)}`,
           ]
             .filter(Boolean)
             .join(' · ')}
         </span>
       </div>
       <span class="spacer"></span>
-      <span class="meet-pill" title="Agents in this meeting"
-        ><${Icon} d=${ICON.people} size=${16} />${participants.length}</span
-      >
       ${!ended &&
       m.startedAt &&
       html`<span class=${'meet-pill' + (m.state === 'running' ? ' live' : '')}
         ><span class="meet-live-dot" aria-hidden="true"></span><${Elapsed} since=${m.startedAt} visible=${pageVisible}
       /></span>`}
-      <a
-        class="btn small"
-        href=${`${BASE}w/${enc(id)}/c/${enc(m.channel)}`}
-        onClick=${link(`/w/${enc(id)}/c/${enc(m.channel)}`)}
-        >${demo ? 'Back to chat' : `Back to #${m.channel}`}</a
-      >
     </header>
     ${needs && html`<p class="error meet-note meet-needs" role="status"><strong>Needs you</strong> · ${needs}</p>`}
     ${err &&
     html`<div class="error meet-note meet-err" role="alert">
       <span>${err}</span>
-      <button type="button" class="icon-btn" aria-label="Dismiss error" onClick=${() => setErr('')}>×</button>
+      <button type="button" class="icon-btn" aria-label="Dismiss error" onClick=${() => setErr('')}>
+        <${Icon} d=${ICON.close} size=${15} />
+      </button>
     </div>`}
     ${replaying
       ? html`<p class="meta meet-note">${REPLAY_SOURCE}</p>`
       : ended && m.endedReason && html`<p class="meta meet-note">Ended: ${m.endedReason}.</p>`}
 
     <div class="meet-body">
-      ${list &&
-      html`<aside class="meet-agents" aria-labelledby="call-agents-title">
-        <h2 id="call-agents-title">Agents</h2>
-        <ol>
-          ${participants.map(
-            (a) =>
-              html`<li key=${a}>
-                <button
-                  class="btn small"
-                  onClick=${() => select(a)}
-                  aria-pressed=${pinned === a}
-                  disabled=${exit === 'closed'}
-                >
-                  <strong>${name(a)}</strong><span class="meta">${states[a].label}</span>
-                </button>
-              </li>`
-          )}
-        </ol>
-      </aside>`}
       <section class="meet-main" aria-labelledby="mt-title">
-        <div class="call-subtitle" ref=${subtitle} aria-live=${panel && tab === 'Chat' ? 'off' : 'polite'}>
-          ${(inRoom || replaying) &&
-          speech &&
-          speech.phase !== 'breath' &&
-          html`<strong>${name(speech.by)}</strong> ${speech.text}`}
-        </div>
         ${screen &&
         html`<${SharedScreen}
           view=${screen}
@@ -1167,28 +1436,32 @@ export function MeetingPage({ id, mid, language = 'en' }) {
           stopShare=${() => shareTerminal(null)}
           ended=${ended}
         />`}
-        ${exit === 'closed' &&
-        html`<div class="pg-box">
-          <h2>The meeting has ended.</h2>
-          ${m.summary && html`<p>${m.summary}</p>`}
-          ${m.decisions.length > 0 &&
-          html`<ul>
-            ${m.decisions.map((d, i) => html`<li key=${i}>${d}</li>`)}
-          </ul>`}
-        </div>`}
         <ul
           ref=${gallery}
-          class=${'gallery' + (screen ? ' small' : focus ? ' call-focus' : ' fit') + ` n${Math.min(order.length, 5)}`}
-          style=${{ '--call-tiles': Math.max(1, order.length - 1) }}
+          class=${'gallery' +
+          (screen ? ' small' : focus ? ' call-focus' : ' fit') +
+          (focusLayout && focusSide ? ' focus-side' : '') +
+          (focusLayout && focusColumns === 2 && (pageEnd - pageStart) % 2 === 1 ? ' focus-odd-row' : '') +
+          (showPager ? ' has-focus-pages' : '') +
+          ` n${Math.min(order.length, 6)}`}
+          style=${{
+            '--call-tiles': Math.max(1, focusLayout ? pageEnd - pageStart : otherCount),
+            '--gallery-rows-wide': Math.ceil(order.length / 3),
+            '--gallery-rows-narrow': Math.ceil(order.length / 2),
+            '--focus-columns': focusColumns,
+            '--focus-rows': Math.max(1, Math.ceil((pageEnd - pageStart) / focusColumns)),
+          }}
           aria-label="Participants"
         >
           ${order.map(
-            (a) =>
+            (a, i) =>
               html`<${Tile}
                 key=${a}
+                hidden=${focusLayout && i > 0 && (i < pageStart || i >= pageEnd)}
                 a=${a}
                 m=${m}
                 agents=${agents}
+                human=${humanById.get(a) ?? null}
                 live=${live[a]}
                 state=${states[a]}
                 tiles=${tiles}
@@ -1201,12 +1474,13 @@ export function MeetingPage({ id, mid, language = 'en' }) {
                 waitingOn=${waitingOn(a)}
                 delegatedTo=${delegatedTo(a)}
                 quality=${reduced ? 'avatar' : device.characterQuality}
+                avatarMode=${avatarMode}
                 motion=${motion}
                 audio=${audio}
                 speech=${inRoom || replaying ? speech : null}
                 replayTime=${replaying ? replay.time : undefined}
                 speaker=${speaker}
-                leaving=${exit === 'leaving' || leavingIds.includes(a)}
+                leaving=${leavingIds.includes(a)}
                 glance=${glance}
                 layout=${layout}
                 presenting=${screen?.agent === a}
@@ -1220,33 +1494,133 @@ export function MeetingPage({ id, mid, language = 'en' }) {
                 }}
               />`
           )}
+          ${showPager &&
+          html`<li class="focus-carousel" key="participant-pages">
+            <div class="focus-page-nav" role="group" aria-label="Participant pages">
+              <button
+                type="button"
+                class="btn small"
+                aria-label="Previous participants"
+                disabled=${page === 0}
+                onClick=${() => setParticipantPage(page - 1)}
+              >
+                <${Icon} d=${ICON.back} size=${16} />
+              </button>
+              <span role="status">${page + 1} / ${pageCount}</span>
+              <button
+                type="button"
+                class="btn small focus-page-next"
+                aria-label="Next participants"
+                disabled=${page === pageCount - 1}
+                onClick=${() => setParticipantPage(page + 1)}
+              >
+                <${Icon} d=${ICON.back} size=${16} />
+              </button>
+            </div>
+          </li>`}
         </ul>
+        <div
+          class=${'call-subtitle' + ((inRoom || replaying) && speech && speech.phase !== 'breath' ? ' has-text' : '')}
+          ref=${subtitle}
+          aria-live=${panel && tab === 'Chat' ? 'off' : 'polite'}
+        >
+          ${(inRoom || replaying) &&
+          speech &&
+          speech.phase !== 'breath' &&
+          html`<strong>${name(speech.by)}</strong> <span>${speech.text}</span>`}
+        </div>
       </section>
 
+      ${panel && html`<div class="meet-drawer-backdrop" aria-hidden="true" onClick=${closeDrawer}></div>`}
       ${panel &&
       html`<aside
-        class="meet-chat"
+        id="meeting-panel"
+        class="meet-chat meet-drawer"
         aria-labelledby="mt-chat"
         style=${replaying && tab === 'Transcript'
           ? { '--replay-position': `${(replay.time / (replay.model.duration || 1)) * 100}%` }
           : undefined}
       >
-        <h2 id="mt-chat" class="sr-only">${replaying ? 'Meeting replay' : 'Meeting chat'}</h2>
-        <div class="ch-tabs" role="tablist" aria-label="Meeting side">
-          ${sideTabs.map(
-            (t) =>
-              html`<button
-                key=${t}
-                role="tab"
-                ref=${['Activity', 'Tree', 'Recap'].includes(t) && tab === t ? detailTab : undefined}
-                aria-selected=${tab === t.split(' ')[0]}
-                class=${tab === t.split(' ')[0] ? 'on' : ''}
-                onClick=${() => setTab(t.split(' ')[0])}
-              >
-                ${t}
-              </button>`
-          )}
+        <div class="meet-drawer-head">
+          <h2 id="mt-chat">${tabLabel(tab)}</h2>
+          <button
+            type="button"
+            ref=${drawerClose}
+            class="btn small meet-icon-btn meet-drawer-close"
+            aria-label="Close panel"
+            onClick=${closeDrawer}
+          >
+            <${Icon} d=${ICON.close} size=${18} />
+          </button>
         </div>
+        ${tab === 'Agents' &&
+        html`<div class="meet-drawer-people">
+          <ol class="meet-people-list">
+            ${humanParticipants.map((h) => {
+              const st = states[h.id] ?? { label: 'In room' };
+              return html`<li key=${h.id} class="meet-person-row">
+                <img
+                  class="meet-person-av"
+                  src=${h.avatarUrl || initialsSvg(h.name)}
+                  onError=${(e) => {
+                    e.currentTarget.src = initialsSvg(h.name);
+                  }}
+                  alt=""
+                  width="32"
+                  height="32"
+                />
+                <div class="meet-person-info">
+                  <strong>
+                    ${h.name} <span class="badge human-badge">${h.isSelf ? 'You' : 'Member'}</span>
+                  </strong>
+                  <span class="meta">${st.label}</span>
+                </div>
+                <div class="meet-person-acts">
+                  <button
+                    type="button"
+                    class=${'btn small meet-icon-btn' + (pinned === h.id ? ' primary' : '')}
+                    aria-pressed=${pinned === h.id}
+                    onClick=${() => select(h.id)}
+                  >
+                    <${Icon} d=${ICON.pin} size=${13} /><span>${pinned === h.id ? 'Pinned' : 'Pin'}</span>
+                  </button>
+                </div>
+              </li>`;
+            })}
+            ${participants.map((a) => {
+              const ag = agents.get(a) ?? { id: a, name: a };
+              return html`<li key=${a} class="meet-person-row">
+                <img class="meet-person-av" src=${ag.still ? BASE + ag.still : agentAvatar(ag)} alt="" width="32" height="32" />
+                <div class="meet-person-info">
+                  <strong>${name(a)} ${m.moderator === a && html`<span class="badge">mod</span>`}</strong>
+                  <span class="meta">${states[a].label}</span>
+                </div>
+                <div class="meet-person-acts">
+                  <button
+                    type="button"
+                    class=${'btn small meet-icon-btn' + (pinned === a ? ' primary' : '')}
+                    aria-pressed=${pinned === a}
+                    onClick=${() => select(a)}
+                  >
+                    <${Icon} d=${ICON.pin} size=${13} /><span>${pinned === a ? 'Pinned' : 'Pin'}</span>
+                  </button>
+                  ${!ended &&
+                  html`<button
+                    type="button"
+                    class="btn small meet-icon-btn"
+                    onClick=${() => {
+                      setTo(a);
+                      setTab('Chat');
+                      setTimeout(() => msgBox.current?.focus());
+                    }}
+                  >
+                    <${Icon} d=${ICON.note} size=${13} /><span>Note</span>
+                  </button>`}
+                </div>
+              </li>`;
+            })}
+          </ol>
+        </div>`}
         ${tab === 'Activity' &&
         detail &&
         html`<${ActivityDetails}
@@ -1274,8 +1648,8 @@ export function MeetingPage({ id, mid, language = 'en' }) {
         </section>`}
         ${facts &&
         html`<section class="meet-summary replay-panel" aria-label="Meeting recap">
-          <button type="button" class="btn small" onClick=${() => copy(recapMarkdown(m, facts), 'Recap')}>
-            Copy as Markdown
+          <button type="button" class="btn small meet-icon-btn" onClick=${() => copy(recapMarkdown(m, facts), 'Recap')}>
+            <${Icon} d=${ICON.copy} size=${14} /><span>Copy Markdown</span>
           </button>
           <ul>
             ${facts.map((fact, i) => html`<li key=${i}>${fact}</li>`)}
@@ -1294,7 +1668,9 @@ export function MeetingPage({ id, mid, language = 'en' }) {
         (replaying
           ? html`<${ReplayTranscript} model=${replay.model} name=${name} seek=${replay.seek} copy=${copyTranscript} />`
           : html`<div class="meet-summary">
-              <button class="btn small" onClick=${copyTranscript}>Copy transcript</button>
+              <button class="btn small meet-icon-btn" onClick=${copyTranscript}>
+                <${Icon} d=${ICON.copy} size=${14} /><span>Copy transcript</span>
+              </button>
               ${m.turns
                 .filter((t) => !t.skipped && !t.pass)
                 .map(
@@ -1303,7 +1679,16 @@ export function MeetingPage({ id, mid, language = 'en' }) {
                 )}
             </div>`)}
         ${tab === 'Chat' &&
-        html`<ol class="turns" ref=${log} aria-live="polite">
+        html`<ol
+          class="turns"
+          ref=${log}
+          aria-label="Meeting messages"
+          aria-live="polite"
+          onScroll=${(e) => {
+            const el = e.currentTarget;
+            followChat.current = el.scrollHeight - el.scrollTop - el.clientHeight < 32;
+          }}
+        >
           ${m.turns.length === 0 &&
           html`<li class="meta">
             ${m.state === 'draft'
@@ -1315,8 +1700,10 @@ export function MeetingPage({ id, mid, language = 'en' }) {
           ${m.turns.map(
             (t, i) =>
               html`<li key=${i} class=${'turn' + (t.by === 'human' ? ' mine' : '')}>
-                <span class="msg-who">${name(t.by)}</span>
-                <span class="meta"> · ${t.round ? `round ${t.round}` : 'before start'}</span>
+                <div class="meet-message-meta">
+                  <strong class="msg-who">${name(t.by)}</strong>
+                  <span class="meta">${t.round ? `Round ${t.round}` : 'Before start'}</span>
+                </div>
                 <div class="pre">
                   ${t.skipped ? html`<em>Skipped (${t.skipped})</em>` : t.pass ? html`<em>Passed</em>` : t.text}
                 </div>
@@ -1335,25 +1722,51 @@ export function MeetingPage({ id, mid, language = 'en' }) {
           class="composer"
           onSubmit=${async (e) => {
             e.preventDefault();
-            if (!text.trim()) return;
-            const r = await act('instruct', { text: text.trim(), ...(to ? { to } : {}) });
-            if (r.ok) setText('');
+            const spoken = text.trim();
+            if (!spoken) return;
+            setHumanTyping(false);
+            clearTimeout(typingTimer.current);
+            setSelfSpoken({ text: spoken.slice(0, 140), at: Date.now() });
+            clearTimeout(spokenTimer.current);
+            spokenTimer.current = setTimeout(() => setSelfSpoken(null), 3200);
+            const r = await act('instruct', { text: spoken, ...(to ? { to } : {}) });
+            if (r.ok) {
+              followChat.current = true;
+              const el = log.current;
+              if (el) el.scrollTop = el.scrollHeight;
+              setText((draft) => (draft === text ? '' : draft));
+            }
           }}
         >
-          <label for="mt-to" class="sr-only">Send to</label>
-          <select id="mt-to" value=${to} onChange=${(e) => setTo(e.currentTarget.value)}>
-            <option value="">Everyone</option>
-            ${m.participants.map((a) => html`<option key=${a} value=${a}>Only ${name(a)} (private)</option>`)}
-          </select>
+          <div class="meet-recipient">
+            <label for="mt-to">Send to</label>
+            <select id="mt-to" value=${to} onChange=${(e) => setTo(e.currentTarget.value)}>
+              <option value="">Everyone</option>
+              ${m.participants.map((a) => html`<option key=${a} value=${a}>${name(a)} (private)</option>`)}
+            </select>
+          </div>
           <label for="mt-msg" class="sr-only">Message</label>
           <textarea
             id="mt-msg"
             ref=${msgBox}
             rows="2"
             maxlength="4000"
-            placeholder=${to ? `Private note for ${name(to)}'s next turn` : 'Say something to everyone'}
+            placeholder=${to ? `Private note for ${name(to)}’s next turn` : 'Message everyone…'}
             value=${text}
-            onInput=${(e) => setText(e.currentTarget.value)}
+            onInput=${(e) => {
+              const v = e.currentTarget.value;
+              setText(v);
+              const active = v.trim().length > 0;
+              setHumanTyping(active);
+              clearTimeout(typingTimer.current);
+              if (active) {
+                typingTimer.current = setTimeout(() => setHumanTyping(false), 1800);
+              }
+            }}
+            onBlur=${() => {
+              clearTimeout(typingTimer.current);
+              setHumanTyping(false);
+            }}
             onKeyDown=${(e) => {
               if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
                 e.preventDefault();
@@ -1361,78 +1774,19 @@ export function MeetingPage({ id, mid, language = 'en' }) {
               }
             }}
           ></textarea>
-          <button class="btn primary" disabled=${!text.trim()}>Send</button>
+          <button
+            class="btn primary meet-icon-btn"
+            type="submit"
+            aria-label="Send message"
+            title="Send message"
+            disabled=${!text.trim()}
+          >
+            <${Icon} d=${ICON.send} size=${17} />
+          </button>
         </form>`}
       </aside>`}
     </div>
 
-    <div class="call-tools">
-      ${!ended &&
-      html`<div role="group" class="call-reactions" aria-label="Reactions">
-        ${REACTIONS.map(
-          ([emoji, label]) =>
-            html`<button
-              class="btn small"
-              key=${emoji}
-              aria-label=${label}
-              title=${label}
-              onClick=${() => act('react', { emoji })}
-            >
-              ${emoji}
-            </button>`
-        )}
-      </div>`}
-      <div role="group" class="call-view" aria-label="Room view">
-        ${soundActive &&
-        html`<button
-          class="btn small"
-          aria-pressed=${!sound.muted}
-          title=${soundAvailable ? 'Meeting sound (M)' : 'Meeting sound needs a secure browser connection'}
-          disabled=${!soundAvailable}
-          onClick=${toggleSound}
-        >
-          Sound
-        </button>`}
-        <button class="btn small" aria-pressed=${list} onClick=${() => setList(!list)}>Agents</button>
-        <button class="btn small" aria-pressed=${focus} onClick=${() => setFocus(!focus)}>Focus</button>
-        ${!replaying &&
-        html`<button
-          class="btn small"
-          aria-pressed=${panel && tab === 'Tree'}
-          onClick=${() => {
-            if (panel && tab === 'Tree') {
-              setTab('Chat');
-              setPanel(false);
-            } else {
-              setTab('Tree');
-              setPanel(true);
-            }
-          }}
-        >
-          Tree
-        </button>`}
-        <button class="btn small" aria-pressed=${panel && tab === 'Transcript'} onClick=${toggleTranscript}>
-          Transcript
-        </button>
-        ${ended &&
-        html`<button
-          ref=${recapControl}
-          class="btn small"
-          aria-pressed=${panel && tab === 'Recap'}
-          onClick=${toggleRecap}
-        >
-          Recap
-        </button>`}
-        <button
-          class="btn small"
-          aria-label="Keyboard shortcuts"
-          title="Keyboard shortcuts"
-          onClick=${() => help.current?.showModal()}
-        >
-          ?
-        </button>
-      </div>
-    </div>
     <div class="call-notices" role="status">
       ${toast && html`<span>${toast.text}</span>`}
       ${reaction &&
@@ -1454,93 +1808,49 @@ export function MeetingPage({ id, mid, language = 'en' }) {
                 <dd>${action}</dd>`
           )}
         </dl>
-        <button class="btn">Close</button>
+        <button class="btn meet-icon-btn"><${Icon} d=${ICON.close} size=${15} /><span>Close</span></button>
       </form>
     </dialog>
+
     <footer class="meet-bar" aria-label="Meeting controls">
+      ${replaying && html`<${ReplayControls} replay=${replay} />`}
       <div class="meet-bar-mid">
         ${ended &&
         !replaying &&
-        html`<button class="mbtn" onClick=${openReplay}>
-          <span class="mbtn-ic"><${Icon} d=${ICON.play} /></span><span class="mbtn-l">Replay</span>
+        html`<button class="mbtn go" onClick=${openReplay}>
+          <span class="mbtn-ic"><${Icon} d=${ICON.play} size=${18} /></span><span class="mbtn-l">Replay</span>
         </button>`}
         ${m.state === 'draft' &&
         html`<button class="mbtn go" onClick=${() => act('start')}>
-          <span class="mbtn-ic"><${Icon} d=${ICON.play} /></span><span class="mbtn-l">Start</span>
+          <span class="mbtn-ic"><${Icon} d=${ICON.play} size=${18} /></span><span class="mbtn-l">Start</span>
         </button>`}
         ${m.state === 'running' &&
         html`<button class="mbtn" onClick=${() => act('pause')}>
-          <span class="mbtn-ic"><${Icon} d=${ICON.pause} /></span><span class="mbtn-l">Pause</span>
+          <span class="mbtn-ic"><${Icon} d=${ICON.pause} size=${18} /></span><span class="mbtn-l">Pause</span>
         </button>`}
         ${m.state === 'paused' &&
         html`<button class="mbtn go" onClick=${() => act('resume')}>
-          <span class="mbtn-ic"><${Icon} d=${ICON.play} /></span><span class="mbtn-l">Resume</span>
+          <span class="mbtn-ic"><${Icon} d=${ICON.play} size=${18} /></span><span class="mbtn-l">Resume</span>
+        </button>`}
+        ${soundActive &&
+        html`<button
+          class=${'mbtn' + (!sound.muted ? ' on' : '')}
+          aria-pressed=${!sound.muted}
+          title=${soundAvailable ? 'Meeting sound (M)' : 'Meeting sound needs a secure browser connection'}
+          disabled=${!soundAvailable}
+          onClick=${toggleSound}
+        >
+          <span class="mbtn-ic"><${Icon} d=${sound.muted ? ICON.soundOff : ICON.soundOn} size=${18} /></span>
+          <span class="mbtn-l">${sound.muted ? 'Muted' : 'Sound'}</span>
         </button>`}
         ${!ended &&
-        m.state !== 'draft' &&
-        m.mode !== 'standup' &&
-        pop(
-          ICON.next,
-          'Next speaker',
-          html`<label for="mt-next">Who speaks next</label>
-            <select
-              id="mt-next"
-              value=${m.nextPick ?? ''}
-              onChange=${(e) => {
-                const v = e.currentTarget.value;
-                closePop(e);
-                if (v) act('next', { agentId: v });
-              }}
-            >
-              <option value="">In turn</option>
-              ${m.participants.map((a) => html`<option key=${a} value=${a}>${name(a)}</option>`)}
-            </select>`
-        )}
-        ${!ended &&
-        m.state !== 'draft' &&
-        pop(
-          ICON.mode,
-          'Mode',
-          html`<label for="mt-mode">Mode, from the next turn</label>
-            <select
-              id="mt-mode"
-              value=${m.mode}
-              onChange=${(e) => {
-                const v = e.currentTarget.value;
-                closePop(e);
-                act('mode', { mode: v });
-              }}
-            >
-              ${MODES.map(([v, l]) => html`<option key=${v} value=${v}>${l}</option>`)}
-            </select>`
-        )}
-        ${!ended &&
-        others.length > 0 &&
-        pop(
-          ICON.invite,
-          'Invite',
-          html`<label for="mt-invite">Invite an agent</label>
-            <select
-              id="mt-invite"
-              value=${invite}
-              onChange=${(e) => {
-                const v = e.currentTarget.value;
-                closePop(e);
-                if (v) act('invite', { agentId: v }).then((r) => r.ok && setInvite(''));
-              }}
-            >
-              <option value="">Pick an agent</option>
-              ${others.map((a) => html`<option key=${a} value=${a}>${name(a)}</option>`)}
-            </select>`
-        )}
-        ${!ended &&
         (liveStage
-          ? html`<button class="mbtn on" onClick=${() => shareTerminal(null)}>
-              <span class="mbtn-ic"><${Icon} d=${ICON.share} /></span><span class="mbtn-l">Stop sharing</span>
+          ? html`<button class="mbtn mbtn-desk-only on" onClick=${() => shareTerminal(null)}>
+              <span class="mbtn-ic"><${Icon} d=${ICON.share} size=${18} /></span><span class="mbtn-l">Stop share</span>
             </button>`
           : pop(
               ICON.share,
-              'Screen',
+              'Share',
               html`<label for="mt-share">View to share</label>
                 <select
                   id="mt-share"
@@ -1558,42 +1868,285 @@ export function MeetingPage({ id, mid, language = 'en' }) {
                   ${m.participants
                     .filter((a) => live[a]?.sessionId)
                     .map((a) => html`<option key=${a} value=${'agent:' + a}>${name(a)} · Live terminal</option>`)}
-                </select>`
+                </select>`,
+              'mbtn-desk-only'
             ))}
-        ${replaying
-          ? html`<${ReplayControls} replay=${replay} />`
-          : html`<button class=${'mbtn' + (panel ? ' on' : '')} aria-pressed=${panel} onClick=${() => setPanel(!panel)}>
-              <span class="mbtn-ic"><${Icon} d=${ICON.chat} /></span><span class="mbtn-l">Chat</span>
-            </button>`}
+        ${!ended &&
+        pop(
+          ICON.react,
+          'React',
+          html`<div role="group" class="meet-react-grid" aria-label="Reactions">
+            ${REACTIONS.map(
+              ([emoji, label]) =>
+                html`<button
+                  type="button"
+                  class="btn small meet-react-btn"
+                  key=${emoji}
+                  aria-label=${label}
+                  title=${label}
+                  onClick=${(e) => {
+                    closePop(e);
+                    act('react', { emoji });
+                  }}
+                >
+                  <span aria-hidden="true">${emoji}</span><span>${label}</span>
+                </button>`
+            )}
+          </div>`,
+          'mbtn-desk-only'
+        )}
+        <button
+          class=${'mbtn mbtn-desk-only' + (avatarMode === '3d' ? ' on' : '')}
+          aria-pressed=${avatarMode === '3d'}
+          title="Switch between 3D and 2D avatars"
+          onClick=${toggleAvatarMode}
+        >
+          <span class="mbtn-ic"><${Icon} d=${avatarMode === '3d' ? ICON.cube : ICON.avatar2d} size=${18} /></span>
+          <span class="mbtn-l">${avatarMode === '3d' ? '3D' : '2D'}</span>
+        </button>
+        ${pop(
+          ICON.more,
+          'More',
+          html`<div class="meet-controls-pop">
+            <div class="meet-pop-quick">
+              <button
+                type="button"
+                class=${'btn small meet-icon-btn' + (focus ? ' primary' : '')}
+                onClick=${(e) => {
+                  closePop(e);
+                  setFocus(!focus);
+                }}
+              >
+                <${Icon} d=${focus ? ICON.focus : ICON.grid} size=${14} /><span
+                  >${focus ? 'Switch to grid' : 'Focus speaker'}</span
+                >
+              </button>
+              <button
+                type="button"
+                class="btn small meet-icon-btn meet-pop-mobile"
+                onClick=${(e) => {
+                  closePop(e);
+                  toggleAvatarMode();
+                }}
+              >
+                <${Icon} d=${avatarMode === '3d' ? ICON.cube : ICON.avatar2d} size=${14} /><span
+                  >${avatarMode === '3d' ? 'Use 2D avatars' : 'Use 3D avatars'}</span
+                >
+              </button>
+              ${liveStage &&
+              html`<button
+                type="button"
+                class="btn small primary meet-icon-btn meet-pop-mobile"
+                onClick=${(e) => {
+                  closePop(e);
+                  shareTerminal(null);
+                }}
+              >
+                <${Icon} d=${ICON.share} size=${14} /><span>Stop share</span>
+              </button>`}
+            </div>
+            ${!ended &&
+            !liveStage &&
+            html`<div class="meet-pop-field meet-pop-mobile-share">
+              <label for="mt-share-mob">Share view</label>
+              <select
+                id="mt-share-mob"
+                value=""
+                onChange=${(e) => {
+                  const v = e.currentTarget.value;
+                  closePop(e);
+                  e.currentTarget.value = '';
+                  if (v === 'tasks') setScreenPin({ kind: 'tasks' });
+                  else if (v) void shareTerminal(v.slice('agent:'.length));
+                }}
+              >
+                <option value="">Choose a view</option>
+                <option value="tasks">Tasks</option>
+                ${m.participants
+                  .filter((a) => live[a]?.sessionId)
+                  .map((a) => html`<option key=${a} value=${'agent:' + a}>${name(a)} · Live terminal</option>`)}
+              </select>
+            </div>`}
+            ${!ended &&
+            html`<div role="group" class="meet-react-grid meet-pop-mobile-react" aria-label="Quick reactions">
+              ${REACTIONS.map(
+                ([emoji, label]) =>
+                  html`<button
+                    type="button"
+                    class="btn small meet-react-btn"
+                    key=${emoji}
+                    aria-label=${label}
+                    onClick=${(e) => {
+                      closePop(e);
+                      act('react', { emoji });
+                    }}
+                  >
+                    <span aria-hidden="true">${emoji}</span><span>${label}</span>
+                  </button>`
+              )}
+            </div>`}
+            ${!ended &&
+            m.state !== 'draft' &&
+            m.mode !== 'standup' &&
+            html`<div class="meet-pop-field">
+              <label for="mt-next">Next speaker</label>
+              <select
+                id="mt-next"
+                value=${m.nextPick ?? ''}
+                onChange=${(e) => {
+                  const v = e.currentTarget.value;
+                  closePop(e);
+                  if (v) act('next', { agentId: v });
+                }}
+              >
+                <option value="">In turn</option>
+                ${m.participants.map((a) => html`<option key=${a} value=${a}>${name(a)}</option>`)}
+              </select>
+            </div>`}
+            ${!ended &&
+            m.state !== 'draft' &&
+            html`<div class="meet-pop-field">
+              <label for="mt-mode">Meeting mode</label>
+              <select
+                id="mt-mode"
+                value=${m.mode}
+                onChange=${(e) => {
+                  const v = e.currentTarget.value;
+                  closePop(e);
+                  act('mode', { mode: v });
+                }}
+              >
+                ${MODES.map(([v, l]) => html`<option key=${v} value=${v}>${l}</option>`)}
+              </select>
+            </div>`}
+            ${!ended &&
+            others.length > 0 &&
+            html`<div class="meet-pop-field">
+              <label for="mt-invite">Invite agent</label>
+              <select
+                id="mt-invite"
+                value=${invite}
+                onChange=${(e) => {
+                  const v = e.currentTarget.value;
+                  closePop(e);
+                  if (v) act('invite', { agentId: v }).then((r) => r.ok && setInvite(''));
+                }}
+              >
+                <option value="">Pick an agent</option>
+                ${others.map((a) => html`<option key=${a} value=${a}>${name(a)}</option>`)}
+              </select>
+            </div>`}
+            <div class="meet-pop-actions">
+              ${!replaying &&
+              [
+                ['Transcript', ICON.transcript, ' meet-pop-transcript'],
+                ['Decisions', ICON.decisions, ''],
+                ['Tree', ICON.tree, ''],
+              ].map(
+                ([label, icon, className]) => html`<button
+                  key=${label}
+                  type="button"
+                  class=${'btn small meet-icon-btn' + className}
+                  onClick=${(e) => {
+                    closePop(e);
+                    toggleDrawer(label, document.activeElement);
+                  }}
+                >
+                  <${Icon} d=${icon} size=${14} /><span>${label}</span>
+                </button>`
+              )}
+              <button
+                type="button"
+                class="btn small meet-icon-btn"
+                onClick=${(e) => {
+                  closePop(e);
+                  help.current?.showModal();
+                }}
+              >
+                <${Icon} d=${ICON.help} size=${14} /><span>Shortcuts</span>
+              </button>
+              ${!ended &&
+              html`<button
+                type="button"
+                class="btn small danger meet-icon-btn meet-pop-mobile"
+                onClick=${(e) => {
+                  if (!armedStop) return setArmedStop(true);
+                  closePop(e);
+                  stopAgents();
+                }}
+              >
+                <${Icon} d=${ICON.stop} size=${14} /><span>${armedStop ? 'Confirm stop' : 'Emergency stop'}</span>
+              </button>`}
+            </div>
+          </div>`
+        )}
+        ${!ended &&
+        html`<span class="meet-bar-sep mbtn-desk-only" aria-hidden="true"></span>
+          <button
+            class=${'mbtn mbtn-desk-only warn' + (armedStop ? ' armed' : '')}
+            title="Stop every agent now"
+            onClick=${() => {
+              if (!armedStop) return setArmedStop(true);
+              stopAgents();
+            }}
+          >
+            <span class="mbtn-ic"><${Icon} d=${ICON.stop} size=${18} /></span>
+            <span class="mbtn-l">${armedStop ? 'Confirm?' : 'Stop'}</span>
+          </button>
+          <button
+            class=${'mbtn end' + (armedEnd ? ' armed' : '')}
+            onClick=${() => {
+              if (!armedEnd) return setArmedEnd(true);
+              setArmedEnd(false);
+              act('end');
+            }}
+          >
+            <span class="mbtn-ic"><${Icon} d=${ICON.end} size=${18} /></span>
+            <span class="mbtn-l">${armedEnd ? 'Confirm?' : 'End'}</span>
+          </button>`}
       </div>
-      ${!ended &&
-      html`<div class="meet-bar-end">
+
+      <div class="meet-bar-end">
         <button
-          class=${'mbtn warn' + (armedStop ? ' armed' : '')}
-          title="Stop every agent now"
-          onClick=${() => {
-            if (!armedStop) return setArmedStop(true);
-            setArmedStop(false);
-            api('api/agents/estop', { method: 'POST', body: { on: true, reason: 'meeting: ' + m.topic } }).then((r) =>
-              !r.ok ? setErr(errorText(r, 'The emergency stop did not turn on.')) : act('pause')
-            );
-          }}
+          class=${'mbtn' + (panel && tab === 'Agents' ? ' on' : '')}
+          aria-pressed=${panel && tab === 'Agents'}
+          title="People & Agents (L)"
+          onClick=${(e) => toggleDrawer('Agents', e.currentTarget)}
         >
-          <span class="mbtn-ic"><${Icon} d=${ICON.stop} /></span
-          ><span class="mbtn-l">${armedStop ? 'Confirm stop?' : 'Emergency stop'}</span>
+          <span class="mbtn-ic"><${Icon} d=${ICON.people} size=${18} /></span>
+          <span class="mbtn-l">People</span>
         </button>
+        ${!replaying &&
+        html`<button
+          class=${'mbtn' + (panel && tab === 'Chat' ? ' on' : '')}
+          aria-pressed=${panel && tab === 'Chat'}
+          title="Meeting chat"
+          onClick=${(e) => toggleDrawer('Chat', e.currentTarget)}
+        >
+          <span class="mbtn-ic"><${Icon} d=${ICON.chat} size=${18} /></span>
+          <span class="mbtn-l">Chat</span>
+        </button>`}
         <button
-          class=${'mbtn end' + (armedEnd ? ' armed' : '')}
-          onClick=${() => {
-            if (!armedEnd) return setArmedEnd(true);
-            setArmedEnd(false);
-            act('end');
-          }}
+          class=${'mbtn meet-log-control' + (panel && tab === 'Transcript' ? ' on' : '')}
+          aria-pressed=${panel && tab === 'Transcript'}
+          title="Transcript (T)"
+          onClick=${(e) => toggleDrawer('Transcript', e.currentTarget)}
         >
-          <span class="mbtn-ic"><${Icon} d=${ICON.end} /></span
-          ><span class="mbtn-l">${armedEnd ? 'Confirm end?' : 'End meeting'}</span>
+          <span class="mbtn-ic"><${Icon} d=${ICON.transcript} size=${18} /></span>
+          <span class="mbtn-l">Log</span>
         </button>
-      </div>`}
+        ${ended &&
+        html`<button
+          ref=${recapControl}
+          class=${'mbtn' + (panel && tab === 'Recap' ? ' on' : '')}
+          aria-pressed=${panel && tab === 'Recap'}
+          title="Meeting recap (R)"
+          onClick=${(e) => toggleDrawer('Recap', e.currentTarget)}
+        >
+          <span class="mbtn-ic"><${Icon} d=${ICON.recap} size=${18} /></span>
+          <span class="mbtn-l">Recap</span>
+        </button>`}
+      </div>
     </footer>
   </div>`;
 }

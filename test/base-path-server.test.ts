@@ -46,6 +46,15 @@ describe('reverse-proxy base path: server wiring', () => {
     expect(r.headers['content-type']).toContain('javascript');
   });
 
+  it('serves the Safety Net shell on direct navigation, including under the base path', async () => {
+    for (const url of ['/safety', '/conclave/safety']) {
+      const r = await app.inject({ method: 'GET', url });
+      expect(r.statusCode, url).toBe(200);
+      expect(r.body).toContain('<base href="/conclave/">');
+      expect(r.body).toContain('conclave/app.js');
+    }
+  });
+
   it('rebases root-absolute redirects and never double-prefixes', async () => {
     const qr = await app.inject({ method: 'GET', url: '/conclave/q/abcdef' });
     expect(qr.statusCode).toBe(302);
@@ -53,6 +62,24 @@ describe('reverse-proxy base path: server wiring', () => {
     const wv = await app.inject({ method: 'GET', url: '/conclave/webview/somecap' });
     expect(wv.statusCode).toBe(302);
     expect(wv.headers.location).toBe('/conclave/webview/somecap/');
+  });
+
+  it('serves the Page-not-found shell to an unknown page, also when a service worker forwards it', async () => {
+    const html = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8';
+    // A direct navigation, and the same navigation re-fetched by sw.js (`Sec-Fetch-Dest: empty`).
+    for (const dest of ['document', 'empty']) {
+      const r = await app.inject({ method: 'GET', url: '/nope', headers: { accept: html, 'sec-fetch-dest': dest } });
+      expect(r.statusCode, dest).toBe(404);
+      expect(r.body, dest).toContain('conclave/app.js');
+    }
+    // A script's own fetch of a missing file is not a page: keep the JSON body.
+    const asset = await app.inject({
+      method: 'GET',
+      url: '/nope.js',
+      headers: { accept: '*/*', 'sec-fetch-dest': 'empty' },
+    });
+    expect(asset.statusCode).toBe(404);
+    expect(JSON.parse(asset.body).statusCode).toBe(404);
   });
 
   it('unknown prefixed API path still gets the 404 envelope', async () => {

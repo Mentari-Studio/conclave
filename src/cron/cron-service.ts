@@ -506,6 +506,7 @@ export class CronService {
         geminiConfig,
         piConfig,
         owner: job.owner,
+        envOverrides: { CONCLAVE_UNATTENDED: '1' },
       });
       await this.deps.addSession(session);
       this.store.incrementSessionsCreated();

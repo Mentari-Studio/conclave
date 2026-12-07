@@ -277,7 +277,7 @@ describe('orchestrator-routes', () => {
     it('calls resume on the loop', async () => {
       const mockLoop = {
         resume: vi.fn(async () => {}),
-        state: 'executing',
+        state: 'paused',
       };
       (harness.ctx as Record<string, unknown>).orchestratorLoop = mockLoop;
 
@@ -318,6 +318,7 @@ describe('orchestrator-routes', () => {
     it('calls retryPhase with the phase id', async () => {
       const mockLoop = {
         retryPhase: vi.fn(async () => {}),
+        getPlan: () => ({ phases: [{ id: 'phase-2' }] }),
         state: 'failed',
       };
       (harness.ctx as Record<string, unknown>).orchestratorLoop = mockLoop;
@@ -331,5 +332,29 @@ describe('orchestrator-routes', () => {
       expect(body.ok).toBe(true);
       expect(mockLoop.retryPhase).toHaveBeenCalledWith('phase-2');
     });
+  });
+
+  it.each([
+    { path: 'approve', payload: undefined },
+    { path: 'reject', payload: { feedback: 'Review again' } },
+    { path: 'resume', payload: undefined },
+    { path: 'phase/phase-2/retry', payload: undefined },
+  ])('returns a conflict for $path while idle', async ({ path, payload }) => {
+    (harness.ctx as Record<string, unknown>).orchestratorLoop = { state: 'idle' };
+    const res = await harness.app.inject({ method: 'POST', url: `/api/orchestrator/${path}`, payload });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().success).toBe(false);
+  });
+
+  it('reports a missing phase before attempting a retry', async () => {
+    const retryPhase = vi.fn();
+    (harness.ctx as Record<string, unknown>).orchestratorLoop = {
+      state: 'executing',
+      getPlan: () => ({ phases: [] }),
+      retryPhase,
+    };
+    const res = await harness.app.inject({ method: 'POST', url: '/api/orchestrator/phase/missing/retry' });
+    expect(res.statusCode).toBe(404);
+    expect(retryPhase).not.toHaveBeenCalled();
   });
 });

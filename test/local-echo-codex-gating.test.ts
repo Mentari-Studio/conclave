@@ -318,6 +318,22 @@ describe('ConclaveTerminalInput.isCodexComposerRow', () => {
     expect(isCodexComposerRow(terminalWithCursorRow('› x'))).toBe(true);
   });
 
+  it('rejects a selected trust option while keeping numbered composer text eligible', () => {
+    const rows = ['› 1. Trust and continue', '  2. Back', '  enter continue · esc back'];
+    const terminal = {
+      rows: rows.length,
+      buffer: {
+        active: {
+          baseY: 0,
+          cursorY: 0,
+          getLine: (row: number) => ({ translateToString: () => rows[row] }),
+        },
+      },
+    };
+    expect(isCodexComposerRow(terminal)).toBe(false);
+    expect(isCodexComposerRow(terminalWithCursorRow('› 1. Add unit tests'))).toBe(true);
+  });
+
   it('returns false when the row is missing or getLine throws', () => {
     expect(isCodexComposerRow(terminalWithCursorRow(null))).toBe(false);
     const hostile = {

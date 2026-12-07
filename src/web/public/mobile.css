@@ -170,10 +170,12 @@ html.mobile-init .file-browser-panel {
 
   .case-select-group {
     max-width: none;
+    min-width: 0;
   }
 
   .case-combobox {
     width: 160px;
+    min-width: 0;
   }
 
   .toolbar-select {
@@ -311,6 +313,10 @@ html.mobile-init .file-browser-panel {
   .toolbar-left,
   .toolbar-right {
     gap: 0.5rem;
+  }
+
+  .toolbar-left {
+    min-width: 0;
   }
 
   /* Instance count controls are hidden on tablet, so toolbar-group needs gap

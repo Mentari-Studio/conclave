@@ -15,7 +15,7 @@ const disposeScene = (scene) =>
     o.shadow?.dispose();
   });
 
-export async function bakeCharacter(recipe) {
+export async function bakeCharacter(recipe, { meetingCamera = false } = {}) {
   if (typeof OffscreenCanvas === 'undefined') throw new Error('This browser cannot make characters.');
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('webgl2', { antialias: true, alpha: true, preserveDrawingBuffer: true });
@@ -1253,8 +1253,13 @@ export async function bakeCharacter(recipe) {
       browAt: [0, -0.95, 0.38],
     };
   }
+  // Convert the Logitech C920e's published 78° diagonal FOV to a vertical FOV at 16:9.
+  const webcamFov = (360 / Math.PI) * Math.atan(Math.tan((78 * Math.PI) / 360) / Math.hypot(16 / 9, 1));
+  // Project extra rays horizontally so wider tiles can crop a real view of the same scene.
+  const viewWidth = meetingCamera ? Math.round(S * 2.5) : S;
+  const centerOffset = (viewWidth - S) / 2;
   gl.setPixelRatio(1);
-  gl.setSize(S, S);
+  gl.setSize(viewWidth, S);
   gl.shadowMap.enabled = true;
   gl.shadowMap.type = T.PCFShadowMap;
   gl.setClearColor(0, 0);
@@ -1275,8 +1280,8 @@ export async function bakeCharacter(recipe) {
   };
   const sc = new T.Scene();
   lights(sc);
-  const cam = new T.PerspectiveCamera(34.5, 1, 1, 30);
-  cam.position.set(0, 1.95, 8.6);
+  const cam = new T.PerspectiveCamera(meetingCamera ? webcamFov : 34.5, viewWidth / S, 1, 30);
+  cam.position.set(0, 1.95, meetingCamera ? 7.3 : 8.6);
   cam.rotation.x = -0.05;
   const occM = new T.MeshBasicMaterial({ colorWrite: false, side: T.DoubleSide });
   const kit = (c2) => ({
@@ -1299,6 +1304,10 @@ export async function bakeCharacter(recipe) {
       r = { w: [R0[0], R0[1]], f: R0[2], sky: R0[3] },
       o = new T.Group();
     o.rotation.x = -Math.PI / 2;
+    if (meetingCamera) {
+      o.position.set(0, -2.5, -2);
+      o.scale.setScalar(1.7);
+    }
     rs.add(o);
     rs.add(new T.HemisphereLight('#fff', '#c9b0a0', 1.9));
     const sun = new T.DirectionalLight('#fff0d8', 1.9);
@@ -1315,21 +1324,28 @@ export async function bakeCharacter(recipe) {
     box([7, 0.12, 0.22], [0, 2.96, 0.11], mat('#f3ead6'), o);
     box([0.2, 6.2, 6], [3.35, 0.1, 2.9], mat(r.w[1]), o);
     drawRoom(kit('#e0956a'), o, R0.slice(4));
-    const c = new T.PerspectiveCamera(46, 1, 0.1, 40);
-    c.position.set(0, 1.95, 4.6);
-    c.rotation.x = -0.02;
+    const c = meetingCamera ? cam : new T.PerspectiveCamera(46, 1, 0.1, 40);
+    if (meetingCamera) {
+      box([7.6, 6.4, 0.2], [0, 0, 4.5], mat('#eeeae1'), o);
+    } else {
+      c.position.set(0, 1.95, 4.6);
+      c.rotation.x = -0.02;
+    }
     gl.setClearColor(r.sky, 1);
     gl.clear();
     gl.render(rs, c);
     gl.setClearColor(0, 0);
-    const k = new OffscreenCanvas(S, S),
+    const k = new OffscreenCanvas(viewWidth, S),
       g = k.getContext('2d');
-    g.filter = 'blur(1.6px)';
-    g.drawImage(gl.domElement, -6, -6, S + 12, S + 12);
-    g.filter = 'none';
+    if (meetingCamera) g.drawImage(gl.domElement, 0, 0);
+    else {
+      g.filter = 'blur(1.6px)';
+      g.drawImage(gl.domElement, -6, -6, viewWidth + 12, S + 12);
+      g.filter = 'none';
+    }
     g.globalAlpha = 0.14;
     g.fillStyle = r.sky;
-    g.fillRect(0, 0, S, S);
+    g.fillRect(0, 0, viewWidth, S);
     try {
       return await webp(k);
     } finally {
@@ -1400,7 +1416,7 @@ export async function bakeCharacter(recipe) {
     sc.add(ch.root);
     const W = 2048,
       parts = [],
-      tmp = new OffscreenCanvas(S, S),
+      tmp = new OffscreenCanvas(viewWidth, S),
       tg = tmp.getContext('2d', { willReadFrequently: true });
     let x = 0,
       y = 0,
@@ -1413,7 +1429,7 @@ export async function bakeCharacter(recipe) {
     box([1.5, 0.06, 0.82], [0, -0.46, 0.42], metal, lid, [0.28, 0, 0]);
     ball(0.11, [0, -0.5, 0.5], mat(c2), lid, [1, 0.3, 1]);
     box(
-      [9, 2.2, 0.3],
+      [meetingCamera ? 16 : 9, 2.2, 0.3],
       [0, -1.5, -0.66],
       mat('#' + new T.Color(ROOM[r.room][2]).lerp(new T.Color('#c99a62'), 0.55).getHexString()),
       dk
@@ -1436,20 +1452,20 @@ export async function bakeCharacter(recipe) {
       }
       vis(show);
       gl.render(sc, cam);
-      tg.clearRect(0, 0, S, S);
+      tg.clearRect(0, 0, viewWidth, S);
       tg.drawImage(gl.domElement, 0, 0);
     };
     const put = (R) => {
       let [bx, by, w, hh] = R || [0, 0, 0, 0];
       if (!R) {
-        const d = tg.getImageData(0, 0, S, S).data;
-        let a = S,
+        const d = tg.getImageData(0, 0, viewWidth, S).data;
+        let a = viewWidth,
           b = S,
           c = -1,
           e = -1;
         for (let j = 0; j < S; j++)
-          for (let i = 0; i < S; i++)
-            if (d[(j * S + i) * 4 + 3] > 4) {
+          for (let i = 0; i < viewWidth; i++)
+            if (d[(j * viewWidth + i) * 4 + 3] > 4) {
               if (i < a) a = i;
               if (i > c) c = i;
               if (j < b) b = j;
@@ -1458,12 +1474,12 @@ export async function bakeCharacter(recipe) {
         if (c < 0) return null;
         bx = Math.max(0, a - 1);
         by = Math.max(0, b - 1);
-        w = Math.min(S, c + 2) - bx;
+        w = Math.min(viewWidth, c + 2) - bx;
         hh = Math.min(S, e + 2) - by;
       }
       const c = new OffscreenCanvas(w, hh);
       c.getContext('2d').drawImage(tmp, bx, by, w, hh, 0, 0, w, hh);
-      const o = [0, 0, w, hh, bx, by];
+      const o = [0, 0, w, hh, bx - centerOffset, by];
       parts.push([o, c]);
       return o;
     };
@@ -1471,7 +1487,7 @@ export async function bakeCharacter(recipe) {
     const pr = (v) => {
         sc.updateMatrixWorld(true);
         const q = V3(v).applyMatrix4(ch.H.matrixWorld).project(cam);
-        return [((q.x + 1) / 2) * S, ((1 - q.y) / 2) * S];
+        return [((q.x + 1) / 2) * viewWidth, ((1 - q.y) / 2) * S];
       },
       rc = (v, w, hh) => {
         const p = pr(v);
@@ -1566,9 +1582,8 @@ export async function bakeCharacter(recipe) {
     try {
       const background = await createImageBitmap(room);
       try {
-        const still = new OffscreenCanvas(256, 256);
+        const still = new OffscreenCanvas(meetingCamera ? Math.round((256 * 16) / 9) : 256, 256);
         const ctx = still.getContext('2d');
-        ctx.scale(256 / S, 256 / S);
         drawStill(ctx, P, img, background);
         return { sheet, room, still: await webp(still), layout: P };
       } finally {

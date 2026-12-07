@@ -15,7 +15,7 @@ import { randomBytes } from 'node:crypto';
 import { dataPath } from '../../config/instance.js';
 import { readHostSensors } from '../../host-sensors.js';
 import { createCpuUsageMeter } from '../../cpu-usage.js';
-import { ApiErrorCode, createErrorResponse, getErrorMessage, type NiceConfig, type UserRole } from '../../types.js';
+import { ApiErrorCode, createErrorResponse, getErrorMessage, type UserRole } from '../../types.js';
 import { isExplicitlyEnabled, isUnauthenticatedTunnelAcknowledged } from '../network-auth-policy.js';
 import { isMultiUserMode, maxUsers } from '../../config/multiuser.js';
 import {
@@ -1398,9 +1398,9 @@ export function registerSystemRoutes(
     const { id } = req.params as { id: string };
     const session = findSessionOrFail(ctx, id, req);
 
-    const body = parseBody(CpuLimitSchema, req.body, 'Invalid request body') as Partial<NiceConfig>;
+    const priority = parseBody(CpuLimitSchema, req.body, 'Invalid request body');
 
-    session.setNice(body);
+    session.setNice(priority);
     ctx.persistSessionState(session);
     ctx.broadcast(SseEvent.SessionUpdated, { session: ctx.getSessionStateWithRespawn(session) });
 

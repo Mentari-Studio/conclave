@@ -1,5 +1,6 @@
 import { html, useRef, useState } from './vendor/htm-preact-standalone-3.1.1.js';
 import { api, errorText } from './api.js';
+import { markSaved } from './dirty.js';
 
 /** Page title with its one-line lead on the left and the page's own buttons or filters on the right. */
 export function PageHead({ title, lead, children }) {
@@ -31,6 +32,7 @@ export function usePageAction() {
     setResult({});
     try {
       setResult({ ok: await work() });
+      markSaved();
       return true;
     } catch (err) {
       setResult({ error: err.message });

@@ -305,15 +305,16 @@ export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): 
     if (!isForwardedAgentPath(url))
       return reply.code(403).send({ success: false, error: 'Only agent calls are forwarded', errorCode: 'FORBIDDEN' });
     notePresence(m.id, {});
+    const payload = req.method === 'GET' || req.method === 'DELETE' ? undefined : ((req.body ?? {}) as object);
     const res = await app.inject({
       method: req.method as 'GET',
       url,
       headers: {
-        'content-type': 'application/json',
+        ...(payload === undefined ? {} : { 'content-type': 'application/json' }),
         'x-conclave-parent-session': sid as string,
         ...internalAuthHeaders(),
       },
-      payload: req.method === 'GET' || req.method === 'DELETE' ? undefined : ((req.body ?? {}) as object),
+      payload,
     });
     return reply.code(res.statusCode).type('application/json').send(res.body);
   });

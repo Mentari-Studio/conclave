@@ -39,7 +39,7 @@ describe('touch axis lock of the primary pane in a real browser', () => {
     await server.start();
     browser = await chromium.launch({ headless: true });
     page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true });
-    await page.goto(`http://localhost:${server.boundPort}`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`http://localhost:${server.boundPort}/index.html`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => (window as any).app?.terminal, null, { timeout: 30000 });
     // Let the page settle first: its layout refits the terminal (62 rows to 50
     // at this size, measured) a moment after load, which moves baseY.

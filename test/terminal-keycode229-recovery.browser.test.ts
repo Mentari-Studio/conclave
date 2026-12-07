@@ -63,7 +63,7 @@ describe('orphaned terminal input recovery wiring', () => {
         return native(query);
       };
     });
-    await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${baseUrl}/index.html`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => (window as any).app?.terminal, null, { timeout: 30000 });
     await page.waitForFunction(() => (window as any).app?._keyCode229Recovery, null, { timeout: 30000 });
     expect(await page.evaluate(() => (window as any).app._iosNativeInput)).toBeNull();
@@ -78,7 +78,7 @@ describe('orphaned terminal input recovery wiring', () => {
   it('does not install recovery when the primary pointer is fine', async () => {
     const fine = await browser.newPage();
     try {
-      await fine.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+      await fine.goto(`${baseUrl}/index.html`, { waitUntil: 'domcontentloaded' });
       await fine.waitForFunction(() => (window as any).app?.terminal?.textarea, null, { timeout: 30000 });
       const installed = await fine.evaluate(() => (window as any).app?._keyCode229Recovery ?? null);
       expect(installed).toBeNull();

@@ -115,7 +115,7 @@ async function openTerminal(
   });
   page.on('pageerror', (error) => events.push(`pageerror: ${error.stack || error.message}`));
   try {
-    await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${baseUrl}/index.html`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => document.body.classList.contains('app-loaded'));
     await page.waitForFunction(() => {
       const app = (window as RepairWindow).app;

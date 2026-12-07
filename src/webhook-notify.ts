@@ -27,6 +27,7 @@ import fs from 'node:fs/promises';
 import { join } from 'node:path';
 import { blockedWebviewHostReason } from './web/webview-egress-policy.js';
 import { isEgressBlockedError } from './web/webview-egress.js';
+import { redactSecrets } from './security/secret-redactor.js';
 import {
   WEBHOOK_KINDS,
   WEBHOOK_SCOPES,
@@ -118,8 +119,8 @@ export interface WebhookRequest {
 }
 
 export function buildWebhookRequest(kind: WebhookKind, msg: WebhookMessage, now: Date = new Date()): WebhookRequest {
-  const title = clip(msg.title, 120);
-  const body = clip(msg.body, MAX_BODY_CHARS);
+  const title = clip(redactSecrets(msg.title), 120);
+  const body = clip(redactSecrets(msg.body), MAX_BODY_CHARS);
   const prefix = msg.host ? `${clip(msg.host, 60)}: ` : '';
   switch (kind) {
     case 'ntfy':

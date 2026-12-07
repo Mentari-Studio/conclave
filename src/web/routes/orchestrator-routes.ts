@@ -123,6 +123,10 @@ export function registerOrchestratorRoutes(app: FastifyInstance, ctx: Orchestrat
     // Multi-user: shared-singleton orchestrator → admin-only (no-op in single-user).
     if (isMultiUserMode() && !requireAdmin(req, reply)) return;
     const loop = getLoop();
+    if (loop.state !== 'approval') {
+      reply.code(409);
+      return createErrorResponse(ApiErrorCode.CONFLICT, 'There is no plan awaiting approval');
+    }
 
     try {
       loop.approve().catch((err) => {
@@ -140,6 +144,10 @@ export function registerOrchestratorRoutes(app: FastifyInstance, ctx: Orchestrat
     const loop = getLoop();
 
     const { feedback } = parseBody(OrchestratorRejectSchema, req.body, 'Feedback is required');
+    if (loop.state !== 'approval') {
+      reply.code(409);
+      return createErrorResponse(ApiErrorCode.CONFLICT, 'There is no plan awaiting approval');
+    }
 
     try {
       loop.reject(feedback).catch((err) => {
@@ -172,6 +180,10 @@ export function registerOrchestratorRoutes(app: FastifyInstance, ctx: Orchestrat
     // Multi-user: shared-singleton orchestrator → admin-only (no-op in single-user).
     if (isMultiUserMode() && !requireAdmin(req, reply)) return;
     const loop = getLoop();
+    if (loop.state !== 'paused') {
+      reply.code(409);
+      return createErrorResponse(ApiErrorCode.CONFLICT, 'The orchestrator is not paused');
+    }
 
     try {
       loop.resume().catch((err) => {
@@ -252,6 +264,17 @@ export function registerOrchestratorRoutes(app: FastifyInstance, ctx: Orchestrat
     if (isMultiUserMode() && !requireAdmin(req, reply)) return;
     const loop = getLoop();
     const { id } = req.params as { id: string };
+    if (loop.state !== 'executing' && loop.state !== 'failed') {
+      reply.code(409);
+      return createErrorResponse(
+        ApiErrorCode.CONFLICT,
+        'The orchestrator must be executing or failed to retry a phase'
+      );
+    }
+    if (!loop.getPlan()?.phases.some((phase) => phase.id === id)) {
+      reply.code(404);
+      return createErrorResponse(ApiErrorCode.NOT_FOUND, `Phase "${id}" not found`);
+    }
 
     try {
       loop.retryPhase(id).catch((err) => {

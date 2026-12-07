@@ -193,24 +193,27 @@ Object.assign(ConclaveApp.prototype, {
     }
   },
 
-  async orchestratorApprove() {
+  async _postOrchestratorAction(path, options) {
     try {
-      await fetch('/api/orchestrator/approve', { method: 'POST' });
+      const response = await fetch('/api/orchestrator/' + path, { method: 'POST', ...options });
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.error || 'The orchestrator action failed');
+      }
     } catch (err) {
-      console.error('[Orchestrator] Approve failed:', err);
+      this.showToast(err.message, 'error');
     }
   },
 
-  async orchestratorReject(feedback) {
-    try {
-      await fetch('/api/orchestrator/reject', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ feedback }),
-      });
-    } catch (err) {
-      console.error('[Orchestrator] Reject failed:', err);
-    }
+  orchestratorApprove() {
+    return this._postOrchestratorAction('approve');
+  },
+
+  orchestratorReject(feedback) {
+    return this._postOrchestratorAction('reject', {
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ feedback }),
+    });
   },
 
   async orchestratorPause() {
@@ -221,12 +224,8 @@ Object.assign(ConclaveApp.prototype, {
     }
   },
 
-  async orchestratorResume() {
-    try {
-      await fetch('/api/orchestrator/resume', { method: 'POST' });
-    } catch (err) {
-      console.error('[Orchestrator] Resume failed:', err);
-    }
+  orchestratorResume() {
+    return this._postOrchestratorAction('resume');
   },
 
   async orchestratorStop() {
@@ -247,12 +246,8 @@ Object.assign(ConclaveApp.prototype, {
     }
   },
 
-  async orchestratorRetryPhase(phaseId) {
-    try {
-      await fetch(`/api/orchestrator/phase/${phaseId}/retry`, { method: 'POST' });
-    } catch (err) {
-      console.error('[Orchestrator] Retry failed:', err);
-    }
+  orchestratorRetryPhase(phaseId) {
+    return this._postOrchestratorAction(`phase/${encodeURIComponent(phaseId)}/retry`);
   },
 
   // ═══════════════════════════════════════════════════════════════

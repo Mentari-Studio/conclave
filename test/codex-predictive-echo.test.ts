@@ -16,9 +16,9 @@
  *
  * Run: npx vitest run --config config/vitest.config.ts test/codex-predictive-echo.test.ts
  */
-import { execSync, spawn, type ChildProcess } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { userInfo } from 'node:os';
+import { execFileSync, execSync, spawn, type ChildProcess } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir, userInfo } from 'node:os';
 import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
@@ -104,6 +104,7 @@ async function createCodexSession(workingDir: string): Promise<string> {
   return id;
 }
 
+// Focus xterm's keyboard target: a fixed pointer position can hit a path link in Codex output.
 /** Select the session in the UI and wait for the codex composer to render. */
 async function openInBrowser(id: string): Promise<void> {
   await page.evaluate((sid) => (window as any).app.selectSession(sid), id);
@@ -121,7 +122,7 @@ async function openInBrowser(id: string): Promise<void> {
     undefined,
     { timeout: 30000 }
   );
-  await page.locator('#terminalContainer').click({ position: { x: 200, y: 200 } });
+  await page.locator('#terminalContainer .xterm-helper-textarea').focus();
   await page.waitForFunction(() => (window as any).app._localEchoPolicy === 'predict');
   // Wait for the exact typing precondition: the CURSOR parked on the composer
   // row (the predictWhen gate itself), not merely a composer row existing —
@@ -158,10 +159,35 @@ async function resetComposer(): Promise<void> {
     undefined,
     { timeout: 25000 }
   );
-  await page.locator('#terminalContainer').click({ position: { x: 200, y: 200 } });
+  await page.locator('#terminalContainer .xterm-helper-textarea').focus();
   await page.keyboard.press('End');
   await page.keyboard.press('Control+u');
   await new Promise((r) => setTimeout(r, 400));
+}
+
+/** Clearing a nonempty composer forces a parsed write. Clearing an empty one
+ *  can be silent and must leave the predictor waiting for real output. */
+async function redrawEmptyComposer(): Promise<void> {
+  await resetComposer();
+  await page.keyboard.type('echo-ready');
+  const composerShowsMarker = () => {
+    const terminal = (window as any).app.terminal;
+    const buf = terminal.buffer.active;
+    return (
+      buf
+        .getLine(buf.baseY + buf.cursorY)
+        ?.translateToString(true)
+        ?.includes('echo-ready') ?? false
+    );
+  };
+  await page.waitForFunction(composerShowsMarker);
+  await resetComposer();
+  await page.waitForFunction(() => {
+    const app = (window as any).app;
+    return (
+      (window as any).ConclaveTerminalInput.isCodexComposerRow(app.terminal) && app.terminal.buffer.active.cursorX === 2
+    );
+  });
 }
 
 /** After a submit 401s, codex sits in a Reconnecting retry loop that can eat
@@ -201,10 +227,11 @@ const d = CODEX_AVAILABLE ? describe : describe.skip;
 
 beforeAll(async () => {
   if (!CODEX_AVAILABLE) return;
-  codexHome = mkdtempSync(resolve(ROOT, 'tmp', 'codexlab-'));
-  trustedWorkdir = mkdtempSync(resolve(ROOT, 'tmp', 'codexlab-work-'));
-  untrustedWorkdir = mkdtempSync(resolve(ROOT, 'tmp', 'codexlab-untrusted-'));
-  mkdirSync(codexHome, { recursive: true });
+  codexHome = mkdtempSync(resolve(tmpdir(), 'codexlab-'));
+  trustedWorkdir = mkdtempSync(resolve(tmpdir(), 'codexlab-work-'));
+  untrustedWorkdir = mkdtempSync(resolve(tmpdir(), 'codexlab-untrusted-'));
+  // Codex 0.174 opens plain directories in read-only mode without a trust dialog.
+  execFileSync('git', ['init', '-q', untrustedWorkdir]);
   writeFileSync(resolve(codexHome, 'auth.json'), JSON.stringify({ OPENAI_API_KEY: 'sk-test-123' }));
   writeFileSync(resolve(codexHome, 'config.toml'), `[projects."${trustedWorkdir}"]\ntrust_level = "trusted"\n`);
 
@@ -244,7 +271,7 @@ beforeAll(async () => {
   await page.addInitScript(() => {
     localStorage.setItem('conclave-app-settings', JSON.stringify({ localEchoEnabled: true }));
   });
-  await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${BASE_URL}/index.html`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => document.body.classList.contains('app-loaded'), { timeout: 10000 });
 
   sessionId = await createCodexSession(trustedWorkdir);
@@ -267,6 +294,9 @@ afterAll(async () => {
   } catch {
     /* already gone */
   }
+  for (const dir of [codexHome, trustedWorkdir, untrustedWorkdir]) {
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  }
 }, 30_000);
 
 d('codex predictive echo E2E (real codex TUI)', () => {
@@ -282,20 +312,22 @@ d('codex predictive echo E2E (real codex TUI)', () => {
   });
 
   it('typing predicts every char and converges into the real echo', async () => {
+    await redrawEmptyComposer();
+    const base = await predictState();
     await page.keyboard.type('hello', { delay: 30 });
     // Keystrokes went through the predictor (a transient repaint may suppress
     // one or two: that is designed graceful degradation, never a ghost)
-    await page.waitForFunction(() => {
+    await page.waitForFunction((confirmed) => {
       const s = (window as any).app._predictiveEcho.state;
-      return s.confirmedTotal + s.outstanding >= 3;
-    });
+      return s.confirmedTotal - confirmed + s.outstanding >= 3;
+    }, base.confirmedTotal);
     // Convergence: spans gone, composer shows the text, ZERO mispredictions
     await page.waitForFunction(
       () => document.querySelectorAll('.xterm-screen [data-predictive-echo] span').length === 0
     );
     const s = await predictState();
-    expect(s.confirmedTotal).toBeGreaterThanOrEqual(3);
-    expect(s.droppedTotal).toBe(0);
+    expect(s.confirmedTotal - base.confirmedTotal).toBeGreaterThanOrEqual(3);
+    expect(s.droppedTotal - base.droppedTotal).toBe(0);
     const deadline = Date.now() + 10000;
     let pane = '';
     while (Date.now() < deadline) {
@@ -411,15 +443,15 @@ d('codex predictive echo E2E (real codex TUI)', () => {
       while (Date.now() < deadline) {
         try {
           pane = capturePaneFor(untrustedWorkdir);
-          if (pane.includes('Press enter to continue')) break;
+          if (/Trust and continue|Press enter to continue/i.test(pane)) break;
         } catch {
           /* session still spawning */
         }
         await new Promise((r) => setTimeout(r, 300));
       }
-      expect(pane).toContain('Press enter to continue');
+      expect(pane).toMatch(/Trust and continue|Press enter to continue/i);
       await page.waitForFunction(() => (window as any).app._localEchoPolicy === 'predict');
-      await page.locator('#terminalContainer').click({ position: { x: 200, y: 200 } });
+      await page.locator('#terminalContainer .xterm-helper-textarea').focus();
       await page.keyboard.type('x', { delay: 30 });
       expect(await spanCount()).toBe(0); // gate rejected: no ghost on the modal
       expect((await predictState()).outstanding).toBe(0);
@@ -428,7 +460,7 @@ d('codex predictive echo E2E (real codex TUI)', () => {
       await api('DELETE', `/api/sessions/${modalSession}`);
       await page.evaluate((sid) => (window as any).app.selectSession(sid), sessionId);
       await page.waitForFunction(() => (window as any).app._localEchoPolicy === 'predict');
-      await page.locator('#terminalContainer').click({ position: { x: 200, y: 200 } });
+      await page.locator('#terminalContainer .xterm-helper-textarea').focus();
     }
   }, 45_000);
 
@@ -442,7 +474,7 @@ d('codex predictive echo E2E (real codex TUI)', () => {
     });
     expect(await page.evaluate(() => (window as any).app._localEchoPolicy)).toBe('off');
     expect(await spanCount()).toBe(0);
-    await page.locator('#terminalContainer').click({ position: { x: 200, y: 200 } });
+    await page.locator('#terminalContainer .xterm-helper-textarea').focus();
     await page.keyboard.press('End');
     await page.keyboard.press('Control+u');
     await page.keyboard.type('still-live', { delay: 20 });
@@ -537,7 +569,7 @@ d('codex predictive echo E2E (real codex TUI)', () => {
   }, 45_000);
 
   it('simulated 300ms RTT: instant spans with correct pixel geometry, exact convergence', async () => {
-    await resetComposer();
+    await redrawEmptyComposer();
     // Delay every terminal.write chunk by 300ms: display-side injection only,
     // the wire is untouched. This is the condition the feature exists for.
     await page.evaluate(() => {

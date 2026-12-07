@@ -36,7 +36,7 @@ describe('terminal Ctrl+C smart copy', () => {
     browser = await chromium.launch({ headless: true });
     const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] });
     page = await context.newPage();
-    await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${baseUrl}/index.html`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => (window as any).app?.terminal, null, { timeout: 30000 });
     // The first write after load can be dropped while the app finishes wiring
     // its render pipeline, so poll until one really lands in the buffer.
@@ -226,7 +226,7 @@ describe('terminal Ctrl+C smart copy', () => {
     const touchContext = await browser.newContext({ hasTouch: true });
     try {
       const touchPage = await touchContext.newPage();
-      await touchPage.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+      await touchPage.goto(`${baseUrl}/index.html`, { waitUntil: 'domcontentloaded' });
       const touchChunks = await captureImeInput(touchPage);
       expect(touchChunks.join('')).toBe('中文' + IME_PUNCTUATION);
     } finally {

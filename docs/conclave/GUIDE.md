@@ -2,6 +2,7 @@
 
 The details behind the [README](../../README.md).
 
+- [Web UI inventory](UI_INVENTORY.md)
 - [First run](#first-run)
 - [How it works](#how-it-works)
 - [Run your team for $0 (free mode)](#run-your-team-for-0-free-mode)

@@ -454,7 +454,7 @@ function modelNextStep(tier, inWizard) {
     installed on this computer.`;
 }
 
-function EndpointForm({ idPrefix, title, badge, badgeWarn, intro, fields, onSave, inWizard }) {
+function EndpointForm({ idPrefix, title, badge, badgeWarn, intro, fields, onSave, inWizard, tier }) {
   const [vals, setVals] = useState(Object.fromEntries(fields.map((f) => [f.key, f.value || ''])));
   const [msg, setMsg] = useState({});
   const [phase, setPhase] = useState('');
@@ -483,27 +483,29 @@ function EndpointForm({ idPrefix, title, badge, badgeWarn, intro, fields, onSave
       ${badge && html`<span class=${'badge' + (badgeWarn ? ' warn' : '')}>${badge}</span>`}
     </div>
     <p class="hint">${intro}</p>
-    ${fields.map(
-      (f) =>
-        html`<div class="field" key=${f.key}>
-          <label for=${idPrefix + '-' + f.key}>${f.label}</label>
-          <input
-            id=${idPrefix + '-' + f.key}
-            type=${f.type || 'text'}
-            value=${vals[f.key]}
-            placeholder=${f.placeholder || ''}
-            onInput=${(e) => setVals({ ...vals, [f.key]: e.currentTarget.value })}
-            disabled=${!!phase}
-            autocomplete="off"
-            required
-          />
-        </div>`
-    )}
+    <div class="model-fields">
+      ${fields.map(
+        (f) =>
+          html`<div class="field" key=${f.key}>
+            <label for=${idPrefix + '-' + f.key}>${f.label}</label>
+            <input
+              id=${idPrefix + '-' + f.key}
+              type=${f.type || 'text'}
+              value=${vals[f.key]}
+              placeholder=${f.placeholder || ''}
+              onInput=${(e) => setVals({ ...vals, [f.key]: e.currentTarget.value })}
+              disabled=${!!phase}
+              autocomplete="off"
+              required
+            />
+          </div>`
+      )}
+    </div>
+    <${Msg} err=${msg.err} ok=${phase || msg.ok} />
+    ${tier && msg.count > 0 && html`<p class="hint model-next">${modelNextStep(tier, inWizard)}</p>`}
     <div class="pg-actions">
       <button class="btn primary" disabled=${!!phase}>${phase || 'Save and find models'}</button>
     </div>
-    <${Msg} err=${msg.err} ok=${phase || msg.ok} />
-    ${msg.count > 0 && html`<p class="hint model-next">${modelNextStep(secret ? 'Free' : 'Local', inWizard)}</p>`}
   </form>`;
 }
 
@@ -523,16 +525,18 @@ function OpenCodeZenCard({ provider, zen, onRefresh, action, inWizard }) {
           : html`<ul class="list compact">
               ${zen.models.map((m) => html`<li key=${m} class="row"><code>${m}</code></li>`)}
             </ul>`}
-    <button type="button" class="btn" disabled=${!!action.busy} onClick=${onRefresh}>
-      ${action.busy || 'Find models'}
-    </button>
     <${ActionStatus} action=${action} />
     ${zen?.models.length > 0 && html`<p class="hint">${modelNextStep('Free', inWizard)}</p>`}
+    <div class="pg-actions">
+      <button type="button" class="btn" disabled=${!!action.busy} onClick=${onRefresh}>
+        ${action.busy || 'Find models'}
+      </button>
+    </div>
   </div>`;
 }
 
 export function ModelsStep({ inWizard = false }) {
-  const [list, setList] = useState([]);
+  const [list, setList] = useState(null);
   const [zen, setZen] = useState(null);
   const listAction = usePageAction();
   const zenAction = usePageAction();
@@ -561,13 +565,13 @@ export function ModelsStep({ inWizard = false }) {
     void loadZen();
   }, []);
   const saved = (res) => (void load(), res);
-  const byId = new Map(list.map((h) => [h.id, h]));
+  const byId = new Map((list ?? []).map((h) => [h.id, h]));
   return html` <p class="lead">
       Optional. Extra models for agents that should not use your paid plans. Free cloud tiers are worker-only and never
       run in sensitive workspaces.
     </p>
     <${ActionStatus} action=${listAction} />
-    ${list.length > 0 &&
+    ${list?.length > 0 &&
     html`<ul class="list grid2">
       ${list.map((h) => {
         const provider = freeProviderForEndpoint(h);
@@ -578,7 +582,8 @@ export function ModelsStep({ inWizard = false }) {
         </li>`;
       })}
     </ul>`}
-    <div class="grid2 model-options">
+    ${list &&
+    html`<div class="grid2 model-options">
       <${EndpointForm}
         idPrefix="ep-credits"
         title="Conclave Credits (Unified Gateway)"
@@ -631,6 +636,7 @@ export function ModelsStep({ inWizard = false }) {
           key=${p.id}
           idPrefix=${'ep-' + p.id}
           title=${p.label}
+          tier="Free"
           inWizard=${inWizard}
           badge=${p.tierBadge}
           badgeWarn=${p.mayTrain}
@@ -664,6 +670,7 @@ export function ModelsStep({ inWizard = false }) {
       <${EndpointForm}
         idPrefix="ep-local"
         title="Local model server"
+        tier="Local"
         inWizard=${inWizard}
         intro="llama.cpp, llama-swap, Ollama or any OpenAI-compatible server on your network."
         fields=${[
@@ -682,7 +689,7 @@ export function ModelsStep({ inWizard = false }) {
             )
           )}
       />
-    </div>`;
+    </div>`}`;
 }
 
 // ---------------------------------------------------------------- step 3: computers
@@ -692,9 +699,11 @@ export function AddComputer({
   title = 'Add a computer',
   submit = 'Create its join token',
   linkToComputers = false,
+  members,
 }) {
   const [name, setName] = useState('');
   const [token, setToken] = useState(null);
+  const [copyStatus, setCopyStatus] = useState('');
   const action = usePageAction();
   async function addComputer(e) {
     e.preventDefault();
@@ -704,10 +713,23 @@ export function AddComputer({
         { method: 'POST', body: { name: name.trim() } },
         'Check the computer name and try again.'
       );
-      setToken({ name: r.json.data.name, token: r.json.data.token });
+      setToken(r.json.data);
+      setCopyStatus('');
       setName('');
       void onDone();
     });
+  }
+
+  const computer = token && members?.find((m) => m.id === token.id);
+  const hubUrl = new URL(document.baseURI);
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(hubUrl.hostname);
+  async function copyToken() {
+    try {
+      await navigator.clipboard.writeText(token.token);
+      setCopyStatus('Token copied.');
+    } catch {
+      setCopyStatus('Select and copy the token below.');
+    }
   }
 
   return html`<form class="panel" onSubmit=${addComputer}>
@@ -726,15 +748,37 @@ export function AddComputer({
       <button class="btn primary" disabled=${!!action.busy || !name.trim()}>${action.busy || submit}</button>
     </div>
     ${token &&
-    html`<div class="token" role="status">
-      <p>Token for <strong>${token.name}</strong>. It is shown <strong>only once</strong>: copy it now.</p>
-      <code class="secret">${token.token}</code>
+    html`<section class="token pg-pairing" aria-label="Pairing details">
+      <h4>Pair ${token.name}</h4>
+      <div>
+        <span class="meta block">Hub address</span>
+        <code>${hubUrl.href}</code>
+        ${loopback &&
+        html`<p class="hint">Use the hub’s network address on the other computer. This address only works here.</p>`}
+      </div>
+      <div>
+        <span class="meta block">Join token</span>
+        <code class="secret">${token.token}</code>
+      </div>
+      <div class="pg-actions">
+        <button type="button" class="btn small" onClick=${copyToken}>Copy token</button>
+        ${members && html`<button type="button" class="btn small" onClick=${onDone}>Refresh connection</button>`}
+      </div>
+      ${copyStatus && html`<p class="hint" role="status">${copyStatus}</p>`}
+      ${members &&
+      html`<p class="meta" role="status">
+        ${computer?.online
+          ? 'Connected'
+          : computer?.lastSeen
+            ? 'Previously connected · offline'
+            : 'Waiting for this computer to connect'}
+      </p>`}
       <p class="hint">
-        On that computer, open Conclave's setup, choose "Extra computer (joins a hub)" and paste this hub's address and
-        the token.
+        Open setup on the other computer, choose “Extra computer (joins a hub)” and paste the hub address and token. The
+        token is only shown once. Copy it before leaving this panel.
       </p>
       ${linkToComputers && html`<a href="computers">Check the connection in Computers</a>`}
-    </div>`}
+    </section>`}
     <${ActionStatus} action=${action} />
   </form>`;
 }
@@ -1020,19 +1064,40 @@ export function ProfileStep({ me, onSaved, saveLabel = 'Save profile' }) {
   });
   const [seeds, setSeeds] = useState(randomSeeds(me.username));
   const [about, setAbout] = useState('');
+  const [ready, setReady] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const action = usePageAction();
 
-  useEffect(() => {
-    api('api/conclave/profile').then((r) => {
-      const saved = r.ok && r.json.data.profile;
+  async function loadProfile() {
+    setLoadError('');
+    try {
+      const [profile, shared] = await Promise.all([
+        actionRequest('api/conclave/profile'),
+        isAdmin ? actionRequest('api/agents/user-profile') : null,
+      ]);
+      const saved = profile.json.data.profile;
       if (saved) {
         setP(saved);
         setSeeds(randomSeeds(saved.avatar.seed));
       }
-    });
-    if (isAdmin)
-      api('api/agents/user-profile').then((r) => r.ok && setAbout(r.json.data.entries.map((e) => e.text).join('\n\n')));
+      if (shared) setAbout(shared.json.data.entries.map((e) => e.text).join('\n\n'));
+      setReady(true);
+    } catch (err) {
+      setLoadError(err.message);
+    }
+  }
+
+  useEffect(() => {
+    void loadProfile();
   }, []);
+
+  if (!ready)
+    return loadError
+      ? html`<div class="stack">
+          <p class="error" role="alert">${loadError}</p>
+          <button type="button" class="btn" onClick=${loadProfile}>Retry loading profile</button>
+        </div>`
+      : html`<p class="hint" role="status">Loading profile…</p>`;
 
   const langs = LANGUAGES.some(([v]) => v === p.language) ? LANGUAGES : [...LANGUAGES, [p.language, p.language]];
 
@@ -1260,7 +1325,7 @@ export function Wizard({ me, onDone }) {
     profile: html`<${ProfileStep} me=${me} onSaved=${finish} saveLabel="Save and finish setup" />`,
   }[key];
 
-  return html`<main class="page wizard">
+  return html`<main class=${key === 'models' ? 'page wizard wizard-models' : 'page wizard'}>
     <nav aria-label="Setup steps">
       <ol class="steps">
         ${steps.map(

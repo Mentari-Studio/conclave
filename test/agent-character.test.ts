@@ -205,7 +205,7 @@ describe('agent characters', () => {
 
 describe('character player', () => {
   it('has one visible animation clock, and avatar-only and reduced motion only load the still', async () => {
-    const { create } = await import('../src/web/public/conclave/character/player.js');
+    const { create, SIZE } = await import('../src/web/public/conclave/character/player.js');
     const loaded: string[] = [];
     const doc = Object.assign(new EventTarget(), { hidden: false });
     const motion = Object.assign(new EventTarget(), { matches: false });
@@ -228,6 +228,7 @@ describe('character player', () => {
     });
     vi.stubGlobal('cancelAnimationFrame', (frameId: number) => scheduled.delete(frameId));
     const ctx = {
+      canvas: { width: SIZE, height: SIZE },
       drawImage: vi.fn(),
       clearRect: vi.fn(),
       save: vi.fn(),

@@ -28,7 +28,7 @@ describe('Sync cases across devices in two browsers', () => {
   const serverSettings = async () => ((await (await fetch(`${base()}/api/settings`)).json()) as any).data;
   const open = async () => {
     const page = await (await browser.newContext({ viewport: { width: 1400, height: 900 } })).newPage();
-    await page.goto(base(), { waitUntil: 'domcontentloaded' });
+    await page.goto(`${base()}/index.html`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => (window as any).app?.terminal, null, { timeout: 30000 });
     return page;
   };

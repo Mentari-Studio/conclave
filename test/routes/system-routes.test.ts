@@ -1155,6 +1155,44 @@ describe('system-routes', () => {
     });
   });
 
+  it('passes validated session priority settings to the session and persists them', async () => {
+    const session = {
+      id: 'priority-test',
+      niceConfig: { enabled: false, niceValue: 10 },
+      setNice: vi.fn(),
+      toState: () => ({ id: 'priority-test' }),
+    };
+    harness.ctx.sessions.set(session.id, session as never);
+
+    const res = await harness.app.inject({
+      method: 'POST',
+      url: `/api/sessions/${session.id}/cpu-limit`,
+      payload: { enabled: true, niceValue: 7 },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(session.setNice).toHaveBeenCalledWith({ enabled: true, niceValue: 7 });
+    expect(harness.ctx.persistSessionState).toHaveBeenCalledWith(session);
+  });
+
+  it.each([{ cpuLimit: 50 }, { ioClass: 'idle' }, { ioLevel: 2 }])(
+    'rejects unsupported session priority settings without applying changes (%j)',
+    async (unsupported) => {
+      const session = { id: 'priority-test', setNice: vi.fn() };
+      harness.ctx.sessions.set(session.id, session as never);
+
+      const res = await harness.app.inject({
+        method: 'POST',
+        url: `/api/sessions/${session.id}/cpu-limit`,
+        payload: { enabled: true, niceValue: 7, ...unsupported },
+      });
+
+      expect(res.statusCode).toBe(400);
+      expect(session.setNice).not.toHaveBeenCalled();
+      expect(harness.ctx.persistSessionState).not.toHaveBeenCalled();
+    }
+  );
+
   // ========== GET /api/subagents/:agentId ==========
 
   describe('GET /api/subagents/:agentId', () => {

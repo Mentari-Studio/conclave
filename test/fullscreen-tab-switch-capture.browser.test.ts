@@ -73,7 +73,7 @@ async function stubTerminal(page: Page, history: PaneHistory, log: string[]) {
 }
 
 async function openApp(page: Page): Promise<void> {
-  await page.goto(`http://localhost:${server.boundPort}`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`http://localhost:${server.boundPort}/index.html`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => document.body.classList.contains('app-loaded'), { timeout: 10_000 });
   await page.waitForFunction(() => (window as unknown as { app?: { terminal?: unknown } }).app?.terminal, null, {
     timeout: 30_000,

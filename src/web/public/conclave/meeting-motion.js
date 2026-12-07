@@ -2,11 +2,41 @@ import { html, useEffect, useLayoutEffect, useRef, useState } from './vendor/htm
 import { api } from './api.js';
 import { characterAssetUrl } from './character/assets.js';
 import { create, QUALITY, SIZE } from './character/player.js';
+import { recipeForId } from './character/presets.js';
 import { agentAvatar } from './workspaces.js';
 import { listenerReaction } from './meeting-logic.js';
 
 const queue = [];
 let loading = 0;
+
+/** Module-level cache of client-baked real Three.js 3D characters (so 3D <-> 2D toggle is instant). */
+const bakedCache = new Map();
+let bakeChain = Promise.resolve();
+
+function bakeForParticipant(id, meetingCamera, saved) {
+  const key = JSON.stringify([id, meetingCamera, saved?.assets.still]);
+  if (bakedCache.has(key)) return bakedCache.get(key);
+  const job = (bakeChain = bakeChain
+    .catch(() => {})
+    .then(async () => {
+      const recipe = saved?.recipe ?? recipeForId(id);
+      const { bakeCharacter } = await import('./character/maker.js');
+      const result = await bakeCharacter(recipe, { meetingCamera });
+      return {
+        recipe,
+        layout: result.layout,
+        assets: {
+          sheet: URL.createObjectURL(result.sheet),
+          room: URL.createObjectURL(result.room),
+          still: URL.createObjectURL(result.still),
+        },
+        baked: true,
+      };
+    }));
+  bakedCache.set(key, job);
+  job.catch(() => bakedCache.delete(key));
+  return job;
+}
 
 function loadSheets() {
   while (loading < 2 && queue.length) {
@@ -31,11 +61,15 @@ export function useTileVisibility(tile) {
 
 export function CharacterTile({
   agent,
+  fitFrame = false,
+  isHuman = false,
+  fallbackSrc = '',
   visible,
   leaving,
   quality,
   pose,
   speech,
+  talking = false,
   speaker,
   tiles,
   motion,
@@ -48,46 +82,71 @@ export function CharacterTile({
   const player = useRef(null);
   const seen = useRef(false);
   const lastVisible = useRef(false);
+  const talkingRef = useRef(false);
   lastVisible.current = visible;
+  talkingRef.current = Boolean(talking);
   seen.current ||= visible;
   const [bundle, setBundle] = useState(undefined);
-  const [ready, setReady] = useState(false);
-  const [fallback, setFallback] = useState('');
+  const [status, setStatus] = useState('loading');
+  const ready = status === 'ready';
+  const [fallback, setFallback] = useState(fallbackSrc);
   const lastNod = useRef(-Infinity);
   const lastBrows = useRef(-Infinity);
   const id = agent.id;
   const replay = replayTime !== undefined;
   const replaySeed = replay ? [...id].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 0) : undefined;
+  const hasSavedCharacter = !isHuman && /^character:[a-f0-9]{64}$/.test(agent.avatar ?? '');
 
   useEffect(() => {
     if (!seen.current || leaving) return;
     let active = true;
-    api(`api/agents/${encodeURIComponent(id)}/character`)
-      .then((r) => active && setBundle(r.ok ? (r.json?.data ?? null) : null))
-      .catch(() => active && setBundle(null));
+    const loadBundle = async () => {
+      if (hasSavedCharacter) {
+        try {
+          const r = await api(`api/agents/${encodeURIComponent(id)}/character`);
+          const data = r.ok ? (r.json?.data ?? null) : null;
+          if (data && agent.avatar === `character:${data.assets?.still}`) {
+            const bundle = fitFrame ? await bakeForParticipant(id, true, data).catch(() => data) : data;
+            if (active) setBundle(bundle);
+            return;
+          }
+        } catch {
+          /* fall through to real-time Three.js 3D bake */
+        }
+      }
+      try {
+        const baked = await bakeForParticipant(id, fitFrame);
+        if (active) setBundle(baked);
+      } catch {
+        if (active) setBundle(null);
+      }
+    };
+    void loadBundle();
     return () => {
       active = false;
     };
-  }, [id, seen.current, leaving]);
+  }, [id, hasSavedCharacter, agent.avatar, seen.current, leaving, fitFrame]);
 
   useEffect(() => {
-    setReady(false);
-    setFallback('');
     if (leaving || bundle === undefined) return;
-    if (!bundle || agent.avatar !== `character:${bundle.assets.still}`) {
-      setFallback(agentAvatar(agent));
+    if (!bundle) {
+      setFallback(fallbackSrc || agentAvatar(agent));
+      setStatus('fallback');
       return;
     }
+    setStatus('loading');
     const abort = new AbortController();
     const signal = abort.signal;
-    const assets = Object.fromEntries(
-      Object.entries(bundle.assets).map(([name, hash]) => [name, characterAssetUrl(id, name, hash)])
-    );
+    const assets = bundle.baked
+      ? bundle.assets
+      : Object.fromEntries(
+          Object.entries(bundle.assets).map(([name, hash]) => [name, characterAssetUrl(id, name, hash)])
+        );
     const still = () => {
       if (!signal.aborted) {
         player.current = null;
-        setReady(false);
-        setFallback(assets.still);
+        setFallback(assets.still || fallbackSrc);
+        setStatus('fallback');
       }
     };
     const load = async () => {
@@ -96,17 +155,22 @@ export function CharacterTile({
         const next = await create(canvas.current, {
           ...bundle,
           assets,
+          cameraFrame: fitFrame ? canvas.current.parentElement : undefined,
           quality,
           signal,
           paused: true,
           onError: still,
-          mouthLevel: () => mouthLevel(id),
+          mouthLevel: () =>
+            talkingRef.current
+              ? 0.35 + 0.65 * Math.abs(Math.sin(performance.now() / 85))
+              : (mouthLevel?.(id) ?? 0),
           replaySeed,
         });
         if (signal.aborted) return next.destroy();
         player.current = next;
         next.pause(!lastVisible.current);
-        setReady(true);
+        setStatus('ready');
+        setFallback('');
       } catch {
         still();
       }
@@ -123,7 +187,7 @@ export function CharacterTile({
       player.current?.destroy();
       player.current = null;
     };
-  }, [bundle, id, quality, leaving, replaySeed]);
+  }, [bundle, id, quality, leaving, replaySeed, fitFrame]);
 
   useLayoutEffect(() => {
     player.current?.pause(!visible);
@@ -142,9 +206,9 @@ export function CharacterTile({
     const p = player.current;
     if (replay || !p || !visible || !motion) return;
     if (cue?.phase === 'breath') p.inhale();
-    if (cue?.phase === 'line') p.speak();
+    if (cue?.phase === 'line' || talking) p.speak();
     return () => p.hush();
-  }, [cue, visible, motion, ready, replay]);
+  }, [cue, talking, visible, motion, ready, replay]);
 
   useEffect(() => {
     const p = player.current;
@@ -195,22 +259,26 @@ export function CharacterTile({
     return () => clearTimeout(timer);
   }, [line, visible, motion, ready, leaving, replay]);
 
-  const src = leaving ? agentAvatar(agent) : fallback;
+  const pending = status === 'loading' && !leaving;
+  const src = leaving ? fallbackSrc || agentAvatar(agent) : status === 'fallback' ? fallback || fallbackSrc : '';
   return html`<canvas
-      class="tile-character"
+      class=${fitFrame ? 'tile-character tile-camera-frame' : 'tile-character'}
       ref=${canvas}
       width=${SIZE}
       height=${SIZE}
       hidden=${!ready || leaving}
       aria-hidden="true"
     ></canvas>
+    ${pending &&
+    visible &&
+    html`<span class="tile-avatar-loading" role="status" aria-label="Loading 3D avatar"></span>`}
     ${src &&
     html`<img
-      class="tile-character"
+      class="tile-character tile-character-fallback"
       src=${src}
       alt=""
       onError=${(e) => {
-        const backup = agentAvatar({ ...agent, avatar: '' });
+        const backup = fallbackSrc || agentAvatar({ ...agent, avatar: '' });
         if (e.currentTarget.getAttribute('src') !== backup) e.currentTarget.src = backup;
       }}
     />`}`;

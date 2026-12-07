@@ -31,11 +31,34 @@ import { StaleExpirationMap } from '../../utils/stale-expiration-map.js';
 import { isMultiUserMode } from '../../config/multiuser.js';
 import type { MeetingActivity } from '../meeting-activity.js';
 import type { MeetingService } from '../meeting-service.js';
+import { getAuthUser } from '../route-helpers.js';
 import { agentErrorReply, agentGate } from './agent-routes.js';
 import { asker, humanOnly } from './agent-org-routes.js';
 
 const ReactionSchema = z.object({ emoji: z.enum(['👍', '👏', '❤️', '😂', '🎉', '👀']) }).strict();
 const ActivitySchema = z.object({ clientId: z.string().uuid(), open: z.boolean() }).strict();
+const PresenceSchema = z
+  .object({
+    clientId: z.string().min(4).max(80),
+    open: z.boolean(),
+    name: z.string().trim().min(1).max(80).optional(),
+    role: z.string().trim().max(80).optional(),
+    avatarUrl: z.string().max(400).optional(),
+    typing: z.boolean().optional(),
+    speakingText: z.string().max(240).optional(),
+  })
+  .strict();
+
+export interface MeetingHumanPresence {
+  id: string;
+  username: string;
+  name: string;
+  role?: string;
+  avatarUrl?: string;
+  typing: boolean;
+  speakingText?: string;
+  updatedAt: number;
+}
 const MeetingParams = z.object({ mid: z.string().regex(MEETING_ID_PATTERN) });
 const agentIdSchema = z.string().regex(AGENT_ID_PATTERN);
 const InstructSchema = z.object({ text: z.string().trim().min(1).max(4000), to: agentIdSchema.optional() }).strict();
@@ -56,7 +79,8 @@ export function registerMeetingRoutes(
   app: FastifyInstance,
   meetings: MeetingService,
   broadcastReaction: (reaction: { mid: string; emoji: string }) => void,
-  activity: MeetingActivity
+  activity: MeetingActivity,
+  broadcastPresence?: (presence: { mid: string; users: MeetingHumanPresence[] }) => void
 ): void {
   type W = { Params: { id: string } };
   type M = { Params: { mid: string; action?: string } };
@@ -124,7 +148,73 @@ export function registerMeetingRoutes(
   );
 
   const reactions = new StaleExpirationMap<string, true>({ ttlMs: 1000, refreshOnGet: false });
-  app.addHook('onClose', async () => reactions.dispose());
+  const presenceMap = new StaleExpirationMap<string, MeetingHumanPresence & { mid: string; clientId: string }>({
+    ttlMs: 45_000,
+    refreshOnGet: false,
+  });
+  app.addHook('onClose', async () => {
+    reactions.dispose();
+    presenceMap.dispose();
+  });
+
+  const listPresence = (mid: string): MeetingHumanPresence[] => {
+    const byUser = new Map<string, MeetingHumanPresence>();
+    for (const entry of presenceMap.values()) {
+      if (entry.mid !== mid) continue;
+      const existing = byUser.get(entry.id);
+      if (!existing || entry.updatedAt > existing.updatedAt) {
+        byUser.set(entry.id, {
+          id: entry.id,
+          username: entry.username,
+          name: entry.name,
+          ...(entry.role ? { role: entry.role } : {}),
+          ...(entry.avatarUrl ? { avatarUrl: entry.avatarUrl } : {}),
+          typing: existing ? existing.typing || entry.typing : entry.typing,
+          ...(entry.speakingText ? { speakingText: entry.speakingText } : {}),
+          updatedAt: entry.updatedAt,
+        });
+      }
+    }
+    return [...byUser.values()].sort((a, b) => a.name.localeCompare(b.name));
+  };
+
+  app.get<M>(
+    '/api/meetings/:mid/presence',
+    handle(async (req: FastifyRequest<M>) => {
+      const { mid } = MeetingParams.parse(req.params);
+      return { users: listPresence(mid) };
+    })
+  );
+
+  app.post<M>(
+    '/api/meetings/:mid/presence',
+    handle(async (req: FastifyRequest<M>) => {
+      humanOnly(req, 'joins meeting presence');
+      const { mid } = MeetingParams.parse(req.params);
+      const body = PresenceSchema.parse(req.body ?? {});
+      const { username } = getAuthUser(req);
+      const key = `${mid}:${username}:${body.clientId}`;
+      if (!body.open) {
+        presenceMap.delete(key);
+      } else {
+        presenceMap.set(key, {
+          mid,
+          clientId: body.clientId,
+          id: `user:${username}`,
+          username,
+          name: body.name || username,
+          ...(body.role ? { role: body.role } : {}),
+          ...(body.avatarUrl ? { avatarUrl: body.avatarUrl } : {}),
+          typing: Boolean(body.typing),
+          ...(body.speakingText ? { speakingText: body.speakingText } : {}),
+          updatedAt: Date.now(),
+        });
+      }
+      const users = listPresence(mid);
+      broadcastPresence?.({ mid, users });
+      return { users };
+    })
+  );
 
   app.post<M>('/api/meetings/:mid/react', async (req, reply) => {
     if (!agentGate(req, reply)) return;

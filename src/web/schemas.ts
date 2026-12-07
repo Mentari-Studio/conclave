@@ -2267,11 +2267,12 @@ export const PlanTaskAddSchema = z.object({
 });
 
 /** POST /api/sessions/:id/cpu-limit */
-export const CpuLimitSchema = z.object({
-  cpuLimit: z.number().int().min(0).max(100).optional(),
-  ioClass: z.enum(['idle', 'best-effort', 'realtime']).optional(),
-  ioLevel: z.number().int().min(0).max(7).optional(),
-});
+export const CpuLimitSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    niceValue: z.number().int().min(-20).max(19).optional(),
+  })
+  .strict();
 
 /** PUT /api/execution/model-config */
 export const ModelConfigUpdateSchema = z.record(z.string(), z.unknown());

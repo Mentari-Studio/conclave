@@ -98,7 +98,7 @@ describe('iOS native input served-app wiring (#830)', () => {
   async function setup(echo: boolean) {
     if (page) await page.close();
     page = await context.newPage();
-    await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${baseUrl}/index.html`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => (window as unknown as TestWindow).app?._iosNativeInput, null, { timeout: 30000 });
     await page.evaluate(
       async ({ echo, session }) => {
@@ -479,7 +479,7 @@ describe('iOS native input served-app wiring (#830)', () => {
     const other = await browser.newContext({ hasTouch: true });
     const desktop = await other.newPage();
     try {
-      await desktop.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+      await desktop.goto(`${baseUrl}/index.html`, { waitUntil: 'domcontentloaded' });
       await desktop.waitForFunction(() => (window as unknown as TestWindow).app?._keyCode229Recovery, null, {
         timeout: 30000,
       });

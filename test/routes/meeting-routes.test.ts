@@ -8,6 +8,7 @@ import { clearMeetings, getMeeting } from '../../src/agents/meeting-store.js';
 import { createMeetingActivity } from '../../src/web/meeting-activity.js';
 import { createMeetingService } from '../../src/web/meeting-service.js';
 import { registerMeetingRoutes } from '../../src/web/routes/meeting-routes.js';
+import { getAuthUser } from '../../src/web/route-helpers.js';
 import { resetConclaveDbForTests } from '../../src/agents/conclave-db.js';
 
 let app: FastifyInstance;
@@ -26,6 +27,7 @@ beforeEach(async () => {
   delivered.length = 0;
   app = Fastify({ logger: false });
   app.addHook('onRequest', async (req) => {
+    if (req.headers['x-test-single-owner']) return;
     req.authUser = req.headers['x-test-admin']
       ? { username: 'admin', role: 'admin' }
       : { username: 'member', role: 'user' };
@@ -62,6 +64,27 @@ const say = (sid: string, body: object) =>
   });
 
 describe('meeting routes', () => {
+  it('uses the same single-owner identity for presence and for the signed-in profile', async () => {
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/workspaces/shop/meetings',
+      payload: { topic: 'Presence', mode: 'standup', participants: ['ann'] },
+    });
+    const id = created.json().data.id;
+    // The single-owner path leaves authUser unset, as it does on the profile route.
+    const identity = getAuthUser({} as Parameters<typeof getAuthUser>[0]);
+    const presence = await app.inject({
+      method: 'POST',
+      url: `/api/meetings/${id}/presence`,
+      headers: { 'x-test-single-owner': '1' },
+      payload: { clientId: 'browser-one', open: true },
+    });
+    expect(presence.statusCode).toBe(200);
+    expect(presence.json().data.users).toEqual([
+      expect.objectContaining({ id: `user:${identity.username}`, username: identity.username }),
+    ]);
+  });
+
   it('create, start, agent turn, end', async () => {
     const c = await app.inject({
       method: 'POST',

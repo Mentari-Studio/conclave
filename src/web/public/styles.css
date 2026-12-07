@@ -3306,6 +3306,7 @@ html:not(.tabs-show-detach) .session-tab:not(.detached):not(.tab-show-detach) .t
 }
 
 /* ===== Solo (detached single-session) window chrome ===================== */
+body.terminal-embed .app > .header,
 body.solo-mode .session-tabs,
 body.solo-mode .session-tabs-host,
 body.solo-mode .session-sidebar,
@@ -3360,6 +3361,18 @@ body.solo-mode .btn-lifecycle-log {
 }
 .solo-gone-overlay h2 { margin: 0; font-size: 18px; }
 .solo-gone-overlay p { margin: 0; color: var(--text-muted); font-size: 13px; }
+.solo-gone-overlay button {
+  min-height: 40px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--bg-card, #fff);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.solo-gone-overlay button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 
 /* Mode indicator on session tab */
 .session-tab .tab-mode {
@@ -9927,6 +9940,13 @@ html:is([data-skin="paper-gray"], [data-skin="solarized-light"], [data-skin="cat
 
 .notification-drawer.open {
   transform: translateX(0);
+}
+/* A closed drawer sits off screen but its buttons stayed in the Tab order (focus went to
+   invisible controls). Hide it once the slide-out ends; every open/close path only toggles .open. */
+.notification-drawer:not(.open),
+.approvals-drawer:not(.open) {
+  visibility: hidden;
+  transition: transform 0.2s ease, visibility 0s linear 0.2s;
 }
 
 .notif-drawer-header {

@@ -67,7 +67,8 @@ vi.mock('../../src/templates/claude-md.js', () => ({
   generateClaudeMd: vi.fn(() => '# CLAUDE.md\nGenerated content'),
 }));
 
-vi.mock('../../src/hooks-config.js', () => ({
+vi.mock('../../src/hooks-config.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/hooks-config.js')>()),
   writeHooksConfig: vi.fn(async () => {}),
 }));
 

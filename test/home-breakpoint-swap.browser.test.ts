@@ -49,7 +49,7 @@ describe('home surface follows a fold or unfold without a reload', () => {
   async function open(width: number, height: number): Promise<[BrowserContext, Page]> {
     const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
     const page = await context.newPage();
-    await page.goto(`http://localhost:${server.boundPort}`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`http://localhost:${server.boundPort}/index.html`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => (window as any).app?.terminal, null, { timeout: 30000 });
     // The load selects the one session; Home is where a fold has to swap surfaces.
     await page.waitForFunction(() => (window as any).app?.sessions?.size > 0, null, { timeout: 30000 });
@@ -94,6 +94,9 @@ describe('home surface follows a fold or unfold without a reload', () => {
       await resizeTo(page, 768, 900, TABLET);
       await resizeTo(page, 767, 900, TABLET);
       await resizeTo(page, 600, 900, TABLET);
+      expect(
+        await page.locator('#versionDisplay').evaluate((el) => el.getBoundingClientRect().right)
+      ).toBeLessThanOrEqual(600);
       await resizeTo(page, 599, 900, PHONE);
       await resizeTo(page, 390, 844, PHONE);
       await resizeTo(page, 600, 900, TABLET);

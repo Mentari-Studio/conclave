@@ -74,6 +74,7 @@ export function useMeetingActivity(mid, open) {
 }
 
 function duration(ms) {
+  if (!Number.isFinite(ms)) return '';
   if (ms < 1000) return `${Math.max(0, Math.round(ms))}ms`;
   const s = Math.floor(ms / 1000);
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;

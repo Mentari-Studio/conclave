@@ -271,15 +271,11 @@ export function updateMessage(
     channelGuard(channel);
     return tx((d) => {
       const row = d
-        .prepare('SELECT seq, text, doc FROM messages WHERE ws = ? AND channel = ? AND id = ?')
-        .get(wsId, channel, id) as { seq: number; text: string; doc: string } | undefined;
+        .prepare('SELECT seq, doc FROM messages WHERE ws = ? AND channel = ? AND id = ?')
+        .get(wsId, channel, id) as { seq: number; doc: string } | undefined;
       if (!row) throw new AgentStoreError('Message not found', 'not_found');
       const next = MessageSchema.parse(change(MessageSchema.parse(JSON.parse(row.doc))));
-      if (next.text !== row.text) {
-        // messages_fts is an external-content index with no update trigger: drop the old entry, add the new.
-        d.prepare("INSERT INTO messages_fts(messages_fts, rowid, text) VALUES ('delete', ?, ?)").run(row.seq, row.text);
-        d.prepare('INSERT INTO messages_fts(rowid, text) VALUES (?, ?)').run(row.seq, next.text);
-      }
+      // The messages_au trigger updates the search index in the same transaction.
       d.prepare('UPDATE messages SET text = ?, doc = ? WHERE seq = ?').run(next.text, JSON.stringify(next), row.seq);
       return next;
     });

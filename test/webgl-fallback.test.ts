@@ -38,7 +38,7 @@ describe('WebGL longtask auto-fallback', () => {
     baseUrl = `http://localhost:${server.boundPort}`;
     browser = await chromium.launch({ headless: true });
     page = await browser.newPage();
-    await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${baseUrl}/index.html`, { waitUntil: 'domcontentloaded' });
     // Wait for constants.js + app.js to have loaded — both expose globals.
     await page.waitForFunction(
       () =>

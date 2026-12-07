@@ -98,6 +98,10 @@ describe('hub routes', () => {
       success: true,
       data: { as: req.headers['x-conclave-parent-session'] },
     }));
+    app.delete<{ Params: { id: string } }>('/api/agents/self/reminders/:id', async (req) => ({
+      cancelled: req.params.id,
+      as: req.headers['x-conclave-parent-session'],
+    }));
     registerHubRoutes(app);
     const a = createMember('a');
     const b = createMember('b');
@@ -107,6 +111,13 @@ describe('hub routes', () => {
       app.inject({ method: 'GET', url, headers: { authorization: `Bearer ${token}`, 'x-hub-session': sid } });
     const ok = await call(a.token, '/api/hub/m/proxy/api/agents/self/ping');
     expect(ok.json()).toEqual({ success: true, data: { as: job.sessionId } });
+    const cancelled = await app.inject({
+      method: 'DELETE',
+      url: '/api/hub/m/proxy/api/agents/self/reminders/audit-reminder',
+      headers: { authorization: `Bearer ${a.token}`, 'x-hub-session': job.sessionId },
+    });
+    expect(cancelled.statusCode).toBe(200);
+    expect(cancelled.json()).toEqual({ cancelled: 'audit-reminder', as: job.sessionId });
     expect((await call(b.token, '/api/hub/m/proxy/api/agents/self/ping')).statusCode).toBe(403);
     expect((await call(a.token, '/api/hub/m/proxy/api/sessions')).statusCode).toBe(403);
     expect((await call('amm_bad', '/api/hub/m/proxy/api/agents/self/ping')).statusCode).toBe(401);

@@ -15,6 +15,7 @@ import {
 } from '../src/agents/agent-store.js';
 import { createRouteTestHarness } from './routes/_route-test-utils.js';
 import { registerAgentRoutes } from '../src/web/routes/agent-routes.js';
+import { db } from '../src/agents/conclave-db.js';
 
 describe('agent store', () => {
   it('slugifies names into ids', () => {
@@ -50,6 +51,29 @@ describe('agent store', () => {
 });
 
 describe('agent routes', () => {
+  it('lists and updates saved agents that carry legacy MCP server ids', async () => {
+    const { app } = await createRouteTestHarness(registerAgentRoutes);
+    try {
+      const agent = await createAgent({ name: 'Legacy MCP agent' });
+      const mcpServers = ['docs-search'];
+      db()
+        .prepare('UPDATE agents SET doc = ? WHERE id = ?')
+        .run(JSON.stringify({ ...agent, mcpServers }), agent.id);
+
+      const listed = await app.inject({ method: 'GET', url: '/api/agents' });
+      expect(listed.json().data).toContainEqual(expect.objectContaining({ id: agent.id }));
+
+      const url = `/api/agents/${agent.id}`;
+      const updated = await app.inject({ method: 'PATCH', url, payload: { role: 'Reviewer' } });
+      expect(updated.statusCode).toBe(200);
+      expect(await getAgent(agent.id)).toMatchObject({ role: 'Reviewer', mcpServers });
+      const unsupported = await app.inject({ method: 'PATCH', url, payload: { mcpServers: [] } });
+      expect(unsupported.statusCode).toBe(400);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('CRUD through the API with the envelope', async () => {
     const { app } = await createRouteTestHarness(registerAgentRoutes);
     const created = await app.inject({

@@ -54,7 +54,7 @@ describe('in-document links in the markdown File Viewer', () => {
     // Reduced motion makes the scroll instant (the code uses behavior 'auto' for it), so the
     // position can be read right after the click instead of racing a smooth-scroll animation.
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.goto(`http://localhost:${server.boundPort}`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`http://localhost:${server.boundPort}/index.html`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => (window as any).app?.terminal, null, { timeout: 30000 });
     const sessionId = await page.evaluate(async (workingDir) => {
       const res = await fetch('/api/sessions', {

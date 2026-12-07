@@ -20,7 +20,7 @@ describe('Command-K agent arrow keys in Chromium', () => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     try {
-      await page.goto(`http://127.0.0.1:${server.boundPort}`, { waitUntil: 'domcontentloaded' });
+      await page.goto(`http://127.0.0.1:${server.boundPort}/index.html`, { waitUntil: 'domcontentloaded' });
       await page.waitForFunction(() => (window as any).app?.openCommandPalette);
       await page.waitForTimeout(3500);
       await page.evaluate(() => {

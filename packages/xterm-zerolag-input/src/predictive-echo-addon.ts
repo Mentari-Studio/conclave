@@ -217,6 +217,7 @@ export class PredictiveEchoAddon implements XtermAddon {
         this._cursorOffRowSince = null;
       }
       const anchor = this._anchor!;
+      if (anchor.row !== buf.cursorY) return false;
       const last = this._outstanding[this._outstanding.length - 1];
       const offset = last ? last.offsetCells + last.width : 0;
       const col = anchor.col + offset;
@@ -339,18 +340,32 @@ export class PredictiveEchoAddon implements XtermAddon {
     const anchor = this._anchor!;
     const now = performance.now();
 
-    // Off-row grace: transient cursor excursions (repaints park the cursor
-    // elsewhere mid-frame) are tolerated; a sustained move means the composer
-    // relocated or the user navigated, so predictions are stale.
+    // A repaint may move the composer. Follow it only when the new row is
+    // eligible and its echoed prefix ends exactly at the cursor.
     if (buf.cursorY !== anchor.row) {
-      this._cursorOffRowSince ??= now;
-      if (now - this._cursorOffRowSince > this._options.cursorGraceMs) {
-        this.clearPredictions();
+      if (this._predictWhen?.(t) && this._echoEndsAtCursor(buf.cursorY, buf.cursorX, anchor.col)) {
+        anchor.row = buf.cursorY;
+        const dims = getCellDimensions(t);
+        for (const rec of this._outstanding) {
+          const span = this._spans.get(rec.seq);
+          if (span && dims) span.style.top = `${anchor.row * dims.height}px`;
+          rec.snapshot = this._readCell(anchor.row, anchor.col + rec.offsetCells);
+          rec.mismatches = 0;
+        }
+      } else {
+        this._cursorOffRowSince ??= now;
+        if (this._container) this._container.style.visibility = 'hidden';
+        if (
+          now - this._cursorOffRowSince > this._options.cursorGraceMs ||
+          now - this._outstanding[0].sentAt >= this._options.ttlMs
+        ) {
+          this.clearPredictions();
+        }
         return;
       }
-    } else {
-      this._cursorOffRowSince = null;
     }
+    this._cursorOffRowSince = null;
+    if (this._container) this._container.style.visibility = '';
 
     // Confirm loop: PREFIX-ONLY, and only with the cursor advanced past the
     // record. Cell match alone is not enough: the predicted char may equal
@@ -406,6 +421,15 @@ export class PredictiveEchoAddon implements XtermAddon {
     }
   }
 
+  private _echoEndsAtCursor(row: number, cursorX: number, anchorCol: number): boolean {
+    for (const rec of this._outstanding) {
+      const col = anchorCol + rec.offsetCells;
+      if (col + rec.width > cursorX || this._readCell(row, col) !== rec.char) return false;
+      if (col + rec.width === cursorX) return true;
+    }
+    return false;
+  }
+
   private _dropFrom(index: number): void {
     const dropped = this._outstanding.splice(index);
     for (const rec of dropped) removePredictionSpan(this._spans, rec.seq);
@@ -415,6 +439,7 @@ export class PredictiveEchoAddon implements XtermAddon {
   private _resetRun(): void {
     this._anchor = null;
     this._cursorOffRowSince = null;
+    if (this._container) this._container.style.visibility = '';
     if (this._ttlTimer !== null) {
       clearTimeout(this._ttlTimer);
       this._ttlTimer = null;

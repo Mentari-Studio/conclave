@@ -22,6 +22,22 @@ const dr = (g, P, s, dx = 0, dy = 0) =>
 const inset = (g, P, s) =>
   s && g.drawImage(P.img, s[0] + 2, s[1] + 2, s[2] - 4, s[3] - 4, s[4] + 2, s[5] + 2, s[2] - 4, s[3] - 4);
 const PIV = [S / 2, S * 0.555];
+
+const frameWidth = (g) => (S * g.canvas.width) / g.canvas.height;
+const projectedWidth = (room) => (room.width && room.height ? (S * room.width) / room.height : S);
+
+function beginFrame(g, room, yaw = 0) {
+  const width = frameWidth(g);
+  const scale = g.canvas.height / S;
+  g.clearRect(0, 0, g.canvas.width, g.canvas.height);
+  g.save();
+  g.scale(scale, scale);
+  const roomWidth = projectedWidth(room);
+  if (roomWidth > S) g.drawImage(room, (width - roomWidth) / 2, 0, roomWidth, S);
+  else g.drawImage(room, (width - S) / 2 - yaw * 8 - 4, -4, S + 8, S + 8);
+  g.translate((width - S) / 2, 0);
+}
+
 function draw(a, now, dt) {
   const s = now / 1000;
   if (a.typeAt && now >= a.typeAt) {
@@ -131,8 +147,7 @@ function paint(a, now, ev, hop) {
     yf = 6 + a.yaw.v / 0.065 - hi,
     h2 = a.quality === 'ultra' && a.pit.v <= 0.2 && Math.abs(yf) > 0.05 ? P.heads[hi + Math.sign(yf)] : null,
     hB = h2 && hi + Math.sign(yf) >= 0 && hi + Math.sign(yf) <= 12 ? h2 : null;
-  g.clearRect(0, 0, S, S);
-  g.drawImage(P.room, -a.yaw.v * 8 - 4, -4, S + 8, S + 8);
+  beginFrame(g, P.room, a.yaw.v);
   const by = br * 1.5 - hop,
     sy = 1 + a.sq.v * 0.04 + br * 0.006,
     sx = 1 - a.sq.v * 0.03;
@@ -233,6 +248,7 @@ function paint(a, now, ev, hop) {
       g.restore();
     }
   }
+  g.restore();
 }
 
 function drawReplay(a, time, pose, cue) {
@@ -249,11 +265,12 @@ function drawReplay(a, time, pose, cue) {
 
 export function drawStill(g, layout, img, room) {
   const head = layout.heads[6];
-  g.clearRect(0, 0, S, S);
-  g.drawImage(room, -4, -4, S + 8, S + 8);
-  for (const part of [head.k, layout.body, head.f, head.b]) dr(g, { img }, part);
-  dr(g, { img }, layout.desk, 0, 2);
-  for (const arm of layout.arm) dr(g, { img }, arm.rest[0]);
+  const P = { ...layout, img };
+  beginFrame(g, room);
+  for (const part of [head.k, P.body, head.f, head.b]) dr(g, P, part);
+  dr(g, P, P.desk, 0, 2);
+  for (const arm of P.arm) dr(g, P, arm.rest[0]);
+  g.restore();
 }
 
 const players = new Set();
@@ -339,18 +356,41 @@ const loadImage = async (url) => {
 
 export async function create(
   canvas,
-  { assets, layout, recipe, quality, signal, paused = false, onError, mouthLevel, replaySeed }
+  { assets, layout, recipe, quality, signal, paused = false, onError, mouthLevel, replaySeed, cameraFrame }
 ) {
   const g = canvas.getContext('2d');
   if (!g) throw new Error('Character preview needs Canvas 2D.');
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const animate = QUALITY[quality] && !motion.matches;
-  const still = async () => {
-    const img = await loadImage(assets.still);
-    if (!signal?.aborted) g.drawImage(img, 0, 0, S, S);
+  const layers = animate || cameraFrame ? await Promise.all([loadImage(assets.sheet), loadImage(assets.room)]) : null;
+  const followFrame = (redraw) => {
+    if (!cameraFrame || signal?.aborted) return;
+    const resize = () => {
+      const { clientWidth, clientHeight } = cameraFrame;
+      if (!clientWidth || !clientHeight) return;
+      const height = Math.max(1, Math.min(S, Math.round(clientHeight * devicePixelRatio)));
+      const width = Math.max(
+        1,
+        Math.round(height * Math.min(clientWidth / clientHeight, projectedWidth(layers[1]) / S))
+      );
+      if (canvas.width === width && canvas.height === height) return;
+      canvas.width = width;
+      canvas.height = height;
+      redraw();
+    };
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(cameraFrame);
+    return () => observer.disconnect();
   };
   if (!animate) {
-    await still();
+    const img = layers ? null : await loadImage(assets.still);
+    const still = () => {
+      if (layers) drawStill(g, layout, ...layers);
+      else g.drawImage(img, 0, 0, S, S);
+    };
+    if (!signal?.aborted) still();
+    const stopFollowingFrame = followFrame(still);
     const noop = () => {};
     return {
       setState: noop,
@@ -362,12 +402,12 @@ export async function create(
       nod: noop,
       brows: noop,
       pause: noop,
-      destroy: noop,
+      destroy: stopFollowingFrame ?? noop,
     };
   }
 
-  const img = await loadImage(assets.sheet);
-  const room = await loadImage(assets.room);
+  const [img, room] = layers;
+  let lastReplayFrame;
   const a = {
     g,
     P: { ...layout, img, room },
@@ -414,6 +454,7 @@ export async function create(
   };
   const destroy = () => {
     stop();
+    stopFollowingFrame?.();
     motion.removeEventListener('change', onMotion);
   };
   a.fail = () => {
@@ -436,10 +477,15 @@ export async function create(
     onMotion();
     motion.addEventListener('change', onMotion);
   }
+  const stopFollowingFrame = followFrame(() => {
+    if (lastReplayFrame && !motion.matches) drawReplay(a, ...lastReplayFrame);
+    else drawStill(g, layout, img, room);
+  });
   return {
     renderAt: (time, pose, cue) => {
       if (document.hidden || motion.matches) return;
       try {
+        lastReplayFrame = [time, pose, cue];
         drawReplay(a, time, pose, cue);
       } catch {
         a.fail();

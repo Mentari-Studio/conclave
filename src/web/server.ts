@@ -300,6 +300,7 @@ import {
   registerWebhookRoutes,
   registerDiscordRoutes,
   registerDoctorRoutes,
+  registerSecurityRoutes,
   registerCustomModelRoutes,
   refreshAllCustomModelHosts,
   readCustomModelEndpointsEnabled,
@@ -1241,6 +1242,7 @@ export class WebServer extends EventEmitter {
       '/home',
       '/assistant',
       '/support',
+      '/safety',
       '/w/*',
       '/activity',
       '/tasks',
@@ -1516,6 +1518,17 @@ export class WebServer extends EventEmitter {
       if (!req.url.startsWith('/api') && isLostWebviewFrameNavigation(req)) return sendLostWebviewFramePage(reply);
       if (req.url.startsWith('/api')) {
         return reply.code(404).send(createErrorResponse(ApiErrorCode.NOT_FOUND, notFound));
+      }
+      const destination = req.headers['sec-fetch-dest'];
+      // Classic Terminal's service worker re-fetches every navigation with `fetch(request)`,
+      // which arrives as `Sec-Fetch-Dest: empty` but keeps the browser's HTML Accept header.
+      // Without the `empty` case, any unknown URL opened after a Classic visit rendered raw JSON.
+      if (
+        (req.method === 'GET' || req.method === 'HEAD') &&
+        (destination === 'document' ||
+          ((!destination || destination === 'empty') && req.headers.accept?.includes('text/html')))
+      ) {
+        return this.sendConclaveShell(reply.code(404));
       }
       return reply.code(404).send({ message: notFound, error: 'Not Found', statusCode: 404 });
     });
@@ -1868,7 +1881,13 @@ export class WebServer extends EventEmitter {
         authorize: (req, reply) => meetingCameraAuthorization(req, reply, authState),
         basePath: this.basePath,
       });
-      registerMeetingRoutes(this.app, meetings, (e) => this.broadcast(SseEvent.MeetingReaction, e), activity);
+      registerMeetingRoutes(
+        this.app,
+        meetings,
+        (e) => this.broadcast(SseEvent.MeetingReaction, e),
+        activity,
+        (e) => this.broadcast(SseEvent.MeetingPresence, e)
+      );
       // Support agent (BRAINSTORM W): changes Conclave's own source in a worktree; live only on Apply.
       {
         const repo = findRepoRoot();
@@ -1996,6 +2015,7 @@ export class WebServer extends EventEmitter {
       void this.discordBridge.ensureLoaded().catch(() => undefined);
     }
     registerDoctorRoutes(this.app);
+    registerSecurityRoutes(this.app);
     registerCustomModelRoutes(this.app);
     registerCliRegistryRoutes(this.app);
     registerLocalModelRoutes(this.app, ctx);

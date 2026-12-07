@@ -126,6 +126,11 @@ export const AgentProfileSchema = z
       .object({ snapshotChars: z.number().int().min(500).max(100_000).optional() })
       .strict()
       .default({}),
+    /** Older profiles stored MCP catalog ids here. Keep them readable and preserve the ids on save. */
+    mcpServers: z
+      .array(z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/))
+      .max(50)
+      .optional(),
     createdAt: z.number(),
     updatedAt: z.number(),
   })
@@ -134,10 +139,15 @@ export const AgentProfileSchema = z
 export type AgentProfile = z.infer<typeof AgentProfileSchema>;
 
 /** Body of POST /api/agents: everything but the server-owned fields; id derived from name when absent. */
-export const AgentCreateSchema = AgentProfileSchema.omit({ createdAt: true, updatedAt: true })
+export const AgentCreateSchema = AgentProfileSchema.omit({ createdAt: true, updatedAt: true, mcpServers: true })
   .partial({ id: true })
   .strict();
-export const AgentUpdateSchema = AgentProfileSchema.omit({ id: true, createdAt: true, updatedAt: true })
+export const AgentUpdateSchema = AgentProfileSchema.omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+  mcpServers: true,
+})
   .partial()
   .strict();
 

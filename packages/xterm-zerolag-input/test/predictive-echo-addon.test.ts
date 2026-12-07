@@ -244,6 +244,32 @@ describe('PredictiveEchoAddon', () => {
     expect(spansOf(mock)).toHaveLength(0);
   });
 
+  it('follows the composer only after the moved row echoes a prefix at the cursor', async () => {
+    addon.setPredictWhen(() => true);
+    addon.predictChar('h');
+    addon.predictChar('i');
+
+    mock.setLine(0, '  xx');
+    mock.setLine(1, '› Ask Codex');
+    mock.setCursor(2, 1);
+    addon.reconcile();
+    addon.reconcile();
+    expect(addon.state.outstanding).toBe(2);
+    expect(spansOf(mock)[0].parentElement?.style.visibility).toBe('hidden');
+
+    mock.setLine(1, '› h');
+    mock.setCursor(3, 1);
+    addon.reconcile();
+    expect(addon.state).toMatchObject({ outstanding: 1, confirmedTotal: 1, droppedTotal: 0 });
+    expect(spansOf(mock)[0].style.top).toBe('17px');
+    expect(spansOf(mock)[0].parentElement?.style.visibility).toBe('');
+
+    mock.setLine(1, '› hi');
+    mock.setCursor(4, 1);
+    addon.reconcile();
+    expect(addon.state).toMatchObject({ outstanding: 0, confirmedTotal: 2, droppedTotal: 0 });
+  });
+
   it('viewportY !== baseY clears predictions (scrolled up)', async () => {
     addon.predictChar('a');
     mock.setScroll(0, 5); // user scrolled: viewport pinned above baseY

@@ -31,6 +31,7 @@ import { probePathKind } from './utils/bounded-path-probe.js';
 import { DISCORD_RECEIVED_DIR } from './web/paste-image-gc.js';
 import WebSocket from 'ws';
 import { DiscordReplyDedupe } from './discord-reply-dedupe.js';
+import { redactSecrets } from './security/secret-redactor.js';
 import { WEBHOOK_SCOPES, type WebhookUrgency } from './types/push.js';
 import {
   DISCORD_ON_DELETE,
@@ -365,7 +366,7 @@ export interface DiscordPost {
 export function buildPost(msg: DiscordMessage, cfg: DiscordConfig, explicitUrgent = false): DiscordPost {
   const ping = shouldPing(cfg.pingMode, msg.urgency, explicitUrgent) ? cfg.allowedUserIds : [];
   const mentions = ping.map((id) => `<@${id}>`).join(' ');
-  const head = `${mentions ? `${mentions} ` : ''}**${clip(msg.title, 120)}**`;
+  const head = `${mentions ? `${mentions} ` : ''}**${clip(redactSecrets(msg.title), 120)}**`;
   // Built here, not by the caller, so the screen is only read for a post that is really going out.
   let tailText: string | undefined;
   try {
@@ -373,9 +374,11 @@ export function buildPost(msg: DiscordMessage, cfg: DiscordConfig, explicitUrgen
   } catch {
     tailText = undefined;
   }
-  const fence = tailText?.trim() ? `\n\`\`\`\n${tailText.trim().replace(/```/g, "'''")}\n\`\`\`` : '';
+  const safeTail = tailText ? redactSecrets(tailText) : undefined;
+  const fence = safeTail?.trim() ? `\n\`\`\`\n${safeTail.trim().replace(/```/g, "'''")}\n\`\`\`` : '';
   const host = msg.host ? ` (${clip(msg.host, 60)})` : '';
-  const content = clip(`${head}${host}${msg.body ? `\n${msg.body}` : ''}${fence}`, MAX_CONTENT);
+  const safeBody = msg.body ? redactSecrets(msg.body) : '';
+  const content = clip(`${head}${host}${safeBody ? `\n${safeBody}` : ''}${fence}`, MAX_CONTENT);
   // Agent output and session names must not be able to @everyone the server; only the allowlisted ids ping.
   return { content, allowed_mentions: { parse: [], users: ping } };
 }

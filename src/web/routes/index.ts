@@ -40,6 +40,7 @@ export { registerConfigBackupRoutes, runConfigBackup } from './config-backup-rou
 export { registerWebhookRoutes } from './webhook-routes.js';
 export { registerDiscordRoutes } from './discord-routes.js';
 export { registerDoctorRoutes } from './doctor-routes.js';
+export { registerSecurityRoutes } from './security-routes.js';
 export {
   registerCustomModelRoutes,
   refreshAllCustomModelHosts,

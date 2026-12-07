@@ -1465,8 +1465,62 @@ program
       console.log(JSON.stringify(renderJson(results, host.environment), null, 2));
     } else {
       console.log(renderTable(results, host.environment, DOCTOR_STYLE));
+      const { verifySafetyNetReady } = await import('./security/audit.js');
+      const sn = verifySafetyNetReady();
+      console.log(
+        sn.active
+          ? `\nSafety Net: ACTIVE (${sn.wrappers.length} universal CLI wrappers verified, fail-closed startup gate ON)`
+          : `\nSafety Net: WARNING (${sn.error ?? 'not initialized'}) — run \`conclave security audit\` or start a session to repair`
+      );
     }
     process.exit(computeExitCode(results));
+  });
+
+const securityCmd = program.command('security').description('Security posture audit and prompt-injection scanning');
+
+securityCmd
+  .command('audit')
+  .description('Audit Conclave state permissions, safe-bin wrappers, policy posture, and (--deep) context/skills')
+  .option('--deep', 'Also scan workspace context files and installed skills for prompt injection / bytecode')
+  .option('--dir <path>', 'Workspace directory to scan in --deep mode', process.cwd())
+  .option('--json', 'Output structured JSON')
+  .action(async (options) => {
+    const { runSecurityAudit, formatSecurityAuditReport } = await import('./security/audit.js');
+    const report = runSecurityAudit({
+      workingDir: options.dir,
+      deep: Boolean(options.deep),
+    });
+    if (options.json) {
+      console.log(JSON.stringify(report, null, 2));
+    } else {
+      console.log(formatSecurityAuditReport(report));
+    }
+    process.exit(report.ok ? 0 : 1);
+  });
+
+securityCmd
+  .command('scan [dir]')
+  .description('Scan workspace context files (AGENTS.md, CLAUDE.md, etc.) and skills for prompt injection')
+  .option('--json', 'Output structured JSON')
+  .action(async (dir, options) => {
+    const { scanWorkspaceContextFiles, scanSkillsDirectory } = await import('./security/context-scanner.js');
+    const targetDir = dir || process.cwd();
+    const contextFindings = scanWorkspaceContextFiles(targetDir);
+    const skillsScan = scanSkillsDirectory(targetDir);
+    const findings = [...contextFindings, ...skillsScan.findings];
+    const deduped = findings.filter(
+      (f, idx) => findings.findIndex((o) => o.file === f.file && o.rule === f.rule) === idx
+    );
+    if (options.json) {
+      console.log(JSON.stringify({ targetDir, scannedFiles: skillsScan.scannedFiles, findings: deduped }, null, 2));
+    } else if (deduped.length === 0) {
+      console.log(`PASS: Scanned ${skillsScan.scannedFiles} files in ${targetDir}, no findings.`);
+    } else {
+      for (const f of deduped) {
+        console.log(`[${f.severity.toUpperCase()}] ${f.rule}: ${f.detail} (${f.file})`);
+      }
+    }
+    process.exit(deduped.length === 0 ? 0 : 1);
   });
 
 export { program };

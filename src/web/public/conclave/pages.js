@@ -7,7 +7,7 @@
 import { html, useEffect, useState } from './vendor/htm-preact-standalone-3.1.1.js';
 import { api, errorText } from './api.js';
 import { ActionStatus, actionRequest, Empty, PageHead, usePageAction } from './page-controls.js';
-import { BASE, link, navigate } from './router.js';
+import { BASE, link, markSaved, navigate } from './router.js';
 import { subscribe } from './events.js';
 import { NOTIFY0, refreshNotifyPrefs } from './notify.js';
 import { agentAvatar } from './workspaces.js';
@@ -65,9 +65,22 @@ function useApi(path, deps = []) {
 function useQueryTab(param, fallback, allowed) {
   const read = () => {
     const v = new URLSearchParams(location.search).get(param);
-    return v && (!allowed || allowed.includes(v)) ? v : fallback;
+    if (!v) return fallback;
+    if (!allowed) return v;
+    // `?tab=memory` and `?tab=Memory` are the same tab; anything else falls back.
+    return allowed.find((a) => a.toLowerCase() === v.toLowerCase()) ?? fallback;
   };
   const [val, setVal] = useState(read);
+  // Keep the address bar honest: an unknown or differently cased tab is rewritten to the shown one.
+  useEffect(() => {
+    const u = new URL(location.href);
+    const raw = u.searchParams.getAll(param);
+    const want = val === fallback ? [] : [val];
+    if (raw.length === want.length && raw.every((r, i) => r === want[i])) return;
+    u.searchParams.delete(param);
+    if (want.length) u.searchParams.set(param, val);
+    history.replaceState(null, '', u.pathname + u.search);
+  }, []);
   const set = (next) => {
     setVal(next);
     const u = new URL(location.href);
@@ -170,7 +183,11 @@ function ApprovalCard({ a, onDone }) {
               <button class="btn small" disabled=${!!action.busy} onClick=${() => answer({ action: 'deny' })}>
                 Deny
               </button>`}
-      <a class="btn small" href=${BASE + 'session/' + enc(a.sessionId)} target="_blank" rel="noopener"
+      <a
+        class=${'btn small' + (a.answerInTerminal ? ' primary' : '')}
+        href=${BASE + 'session/' + enc(a.sessionId)}
+        target="_blank"
+        rel="noopener"
         >Open its terminal</a
       >
       <button class="btn small" disabled=${!!action.busy} onClick=${() => respond('dismiss', {})}>Dismiss</button>
@@ -281,9 +298,11 @@ export function ActivityPage() {
       ? html`<ul class="pg-cards">
           ${items.map((a) => html`<${ApprovalCard} key=${a.id} a=${a} onDone=${reloadAppr} />`)}
         </ul>`
-      : html`<${Empty} title="Nothing waits for your approval">
-          Approvals from agents across your workspaces appear here.
-        <//>`)}
+      : due.length || later.length || feed.length
+        ? html`<p class="pg-none">Nothing waits for your approval.</p>`
+        : html`<${Empty} title="Nothing waits for your approval">
+            Approvals from agents across your workspaces appear here.
+          <//>`)}
     ${(due.length > 0 || later.length > 0) &&
     html`<h2>Reminders</h2>
       <ul class="list">
@@ -633,6 +652,9 @@ function NewAgent({ onDone, canCancel = true }) {
 }
 
 /** Agents: the list in its own column (search, new agent, backup), one agent's page beside it. */
+/** "Lead: Turns the user's request into tasks…" → "Lead", for lists and pickers. */
+const roleTitle = (role) => role.split(':')[0].trim();
+
 export function AgentsPage({ id, tab }) {
   const [list, , reload, raw] = useAgents();
   const [q, setQ] = useState('');
@@ -641,12 +663,31 @@ export function AgentsPage({ id, tab }) {
     `${a.name} ${a.role ?? ''} ${a.preferredCli ?? ''}`.toLowerCase().includes(q.toLowerCase())
   );
   const cur = id ?? list[0]?.id;
-  return html`<div class="pg-two">
+  const missing = id && Array.isArray(raw) && !list.some((a) => a.id === id);
+  return html`<div class="pg-two pg-agents">
     <${SideNav}
       label="Agents"
       title="Agents"
       action=${html`<button class="btn small primary" onClick=${() => setAdding(true)}>New agent</button>`}
     >
+      ${(raw === null || list.length > 0) &&
+      html`<div class="field pg-section-picker">
+        <label for="agent-picker">Agent</label>
+        <select
+          id="agent-picker"
+          disabled=${raw === null}
+          value=${adding ? '' : (cur ?? '')}
+          onChange=${(e) => {
+            setAdding(false);
+            navigate('/agents/' + enc(e.currentTarget.value));
+          }}
+        >
+          <option value="" disabled>Select an agent</option>
+          ${list.map(
+            (a) => html`<option key=${a.id} value=${a.id}>${a.name}${a.role ? ' · ' + roleTitle(a.role) : ''}</option>`
+          )}
+        </select>
+      </div>`}
       <input
         class="pg-nav-search"
         type="search"
@@ -672,7 +713,7 @@ export function AgentsPage({ id, tab }) {
                 <img class="av" src=${agentAvatar(a)} alt="" width="32" height="32" />
                 <span class="grow"
                   ><span class="name">${a.name}</span
-                  ><span class="sub">${a.role ? `${a.role} · ` : ''}${a.preferredCli}</span></span
+                  ><span class="sub">${a.role ? `${roleTitle(a.role)} · ` : ''}${a.preferredCli}</span></span
                 >
               </a>
             </li>`
@@ -682,8 +723,8 @@ export function AgentsPage({ id, tab }) {
       <${Backup} reload=${reload} />
     <//>
     <main class="pg-main">
-      ${raw === null
-        ? loading(raw)
+      ${raw === null || raw.error
+        ? loading(raw) || failed(raw)
         : adding || !list.length
           ? html`<${NewAgent}
               canCancel=${list.length > 0}
@@ -692,7 +733,15 @@ export function AgentsPage({ id, tab }) {
                 reload();
               }}
             />`
-          : cur && html`<${AgentDetail} key=${cur} id=${cur} initialTab=${tab} onChanged=${reload} />`}
+          : missing
+            ? html`<${PageHead}
+                  title="Agent not found"
+                  lead="It may have been renamed or removed. Pick one from the list, or make a new agent."
+                />
+                <div class="pg-actions">
+                  <a class="btn primary" href=${BASE + 'agents'} onClick=${link('/agents')}>Back to Agents</a>
+                </div>`
+            : cur && html`<${AgentDetail} key=${cur} id=${cur} initialTab=${tab} onChanged=${reload} />`}
     </main>
   </div>`;
 }
@@ -707,11 +756,11 @@ function AgentOverview({ a, onSaved, onAppearanceSaved }) {
     </section>`;
 }
 
-function AgentActivityTab({ a, agentId }) {
+function AgentActivityTab({ a }) {
   return html`<div class="stack">
     <${AgentGoals} a=${a} />
     <${AgentSessions} a=${a} />
-    <${AgentUsage} agentId=${agentId} />
+    <${AgentUsage} a=${a} />
   </div>`;
 }
 
@@ -1209,23 +1258,24 @@ function AgentDetail({ id, initialTab, onChanged }) {
         ${a.role && html`<p class="lead">${a.role}</p>`}
         <${AgentRoles} a=${a} />
       </div>
-      <button
-        class="btn"
-        title="Assign a background task the agent finishes on its own"
-        onClick=${() => setTab('Activity')}
-      >
-        Give a goal
-      </button>
-      <button
-        class="btn primary"
-        title="Open a live interactive chat and terminal with this agent"
-        disabled=${!!action.busy}
-        onClick=${start}
-      >
-        ${action.busy || 'Start session'}
-      </button>
+      <div class="pg-actions pg-agent-actions">
+        <button
+          class="btn"
+          title="Assign a background task the agent finishes on its own"
+          onClick=${() => setTab('Activity')}
+        >
+          Give a goal
+        </button>
+        <button
+          class="btn primary"
+          title="Open a live interactive chat and terminal with this agent"
+          disabled=${!!action.busy}
+          onClick=${start}
+        >
+          ${action.busy || 'Start session'}
+        </button>
+      </div>
     </div>
-    <p class="hint">Give a goal to assign work, or start a session to work with the agent directly.</p>
     <${ActionStatus} action=${action} />
     <${Tabs} tabs=${AGENT_TABS} tab=${tab} setTab=${setTab} label=${a.name} />
     <div class="pg-detail">
@@ -1233,7 +1283,6 @@ function AgentDetail({ id, initialTab, onChanged }) {
         <${Body}
           key=${tab}
           a=${a}
-          agentId=${a.id}
           onSaved=${reload}
           onAppearanceSaved=${() => {
             reload();
@@ -1335,16 +1384,21 @@ function SkillFile({ s, file }) {
 
 /** A skill that waits for the user's OK: what it says, why the scan held it, and the three answers. */
 function WaitingCard({ s, reload, action }) {
-  const [edit, setEdit] = useState(null); // { description, body } while editing
-  const [v] = useApi(`api/agents/${enc(s.agent.id)}/skills/${enc(s.name)}`, [s.name]);
+  const path = `api/agents/${enc(s.agent.id)}/skills/${enc(s.name)}`;
+  const [open, setOpen] = useState(false);
+  const [edit, setEdit] = useState(null);
+  const [v, reloadDetail] = useApi(open ? path : null, [open, path, s.version]);
   const { state } = skillActions(s, reload, action);
+  const fields = edit ?? v;
+  const dirty = !!edit && (edit.description !== v?.description || edit.body !== v?.body);
   const saveEdit = () =>
     action.run('Saving…', async () => {
       await actionRequest(
-        `api/agents/${enc(s.agent.id)}/skills/${enc(s.name)}`,
+        path,
         { method: 'PATCH', body: edit },
         'Check the description and skill text, then try again.'
       );
+      await reloadDetail();
       setEdit(null);
       await reload();
       return `Saved ${s.name}. Review it before approving.`;
@@ -1352,50 +1406,57 @@ function WaitingCard({ s, reload, action }) {
   return html`<li class="pg-card">
     <div class="pg-card-head">
       <strong>${s.name}</strong><span class="meta">${s.shared ? 'shared' : s.agent.name} · v${s.version}</span>
-      <span class=${'badge ' + (s.blocked ? 'state-failed' : 'state-done')}
-        >${s.blocked ? 'Scan: held' : 'Scan: clean'}</span
-      >
+      <span class=${'badge ' + (s.blocked ? 'state-failed' : 'state-done')}>
+        ${s.blocked ? 'Scan held' : 'Scan clean'}
+      </span>
     </div>
     <p class="meta">${s.description}</p>
     ${s.blocked && html`<p class="pg-note">${s.blocked}</p>`}
-    ${edit
-      ? html`<div class="field">
-            <label>Description</label
-            ><input value=${edit.description} onInput=${(e) => setEdit({ ...edit, description: e.target.value })} />
-          </div>
-          <div class="field">
-            <label>Skill</label
-            ><textarea
-              rows="12"
-              value=${edit.body}
-              onInput=${(e) => setEdit({ ...edit, body: e.target.value })}
-            ></textarea>
-          </div>
-          <div class="pg-actions">
-            <button class="btn small primary" disabled=${!!action.busy} onClick=${saveEdit}>Save changes</button
-            ><button class="btn small" onClick=${() => setEdit(null)}>Cancel</button>
-          </div>`
-      : v &&
-        !v.error &&
-        html`<details>
-            <summary>Read it</summary>
-            <pre class="pg-pre">${v.body}</pre>
-          </details>
-          ${(v.files ?? []).map((f) => html`<${SkillFile} key=${f} s=${s} file=${f} />`)}`}
-    ${!edit &&
-    html`<div class="pg-actions">
-      <button class="btn small primary" disabled=${!!action.busy} onClick=${() => state({ status: 'active' })}>
-        Approve
+    <div class="pg-actions">
+      <button class="btn small" aria-expanded=${open} onClick=${() => setOpen(!open)}>
+        ${open ? 'Hide review' : 'Read and edit'}
       </button>
-      <button
-        class="btn small"
-        disabled=${!v || v.error || !!action.busy}
-        onClick=${() => setEdit({ description: s.description, body: v.body })}
-      >
-        Edit
-      </button>
-      <button class="btn small" disabled=${!!action.busy} onClick=${() => state({ status: 'archived' })}>Reject</button>
-    </div>`}
+    </div>
+    ${open &&
+    html`${loading(v)}${failed(v)}
+    ${v &&
+    !v.error &&
+    html`<div class="pg-skill-review">
+      <label class="field">
+        <span>Description</span>
+        <input
+          value=${fields.description}
+          disabled=${!!action.busy}
+          onInput=${(e) => setEdit({ description: e.currentTarget.value, body: fields.body })}
+        />
+      </label>
+      <label class="field">
+        <span>Skill instructions</span>
+        <textarea
+          rows="8"
+          value=${fields.body}
+          disabled=${!!action.busy}
+          onInput=${(e) => setEdit({ description: fields.description, body: e.currentTarget.value })}
+        ></textarea>
+      </label>
+      ${(v.files ?? []).map((f) => html`<${SkillFile} key=${f} s=${s} file=${f} />`)}
+      <div class="pg-actions">
+        ${dirty &&
+        html`<button class="btn small primary" disabled=${!!action.busy} onClick=${saveEdit}>Save changes</button>
+          <button class="btn small" disabled=${!!action.busy} onClick=${() => setEdit(null)}>Discard edits</button>`}
+        <button
+          class=${'btn small' + (dirty ? '' : ' primary')}
+          disabled=${dirty || !!action.busy}
+          onClick=${() => state({ status: 'active' })}
+        >
+          Approve
+        </button>
+        <button class="btn small" disabled=${dirty || !!action.busy} onClick=${() => state({ status: 'archived' })}>
+          Reject
+        </button>
+      </div>
+      ${dirty && html`<p class="meta">Save or discard your edits before deciding.</p>`}
+    </div>`}`}
   </li>`;
 }
 
@@ -1403,59 +1464,68 @@ function SkillTable({ skills, reload, action, uses = {}, emptyText = 'No skills 
   const [open, setOpen] = useState(null);
   if (!skills.length) return html`<p class="hint">${emptyText}</p>`;
   return html`${open && html`<${SkillView} s=${open} onClose=${() => setOpen(null)} />`}
-    <table class="pg-table">
-      <thead>
-        <tr>
-          <th>Skill</th>
-          <th>Agent</th>
-          <th>Used</th>
-          <th>Version</th>
-          <th><span class="sr-only">Actions</span></th>
-        </tr>
-      </thead>
-      <tbody>
-        ${skills.map((s) => {
-          const { state, revert } = skillActions(s, reload, action);
-          return html`<tr key=${s.agent.id + s.name}>
-            <td>
-              <button class="linkish" onClick=${() => setOpen(s)}>${s.name}</button>
-              ${s.pinned && html` <span class="tag pin">pinned</span>`}
-              ${s.status !== 'active' && html` <span class="tag">${s.status === 'draft' ? 'waiting' : s.status}</span>`}
-              <span class="meta block">${s.description}</span>
-            </td>
-            <td>${s.shared ? 'shared' : s.agent.name}</td>
-            <td>${uses[s.name] ?? 0} times</td>
-            <td>v${s.version}</td>
-            <td class="pg-actions">
-              ${s.status === 'draft' &&
-              html`<button
-                class="btn small primary"
-                disabled=${!!action.busy}
-                onClick=${() => state({ status: 'active' })}
-              >
-                Approve
-              </button>`}
-              <button class="btn small" disabled=${!!action.busy} onClick=${() => state({ pinned: !s.pinned })}>
-                ${s.pinned ? 'Unpin' : 'Pin'}
-              </button>
-              ${s.version > 1 &&
-              html`<button class="btn small" disabled=${!!action.busy} onClick=${revert}>Revert</button>`}
-              ${s.status !== 'archived'
-                ? html`<button
-                    class="btn small"
+    <div class="pg-table-scroll" role="region" aria-label="Skill library table" tabindex="0">
+      <table class="pg-table">
+        <thead>
+          <tr>
+            <th>Skill</th>
+            <th>Agent</th>
+            <th>Used</th>
+            <th>Version</th>
+            <th><span class="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          ${skills.map((s) => {
+            const { state, revert } = skillActions(s, reload, action);
+            return html`<tr key=${s.agent.id + s.name}>
+              <td>
+                <button class="linkish" onClick=${() => setOpen(s)}>${s.name}</button>
+                ${s.pinned && html` <span class="tag pin">pinned</span>`}
+                ${s.status !== 'active' &&
+                html` <span class="tag">${s.status === 'draft' ? 'waiting' : s.status}</span>`}
+                <span class="meta block">${s.description}</span>
+              </td>
+              <td>${s.shared ? 'shared' : s.agent.name}</td>
+              <td>${uses[s.name] ?? 0} times</td>
+              <td>v${s.version}</td>
+              <td>
+                <div class="pg-actions">
+                  ${s.status === 'draft' &&
+                  html`<button
+                    class="btn small primary"
                     disabled=${!!action.busy}
-                    onClick=${() => state({ status: 'archived' })}
+                    onClick=${() => state({ status: 'active' })}
                   >
-                    ${s.status === 'draft' ? 'Reject' : 'Archive'}
-                  </button>`
-                : html`<button class="btn small" disabled=${!!action.busy} onClick=${() => state({ status: 'active' })}>
-                    Restore
+                    Approve
                   </button>`}
-            </td>
-          </tr>`;
-        })}
-      </tbody>
-    </table>`;
+                  <button class="btn small" disabled=${!!action.busy} onClick=${() => state({ pinned: !s.pinned })}>
+                    ${s.pinned ? 'Unpin' : 'Pin'}
+                  </button>
+                  ${s.version > 1 &&
+                  html`<button class="btn small" disabled=${!!action.busy} onClick=${revert}>Revert</button>`}
+                  ${s.status !== 'archived'
+                    ? html`<button
+                        class="btn small"
+                        disabled=${!!action.busy}
+                        onClick=${() => state({ status: 'archived' })}
+                      >
+                        ${s.status === 'draft' ? 'Reject' : 'Archive'}
+                      </button>`
+                    : html`<button
+                        class="btn small"
+                        disabled=${!!action.busy}
+                        onClick=${() => state({ status: 'active' })}
+                      >
+                        Restore
+                      </button>`}
+                </div>
+              </td>
+            </tr>`;
+          })}
+        </tbody>
+      </table>
+    </div>`;
 }
 
 const SKILL_FILTERS = {
@@ -1519,13 +1589,15 @@ export function SkillsPage() {
   }, [agents.length]);
   const skills = all ?? [];
   const [q, setQ] = useState('');
-  const waiting = skills.filter((s) => s.status === 'draft');
   const needle = q.trim().toLowerCase();
+  const matches = (s) =>
+    !needle || `${s.name} ${s.description ?? ''} ${s.agent?.name ?? ''}`.toLowerCase().includes(needle);
+  const waiting = skills.filter((s) => s.status === 'draft' && matches(s));
   // "All" shows the waiting ones as cards above, so its library leaves them out.
   const library = skills
     .filter(SKILL_FILTERS[filter])
     .filter((s) => filter !== 'All' || s.status !== 'draft')
-    .filter((s) => !needle || `${s.name} ${s.description ?? ''} ${s.agent?.name ?? ''}`.toLowerCase().includes(needle));
+    .filter(matches);
   const showWaiting = filter === 'All' || filter === 'Waiting for OK';
   return html`<main class="page wide">
     <${PageHead}
@@ -1579,12 +1651,14 @@ export function SkillsPage() {
           html`<section class="pg-sec" aria-labelledby="sk-wait">
             <h2 id="sk-wait">Waiting for your OK</h2>
             ${waiting.length
-              ? html`<ul class="pg-cards grid">
+              ? html`<ul class="pg-cards grid pg-skill-waiting">
                   ${waiting.map(
                     (s) => html`<${WaitingCard} key=${s.agent.id + s.name} s=${s} reload=${reload} action=${action} />`
                   )}
                 </ul>`
-              : html`<p class="pg-none">New skills that need approval will appear here.</p>`}
+              : html`<p class="pg-none">
+                  ${needle ? 'No waiting skills match your search.' : 'New skills that need approval will appear here.'}
+                </p>`}
           </section>`}
           ${filter !== 'Waiting for OK' &&
           html`<section class="pg-sec" aria-labelledby="sk-lib">
@@ -1659,6 +1733,13 @@ function Graph({ agent }) {
         </g>`;
       })}
     </svg>
+    <label class="field pg-graph-picker">
+      <span>Skill or memory</span>
+      <select value=${picked ?? ''} onChange=${(e) => setPicked(e.currentTarget.value || null)}>
+        <option value="">Choose an item</option>
+        ${g.nodes.map((n) => html`<option key=${n.id} value=${n.id}>${n.label} (${n.kind})</option>`)}
+      </select>
+    </label>
     ${selected &&
     html`<div class="pg-box">
       <div class="row-head">
@@ -1678,47 +1759,97 @@ function Graph({ agent }) {
   </div>`;
 }
 
+function TeamKnowledge({ agents, directory, onPick }) {
+  const [skills, , error] = useAllSkills(agents, directory);
+  const shared = (skills ?? []).filter((s) => s.shared && s.status === 'active');
+  const privateSkills = new Map();
+  for (const s of skills ?? []) {
+    if (!s.shared && s.status === 'active') privateSkills.set(s.agent.id, (privateSkills.get(s.agent.id) ?? 0) + 1);
+  }
+  return html`<section class="pg-graph-box team-knowledge" aria-label="Team knowledge">
+    <a
+      class="btn primary team-knowledge-hub"
+      href=${BASE + 'settings?tab=Your+profile'}
+      onClick=${link('/settings?tab=Your+profile')}
+    >
+      About you
+    </a>
+    <ul class="team-knowledge-agents list" aria-label="Agents">
+      ${agents.map(
+        (a) =>
+          html`<li key=${a.id}>
+            <button class="row team-knowledge-agent" onClick=${() => onPick(a.id)}>
+              <img class="av" src=${agentAvatar(a)} alt="" width="36" height="36" />
+              <span class="grow">
+                <strong class="name">${a.name}</strong>
+                ${a.role && html`<span class="meta block">${a.role}</span>`}
+                ${skills && html`<span class="meta block">${privateSkills.get(a.id) ?? 0} individual skills</span>`}
+              </span>
+              <span aria-hidden="true">→</span>
+            </button>
+          </li>`
+      )}
+    </ul>
+    <section class="team-knowledge-shared" aria-labelledby="lg-shared">
+      <h2 id="lg-shared">Shared skills</h2>
+      ${error ? html`<p class="error" role="alert">${error}</p>` : loading(skills)}
+      ${skills &&
+      (shared.length
+        ? html`<ul>
+            ${shared.map((s) => html`<li key=${s.name} class="badge">${s.name}</li>`)}
+          </ul>`
+        : html`<p class="meta">No active shared skills yet.</p>`)}
+      <a href=${BASE + 'skills'} onClick=${link('/skills')}>Open Skills</a>
+    </section>
+  </section>`;
+}
+
 export function LearningPage() {
   const [agents, byId, , agentData] = useAgents();
   const [pick, setPick] = useState('');
   const [period, setPeriod] = useState(7);
   const [learned] = useApi('api/agents/learned?limit=200');
-  const agent = byId.get(pick) ?? agents[0];
+  const agent = byId.get(pick);
   const since = period ? Date.now() - period * 86_400_000 : 0;
-  const shown = (Array.isArray(learned) ? learned : []).filter((e) => e.at >= since);
+  const shown = (Array.isArray(learned) ? learned : []).filter(
+    (e) => e.at >= since && (!agent || e.agentId === agent.id)
+  );
   return html`<div class="pg-two">
     <main class="pg-main">
       <${PageHead}
         title="Learning graph"
-        lead="What one agent knows: its skills and memories. Lines join related ones; dashed lines share words."
+        lead="Explore the team’s skills and memories, or open an agent’s knowledge graph."
       >
         <div class="pg-filters">
           <div class="field inline">
-            <label for="lg-a">Agent</label>
+            <label for="lg-a">View</label>
             <select id="lg-a" value=${agent?.id ?? ''} onChange=${(e) => setPick(e.target.value)}>
+              <option value="">Team overview</option>
               ${agents.map((a) => html`<option key=${a.id} value=${a.id}>${a.name}</option>`)}
             </select>
           </div>
         </div>
       <//>
-      ${loading(agentData)}${failed(agentData)}
+      ${agentData === null && html`<p class="hint pg-loading-tall">Loading…</p>`}${failed(agentData)}
       ${agent
         ? html`<section class="pg-graph-box" aria-label=${`Knowledge of ${agent?.name ?? 'the agent'}`}>
-            <${Graph} agent=${agent} />
+            <${Graph} key=${agent.id} agent=${agent} />
             <p class="meta pg-legend">● skill · ○ memory · dashed line: shared words</p>
           </section>`
-        : Array.isArray(agentData) &&
-          html`<${Empty}
-            title="No agents yet"
-            action=${html`<a class="btn primary" href=${BASE + 'agents'} onClick=${link('/agents')}>Open Agents</a>`}
-          >
-            Agents' skills and memories appear here as they learn.
-          <//>`}
+        : agents.length
+          ? html`<${TeamKnowledge} agents=${agents} directory=${agentData} onPick=${setPick} />`
+          : Array.isArray(agentData) &&
+            html`<${Empty}
+              title="No agents yet"
+              action=${html`<a class="btn primary" href=${BASE + 'agents'} onClick=${link('/agents')}>Open Agents</a>`}
+            >
+              Agents' skills and memories appear here as they learn.
+            <//>`}
     </main>
     <aside class="pg-side" aria-labelledby="lg-feed">
       <div class="pg-sec-head">
-        <h2 id="lg-feed" class="grow">What agents learned</h2>
-        <label class="sr-only" for="lg-p">Period</label>
+        <h2 id="lg-feed" class="grow">${agent ? `What ${agent.name} learned` : 'What agents learned'}</h2>
+        <label class="sr-only" for="lg-p">Activity period</label>
         <select id="lg-p" class="pg-select-sm" value=${period} onChange=${(e) => setPeriod(Number(e.target.value))}>
           <option value="1">Today</option>
           <option value="7">Last 7 days</option>
@@ -1769,7 +1900,7 @@ function QuotaFloors({ usage }) {
     put({ sources });
   };
   const benched = Object.entries(q.bench).filter(([, b]) => b.until > Date.now());
-  return html`<section class="pg-box">
+  return html`<section class="pg-box pg-quota">
     <h2>Quota floor</h2>
     <p class="meta">Below this much left, work moves to the next coding agent in the chain.</p>
     <div class="field inline">
@@ -1784,7 +1915,7 @@ function QuotaFloors({ usage }) {
         disabled=${!!action.busy}
         value=${q.minRemainingPct}
         onChange=${(e) => e.currentTarget.reportValidity() && put({ minRemainingPct: e.currentTarget.valueAsNumber })}
-      />%
+      /><span aria-hidden="true">%</span>
     </div>
     ${usage.map(
       (u) =>
@@ -1798,7 +1929,7 @@ function QuotaFloors({ usage }) {
             placeholder=${String(q.minRemainingPct)}
             value=${q.sources[u.source]?.minRemainingPct ?? ''}
             onChange=${(e) => e.currentTarget.reportValidity() && setSource(u.source, e.currentTarget.value)}
-          />%
+          /><span aria-hidden="true">%</span>
         </div>`
     )}
     ${benched.length > 0 &&
@@ -1877,35 +2008,6 @@ export function UsagePage() {
       <button class="btn" disabled=${!!action.busy} onClick=${refresh}>${action.busy || 'Read again'}</button>
     <//>
     <${ActionStatus} action=${action} />
-    ${credits &&
-    !credits.error &&
-    html`<section class="pg-box" aria-labelledby="us-cred">
-      <div class="row-head">
-        <h2 id="us-cred">Conclave Credits (Unified Gateway)</h2>
-        ${credits.configured &&
-        credits.reachable &&
-        credits.balanceUsd !== null &&
-        html`<span class="pg-big">$${credits.balanceUsd.toFixed(2)}</span>`}
-        <span class="spacer"></span>
-        ${credits.topUpUrl &&
-        html`<a class="btn small primary" href=${credits.topUpUrl} target="_blank" rel="noopener">Top up</a>`}
-        <a class="btn small" href=${BASE + 'settings?tab=Models'} onClick=${link('/settings?tab=Models')}>
-          ${credits.configured ? 'Manage key' : 'Set up gateway'}
-        </a>
-      </div>
-      ${!credits.configured
-        ? html`<p class="hint">
-            Optional: add one Conclave Credits key in Settings → Models to use Claude, GPT, Gemini, and DeepSeek without
-            separate provider keys.
-          </p>`
-        : credits.reachable
-          ? html`<p class="meta">
-              ${credits.plan ? `${credits.plan} · ` : ''}${credits.limitUsd !== null
-                ? `Spend cap $${credits.limitUsd.toFixed(2)} · `
-                : ''}${credits.baseUrl}
-            </p>`
-          : html`<p class="hint">Gateway configured (${credits.baseUrl}), currently unreachable: ${credits.error}.</p>`}
-    </section>`}
     <section class="pg-sec" aria-labelledby="us-lim">
       <h2 id="us-lim">Plan limits</h2>
       ${loading(usage)}${failed(usage)}
@@ -1920,7 +2022,7 @@ export function UsagePage() {
       <section class="pg-sec" aria-labelledby="us-tok">
         <h2 id="us-tok">Tokens this week, by agent</h2>
         ${tok === null
-          ? html`<p class="hint">Loading…</p>`
+          ? html`<p class="hint pg-loading-row">Loading…</p>`
           : tok.length === 0
             ? html`<${Empty} title="No agent token usage yet">Usage appears once you have agents.<//>`
             : html`<div class="pg-box pg-bars">
@@ -1956,6 +2058,35 @@ export function UsagePage() {
           : html`<p class="pg-none">No work was moved to another coding agent.</p>`}
       </section>
     </div>
+    ${credits &&
+    !credits.error &&
+    html`<section class="pg-box" aria-labelledby="us-cred">
+      <div class="row-head">
+        <h2 id="us-cred">Conclave Credits (Unified Gateway)</h2>
+        ${credits.configured &&
+        credits.reachable &&
+        credits.balanceUsd !== null &&
+        html`<span class="pg-big">$${credits.balanceUsd.toFixed(2)}</span>`}
+        <span class="spacer"></span>
+        ${credits.topUpUrl &&
+        html`<a class="btn small primary" href=${credits.topUpUrl} target="_blank" rel="noopener">Top up</a>`}
+        <a class="btn small" href=${BASE + 'settings?tab=Models'} onClick=${link('/settings?tab=Models')}>
+          ${credits.configured ? 'Manage key' : 'Set up gateway'}
+        </a>
+      </div>
+      ${!credits.configured
+        ? html`<p class="hint">
+            Optional: add one Conclave Credits key in Settings → Models to use Claude, GPT, Gemini, and DeepSeek without
+            separate provider keys.
+          </p>`
+        : credits.reachable
+          ? html`<p class="meta">
+              ${credits.plan ? `${credits.plan} · ` : ''}${credits.limitUsd !== null
+                ? `Spend cap $${credits.limitUsd.toFixed(2)} · `
+                : ''}${credits.baseUrl}
+            </p>`
+          : html`<p class="hint">Gateway configured (${credits.baseUrl}), currently unreachable: ${credits.error}.</p>`}
+    </section>`}
     <${QuotaFloors} usage=${Array.isArray(usage) ? usage : []} />
   </main>`;
 }
@@ -2238,17 +2369,6 @@ export function ComputersPage() {
         ? 'This computer is paired as a member of a remote hub.'
         : 'This computer is the hub. Other computers join as members and host their own workspaces.'}
     >
-      ${!member?.configured &&
-      html`<button
-        class="btn"
-        aria-expanded=${converting}
-        onClick=${() => {
-          setConverting(!converting);
-          setAdding(false);
-        }}
-      >
-        Convert to member
-      </button>`}
       <button
         class="btn primary"
         aria-expanded=${adding}
@@ -2268,6 +2388,19 @@ export function ComputersPage() {
       A member keeps working when the hub is offline; its sessions rejoin the hub when it comes back. Members connect
       over an encrypted outbound connection.
     </p>
+    ${!member?.configured &&
+    html`<div class="pg-actions">
+      <button
+        class="btn"
+        aria-expanded=${converting}
+        onClick=${() => {
+          setConverting(!converting);
+          setAdding(false);
+        }}
+      >
+        Convert to member
+      </button>
+    </div>`}
     ${converting &&
     html`<${ConvertToMember}
       installedClis=${installedClis}
@@ -2279,13 +2412,7 @@ export function ComputersPage() {
       }}
       onCancel=${() => setConverting(false)}
     />`}
-    ${adding &&
-    html`<${AddComputer}
-      onDone=${() => {
-        setAdding(false);
-        reload();
-      }}
-    />`}
+    ${adding && html`<${AddComputer} onDone=${reload} members=${Array.isArray(members) ? members : []} />`}
     ${loading(members)}${failed(members)}
     <ul class="pg-cards grid wide-cards">
       <${ComputerCard}
@@ -2355,6 +2482,7 @@ function MeetingSettings() {
   const save = (e) => {
     e.preventDefault();
     localStorage.setItem(MEETING_DEFAULTS_KEY, JSON.stringify(v));
+    markSaved();
     setMsg('Saved on this device. The next meeting starts with these defaults.');
   };
   return html`<p class="meta">What a new meeting starts with. You can still change each meeting when you start it.</p>
@@ -2411,7 +2539,9 @@ function Safety() {
       return on ? 'Saved. Voice dictation is on.' : 'Saved. Voice dictation is off.';
     });
   const setStop = (on) => {
-    if (on && !confirm('Stop every agent now? Meetings pause and no new work starts until you turn it off.')) return;
+    // Cancelled: the switch springs back, so nothing on this page is waiting to be saved.
+    if (on && !confirm('Stop every agent now? Meetings pause and no new work starts until you turn it off.'))
+      return markSaved();
     action.run(on ? 'Stopping…' : 'Resuming…', async () => {
       await actionRequest('api/agents/estop', { method: 'POST', body: { on } }, 'Try again.');
       await reloadEstop();
@@ -2495,6 +2625,7 @@ export function saveAppearance(changes) {
   } catch {
     // The control still works for this visit when storage is blocked.
   }
+  markSaved();
   return next;
 }
 
@@ -2559,6 +2690,7 @@ function Appearance() {
                 onChange=${(e) => {
                   if (e.currentTarget.checked === inverted) localStorage.removeItem(k);
                   else localStorage.setItem(k, on);
+                  markSaved();
                   setSaved(true);
                 }}
               />${l}</label
@@ -2774,9 +2906,11 @@ function Backups() {
   if (!b || b.error) return loading(b) || failed(b);
   const now = () =>
     action.run('Backing up…', async () => {
-      await actionRequest('api/config-backups', { method: 'POST', body: {} }, 'Try backing up again.');
+      const r = await actionRequest('api/config-backups', { method: 'POST', body: {} }, 'Try backing up again.');
       await reload();
-      return 'Backed up. The new copy appears below.';
+      return r.json.data.status === 'empty'
+        ? 'There are no settings files to back up yet.'
+        : 'Backed up. The new copy appears below.';
     });
   const uploadS3 = () =>
     action.run('Encrypting and uploading to S3…', async () => {
@@ -2944,13 +3078,15 @@ const SETTINGS_GROUPS = [
   ['System', ['Setup']],
 ];
 
-export function SettingsPage({ me }) {
-  const visible = SETTINGS.filter(
-    (t) => me.role === 'admin' || (t !== 'Announcement' && t !== 'Setup' && t !== 'License' && t !== 'Audit log')
+export function SettingsPage({ me, multiUser }) {
+  const visible = SETTINGS.filter((t) =>
+    t === 'Audit log'
+      ? multiUser && me.role === 'admin'
+      : me.role === 'admin' || (t !== 'Announcement' && t !== 'Setup' && t !== 'License')
   );
   const [tab, setTab] = useQueryTab('tab', 'Your profile', visible);
   const visibleSet = new Set(visible);
-  return html`<div class="pg-two">
+  return html`<div class="pg-two pg-settings-frame">
     <${SideNav} label="Settings sections" title="Settings">
       ${SETTINGS_GROUPS.map(([heading, items]) => {
         const shown = items.filter((t) => visibleSet.has(t));
@@ -2974,7 +3110,21 @@ export function SettingsPage({ me }) {
         </div>`;
       })}
     <//>
-    <main class="pg-main pg-settings">
+    <main class=${'pg-main pg-settings' + (tab === 'Models' ? ' pg-settings-models' : '')}>
+      <div class="field pg-section-picker">
+        <label for="settings-picker">Settings section</label>
+        <select id="settings-picker" value=${tab} onChange=${(e) => setTab(e.currentTarget.value)}>
+          ${SETTINGS_GROUPS.map(([heading, items]) => {
+            const shown = items.filter((item) => visibleSet.has(item));
+            return (
+              shown.length > 0 &&
+              html`<optgroup key=${heading} label=${heading}>
+                ${shown.map((item) => html`<option key=${item} value=${item}>${item}</option>`)}
+              </optgroup>`
+            );
+          })}
+        </select>
+      </div>
       <${PageHead}
         title=${tab}
         lead=${tab === 'Terminal Mode (Legacy)'
@@ -3069,6 +3219,7 @@ export function SessionsPage() {
   const [hist] = useApi('api/history/sessions');
   const action = usePageAction();
   const [view, setView] = useState(null); // session id, 'new' or 'history'
+  const [layout, setLayout] = useState('Single');
   const [armedClose, setArmedClose] = useState(null);
   useEffect(() => {
     const t = setInterval(reload, 5000);
@@ -3076,6 +3227,13 @@ export function SessionsPage() {
   }, []);
   const sessions = Array.isArray(list) ? list : [];
   const open = view === 'new' || view === 'history' ? null : (sessions.find((x) => x.id === view) ?? sessions[0]);
+  const count = layout === 'Grid' ? 4 : layout === 'Split' ? 2 : 1;
+  const visible = open ? [open, ...sessions.filter((s) => s.id !== open.id)].slice(0, count) : [];
+  const panes = sessions.filter((s) => visible.includes(s));
+  const select = (next) => {
+    setArmedClose(null);
+    setView(next);
+  };
   const close = (s) => {
     if (armedClose !== s.id) return setArmedClose(s.id);
     setArmedClose(null);
@@ -3094,7 +3252,7 @@ export function SessionsPage() {
     action.run('Interrupting…', async () => {
       await actionRequest(
         `api/sessions/${enc(s.id)}/input`,
-        { method: 'POST', body: { input: '\x1b' } },
+        { method: 'POST', body: { input: s.mode === 'shell' ? '\x03' : '\x1b' } },
         'Check the terminal and try again.'
       );
       return 'Interrupt sent. Check the terminal.';
@@ -3102,22 +3260,15 @@ export function SessionsPage() {
   const restart = (s) =>
     action.run('Restarting…', async () => {
       await actionRequest(
-        `api/sessions/${enc(s.id)}/interactive`,
-        { method: 'POST', body: { clearBreaker: true } },
+        `api/sessions/${enc(s.id)}/${s.mode === 'shell' ? 'shell' : 'interactive'}`,
+        { method: 'POST', body: s.mode === 'shell' ? undefined : { clearBreaker: true } },
         'Check the terminal and try again.'
       );
       await reload();
       return 'Restart requested. Check the terminal.';
     });
-  return html`<div class="pg-two">
-    <${SideNav}
-      label="Sessions"
-      title="Sessions"
-      action=${sessions.length || view
-        ? html`<button class="btn small primary" onClick=${() => setView('new')}>New session</button>`
-        : null}
-    >
-      ${loading(list)}${failed(list)}
+  return html`<div class="pg-two pg-sessions">
+    <${SideNav} label="Sessions" title="Sessions">
       <ul class="pg-nav-list">
         ${sessions.map(
           (s) =>
@@ -3125,7 +3276,7 @@ export function SessionsPage() {
               <button
                 class=${open?.id === s.id ? 'on' : ''}
                 aria-current=${open?.id === s.id ? 'true' : undefined}
-                onClick=${() => setView(s.id)}
+                onClick=${() => select(s.id)}
               >
                 <span class=${'dot st-' + sessionState(s)} aria-hidden="true"></span>
                 <span class="grow"
@@ -3136,13 +3287,55 @@ export function SessionsPage() {
             </li>`
         )}
       </ul>
-      ${(sessions.length || view) &&
-      html`<span class="pg-nav-fill"></span>
-        <button class=${'pg-nav-link' + (view === 'history' ? ' on' : '')} onClick=${() => setView('history')}>
-          History and resume (past sessions)
-        </button>`}
     <//>
     <main class="pg-main pg-term-main">
+      <header class="pg-term-head">
+        <div class="pg-term-title">
+          <h2>${open ? open.name || open.id : 'Sessions'}</h2>
+          ${open && html`<span class="meta">${open.mode} · ${open.workingDir} · ${sessionState(open)}</span>`}
+        </div>
+        <div class="pg-actions" role="group" aria-label="Session controls">
+          <button class="btn small primary" onClick=${() => select('new')}>New session</button>
+          <button class="btn small" aria-pressed=${view === 'history'} onClick=${() => select('history')}>
+            History
+          </button>
+          <a class="btn small" href=${BASE + 'index.html'}>Classic view</a>
+        </div>
+        ${sessions.length > 0 &&
+        html`<label class="pg-term-picker field">
+          <span>Active session</span>
+          <select value=${open?.id ?? ''} onChange=${(e) => select(e.currentTarget.value)}>
+            ${!open && html`<option value="" disabled>Choose a session</option>`}
+            ${sessions.map(
+              (s) => html`<option key=${s.id} value=${s.id}>${s.name || s.id} · ${sessionState(s)}</option>`
+            )}
+          </select>
+        </label>`}
+        ${open &&
+        html`<div class="pg-actions pg-term-controls" role="group" aria-label="Terminal controls">
+          <div class="pg-actions" role="group" aria-label="Terminal layout">
+            ${['Single', 'Split', 'Grid'].map(
+              (item) =>
+                html`<button
+                  key=${item}
+                  class="btn small"
+                  aria-pressed=${item === layout}
+                  disabled=${item !== 'Single' && sessions.length < 2}
+                  onClick=${() => setLayout(item)}
+                >
+                  ${item}
+                </button>`
+            )}
+          </div>
+          <button class="btn small" disabled=${!!action.busy} onClick=${() => interrupt(open)}>Interrupt</button>
+          ${sessionState(open) === 'stopped' &&
+          html`<button class="btn small" disabled=${!!action.busy} onClick=${() => restart(open)}>Restart</button>`}
+          <button class="btn small" disabled=${!!action.busy} onClick=${() => close(open)}>
+            ${armedClose === open.id ? 'Confirm close?' : 'Close'}
+          </button>
+        </div>`}
+      </header>
+      ${loading(list)}${failed(list)}
       <${ActionStatus} action=${action} />
       ${view === 'new' &&
       html`<${NewSession}
@@ -3154,7 +3347,10 @@ export function SessionsPage() {
       />`}
       ${view === 'history' &&
       html`<h2>History</h2>
-        ${hist?.sessions?.length
+        ${loading(hist)}${failed(hist)}
+        ${hist &&
+        !hist.error &&
+        (hist.sessions?.length
           ? html`<ul class="list">
               ${hist.sessions.slice(0, 30).map(
                 (h) =>
@@ -3179,7 +3375,11 @@ export function SessionsPage() {
                           );
                           const id = r.json?.data?.session?.id ?? r.json?.session?.id;
                           if (!id) throw new Error('Did not resume.');
-                          await api(`api/sessions/${enc(id)}/interactive`, { method: 'POST', body: {} });
+                          await actionRequest(
+                            `api/sessions/${enc(id)}/interactive`,
+                            { method: 'POST', body: {} },
+                            'Check the terminal and try again.'
+                          );
                           setView(id);
                           await reload();
                           return 'Session resumed.';
@@ -3190,43 +3390,30 @@ export function SessionsPage() {
                   </li>`
               )}
             </ul>`
-          : html`<${Empty} title="No earlier conversations">Past Claude conversations appear here.<//>`}`}
+          : html`<${Empty} title="No earlier conversations">Past Claude conversations appear here.<//>`)}`}
       ${open &&
-      html`<header class="pg-term-head">
-          <h2>${open.name || open.id}</h2>
-          <span class="meta">${open.mode} · ${open.workingDir} · ${sessionState(open)}</span>
-          <span class="spacer"></span>
-          <button class="btn small" disabled=${!!action.busy} onClick=${() => interrupt(open)}>Interrupt</button>
-          ${sessionState(open) === 'stopped' &&
-          html`<button class="btn small" disabled=${!!action.busy} onClick=${() => restart(open)}>Restart</button>`}
-          <button class="btn small" disabled=${!!action.busy} onClick=${() => close(open)}>
-            ${armedClose === open.id ? 'Confirm close?' : 'Close'}
-          </button>
-        </header>
-        <div class="pg-term-box">
-          <iframe
-            class="term-frame"
-            title=${`Terminal of ${open.name || open.id}`}
-            src=${BASE + 'session/' + enc(open.id)}
-            key=${open.id}
-          ></iframe>
-          <div class="pg-term-foot">
-            Files · Git status · Edit history · Respawn · Last response:
-            <a href=${BASE + 'index.html'} target="_blank" rel="noopener">open the classic view</a>
-          </div>
-        </div>`}
+      html`<div class=${`pg-term-box${panes.length > 1 ? ' multi' : ''}`}>
+        ${panes.map(
+          (s) =>
+            html`<section key=${s.id} class="pg-term-pane">
+              ${panes.length > 1 &&
+              html`<button class="pg-term-pane-label" aria-pressed=${s.id === open.id} onClick=${() => select(s.id)}>
+                ${s.name || s.id}
+              </button>`}
+              <iframe
+                class="term-frame"
+                title=${`Terminal of ${s.name || s.id}`}
+                src=${BASE + 'session/' + enc(s.id) + '?embed=terminal'}
+              ></iframe>
+            </section>`
+        )}
+      </div>`}
       ${!open &&
       view !== 'new' &&
       view !== 'history' &&
       list &&
       !list.error &&
-      html`<${Empty}
-        title="No session is running"
-        action=${html`<div class="pg-actions">
-          <button class="btn primary" onClick=${() => setView('new')}>New session</button>
-          <button class="btn" onClick=${() => setView('history')}>History and resume (past sessions)</button>
-        </div>`}
-      >
+      html`<${Empty} title="No session is running">
         Start a plain session in a folder, or give an agent a goal from Agents.
       <//>`}
     </main>
@@ -3243,6 +3430,7 @@ export const NAV = [
     'Agents',
     'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75',
   ],
+  ['/sessions', 'Sessions', 'M3 4h18v16H3zM7 9l3 3-3 3M12 15h5'],
   ['/skills', 'Skills', 'M12 2l3 7h7l-5.5 4.5 2 7.5-6.5-4.5-6.5 4.5 2-7.5L2 9h7z'],
   [
     '/learning',

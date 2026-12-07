@@ -221,8 +221,11 @@ describe('message actions (C2)', () => {
     const e2 = editText(e1, 'three', m.ts + 2);
     expect(e2.history?.map((h) => h.text)).toEqual(['one', 'two']);
     expect(editText(e2, 'three')).toBe(e2);
-    const t = tombstone({ ...e2, pinned: true, files: [] });
+    await updateMessage(ws.id, 'general', m.id, () => ({ ...e2, pinned: true, files: [] }));
+    expect((await searchMessages(ws.id, 'three')).map((message) => message.id)).toEqual([m.id]);
+    const t = await updateMessage(ws.id, 'general', m.id, tombstone);
     expect(t).toEqual({ id: m.id, ts: m.ts, channel: 'general', author: human, text: '', deleted: true });
+    expect(await searchMessages(ws.id, 'three')).toEqual([]);
   });
 
   it('moves a read mark back for Mark as unread', () => {

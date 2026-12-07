@@ -38,7 +38,10 @@ vi.mock('../../src/remote-hosts.js', async (importOriginal) => {
 vi.mock('../../src/templates/claude-md.js', () => ({
   generateClaudeMd: vi.fn(() => '# CLAUDE.md'),
 }));
-vi.mock('../../src/hooks-config.js', () => ({ writeHooksConfig: vi.fn(async () => {}) }));
+vi.mock('../../src/hooks-config.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/hooks-config.js')>()),
+  writeHooksConfig: vi.fn(async () => {}),
+}));
 
 import { registerCaseRoutes } from '../../src/web/routes/case-routes.js';
 

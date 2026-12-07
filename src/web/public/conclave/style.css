@@ -15,6 +15,9 @@
   --ok: #1f8a5b;
   --working: #2f80c0;
   --error: #d24b4e;
+  --ok-text: #126c46;
+  --working-text: #21689b;
+  --error-text: #ad3336;
   --chrome: #0e2a30;
   --side: #15393f;
   --side-text: rgba(255, 255, 255, 0.64);
@@ -48,6 +51,8 @@ a:hover {
   outline-offset: 2px;
 }
 .boot {
+  /* No margin: a paragraph's margin collapses through <body>, and the page jumped 16px when the app replaced it. */
+  margin: 0;
   padding: 40px;
   color: var(--muted);
 }
@@ -63,7 +68,20 @@ a:hover {
   justify-content: space-between;
   gap: 10px;
 }
+/* A loading line where a tall block arrives (the Learning team overview): hold roughly its room,
+   so what sits below it (the stacked side panel on phones) does not jump down. */
+.pg-loading-tall {
+  min-height: min(60vh, 480px);
+  margin: 0;
+}
+/* The same for one row of cards or bars (Usage). */
+.pg-loading-row {
+  min-height: 140px;
+  margin: 0;
+}
 .chat-loading {
+  /* Holds the list's place, so the composer starts at the bottom instead of jumping there. */
+  flex: 1;
   padding: 24px 20px;
   margin: 0;
 }
@@ -782,6 +800,24 @@ main.wizard {
   padding-top: 16px;
   border-top: 1px solid var(--border);
 }
+main.wizard-models {
+  min-height: 100%;
+  padding-block-end: 0;
+}
+.wizard-models .wz-body {
+  flex: 1;
+}
+.wizard-models .wz-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin-top: auto;
+  padding-block: 12px;
+  background: var(--bg);
+}
+.ws-page:has(> .wizard-models) {
+  scroll-padding-bottom: 7rem;
+}
 .btn.ghost {
   border-color: transparent;
   background: transparent;
@@ -801,6 +837,40 @@ main.wizard {
   }
 }
 
+@media (max-width: 480px) {
+  main.wizard {
+    padding-inline: 16px;
+  }
+  .steps .now .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .steps button {
+    min-width: 36px;
+    justify-content: center;
+    padding-inline: 0;
+  }
+  .steps li:not(:last-child)::after {
+    min-width: 0;
+    margin-inline: 4px;
+  }
+  .wz-foot {
+    flex-wrap: wrap;
+  }
+  .wizard-models .wz-foot {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    padding-block: 8px;
+  }
+  .wizard-models .wz-foot .spacer {
+    display: none;
+  }
+}
+
 /* ---- team step: one row per agent, fields in fixed columns ---- */
 .team {
   list-style: none;
@@ -812,7 +882,8 @@ main.wizard {
 }
 .team-row {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) 44px;
+  /* Role titles ("Backend / API Developer") are the longest text in the row: give that column the room. */
+  grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr) 44px;
   align-items: end;
   gap: 8px 14px;
   padding: 16px;
@@ -902,6 +973,35 @@ main.wizard {
 }
 
 /* ---- home + workspace overview ---- */
+.home-workspaces {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.home-workspaces .ws-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 20px;
+}
+.home-workspaces .workspace-card-info {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.home-workspaces .workspace-card-foot {
+  margin-top: 0;
+  justify-content: flex-end;
+}
+@media (max-width: 540px) {
+  .home-workspaces .workspace-card-foot {
+    gap: 6px;
+  }
+  .home-workspaces .workspace-card-foot .ws-faces,
+  .home-workspaces .workspace-card-foot > .meta {
+    display: none;
+  }
+}
 .home-stats {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
@@ -1546,6 +1646,10 @@ h2.sub {
 .composer-box:focus-within {
   border-color: #94a3b8;
 }
+.composer-box:has(textarea:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .composer-box .chips {
   padding: 10px 10px 0;
 }
@@ -1880,14 +1984,14 @@ button.chip.on {
   align-items: flex-start;
 }
 .badge.state-done {
-  color: var(--ok);
+  color: var(--ok-text);
 }
 .badge.state-running {
-  color: var(--working);
+  color: var(--working-text);
 }
 .badge.state-failed,
 .badge.state-cancelled {
-  color: var(--error);
+  color: var(--error-text);
 }
 .msg-who.link {
   background: none;
@@ -2061,8 +2165,7 @@ button.chip.on {
   transition: width 0.15s;
 }
 .search input:focus {
-  outline: none;
-  border-color: #94a3b8;
+  border-color: var(--accent);
 }
 @media (prefers-reduced-motion: reduce) {
   .search input {
@@ -2746,6 +2849,10 @@ button.file-card {
   box-shadow: none;
   color: var(--text);
 }
+.ws-search:has(input:focus-visible) {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
 .ws-search input {
   flex: 1;
   min-width: 0;
@@ -2840,6 +2947,24 @@ button.file-card {
 .me-menu-who span {
   color: var(--muted);
   font-size: 12px;
+}
+/* The menu sits inside the dark header, whose light ink it would otherwise inherit. */
+.me-menu-who strong {
+  color: var(--text);
+}
+.me-menu .me-custom .meta {
+  margin-left: 0;
+}
+/* On phones the avatar sits at the left of the header, so anchoring the menu to its right
+   edge pushed it off screen. Pin it to the viewport's right edge under the header instead. */
+@media (max-width: 760px) {
+  .me-menu {
+    position: fixed;
+    top: 48px;
+    right: 8px;
+    left: auto;
+    max-width: calc(100vw - 16px);
+  }
 }
 
 .ws-body {
@@ -3308,7 +3433,7 @@ button.file-card {
   box-shadow: 0 2px 3px rgba(0, 0, 0, 0.08);
 }
 .composer textarea::placeholder {
-  color: rgba(63, 67, 80, 0.64);
+  color: var(--muted);
 }
 .send-btn {
   width: 32px;
@@ -3527,20 +3652,28 @@ button.file-card {
 .live-banner-dot.paused {
   background: var(--muted);
 }
-.composer-bar .fmt {
+.composer-format {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border-block-end: 1px solid var(--border);
+}
+.composer-format .fmt {
   width: 28px;
   height: 28px;
   font-size: 13px;
   color: var(--muted);
 }
-.composer-bar .fmt-b {
+.composer-format .fmt-b {
   font-weight: 700;
 }
-.composer-bar .fmt-i {
+.composer-format .fmt-i {
   font-style: italic;
   font-family: Georgia, serif;
 }
-.composer-bar .fmt-code {
+.composer-format .fmt-code {
   font-family: ui-monospace, monospace;
   font-size: 11px;
 }
@@ -3681,8 +3814,11 @@ button.file-card {
   text-transform: uppercase;
   color: rgba(255, 255, 255, 0.52);
 }
+.pg-nav .pg-more-details .btn {
+  color: var(--side-text);
+  border-color: rgba(255, 255, 255, 0.32);
+}
 .pg-more-details summary {
-  color: rgba(255, 255, 255, 0.85);
   border-color: rgba(255, 255, 255, 0.22);
   list-style: none;
   cursor: pointer;
@@ -4015,8 +4151,19 @@ button.side-ws {
   text-align: left;
   vertical-align: top;
 }
-.pg-table td.pg-actions {
+.pg-table-scroll {
+  /* Positioned, so absolutely placed children (the sr-only column labels) stay inside the
+     scroller instead of widening the page. */
+  position: relative;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.pg-table .pg-actions {
   margin: 0;
+}
+.pg-table .linkish {
+  min-height: 28px;
+  text-align: start;
 }
 .linkish {
   padding: 0;
@@ -4101,6 +4248,12 @@ button.side-ws {
 /* Chat: sidebar buttons, quick links, channel tabs, files panel, "also send" (UI_MAPPING phase A). */
 .side-head {
   position: relative;
+}
+/* Full column width (the header aligns its children to the start, which sized this to its own
+   content and cut "Shop app" to "Shop ..."), minus room for the absolutely placed ✎ button. */
+.side-head > .ws-menu-wrap {
+  align-self: stretch;
+  margin-right: 36px;
 }
 .side-head-btns {
   position: absolute;
@@ -4216,36 +4369,46 @@ button.side-ws {
   margin: 0;
   padding: 0;
 }
-.org-tree ul {
-  margin-left: 18px;
-  padding-left: 18px;
-  border-left: 1px solid var(--border);
-}
-.org-tree li {
-  position: relative;
-  padding: 6px 0;
-}
-.org-tree ul > li::before {
-  content: '';
-  position: absolute;
-  left: -18px;
-  top: 24px;
-  width: 16px;
-  border-top: 1px solid var(--border);
-}
 .org-card {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
+  gap: 10px;
+  width: 200px;
+  max-width: 100%;
+  min-height: 68px;
+  padding: 10px;
   border: 1px solid var(--border);
-  border-radius: 8px;
-  background: #fff;
+  border-radius: 12px;
+  background: var(--surface);
 }
-.org-card .av {
+.org-card-avatar {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
   border-radius: 50%;
+  overflow: hidden;
+  background: var(--surface-2);
+  color: var(--accent);
 }
-.org-card.you {
+.org-card-avatar img {
+  object-fit: cover;
+}
+.org-card-info {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.org-card-name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+}
+.org-card .org-card-lead {
+  color: var(--accent);
   background: var(--surface-2);
 }
 .unread-badge {
@@ -4784,7 +4947,7 @@ dialog.forward h2 {
   background: rgba(28, 88, 217, 0.08);
   color: var(--accent);
 }
-.composer-bar .fmt-s {
+.composer-format .fmt-s {
   text-decoration: line-through;
 }
 button.composer-hint {
@@ -4808,9 +4971,36 @@ button.composer-hint:hover {
   top: auto;
   bottom: calc(100% + 6px);
 }
-.composer .emoji-pop {
-  left: 0;
-  right: auto;
+.composer .emoji-pop,
+.composer .prio-pop {
+  inset-inline-start: 0;
+  inset-inline-end: auto;
+}
+@media (max-width: 760px) {
+  .composer-bar {
+    position: relative;
+    gap: 6px;
+  }
+  .composer-bar .spacer {
+    display: none;
+  }
+  .composer-bar .send-later {
+    width: 26px;
+  }
+  .composer-bar .pop-anchor {
+    position: static;
+  }
+  .composer-bar .pop {
+    max-width: 100%;
+  }
+  .composer-bar .later-pop {
+    inset-inline-start: auto;
+    inset-inline-end: 0;
+  }
+  .composer-bar .send-group {
+    margin-inline-start: auto;
+    flex: none;
+  }
 }
 .ac-icon {
   display: inline-flex;
@@ -4945,6 +5135,11 @@ a.chan-link {
 .row-menu-wrap {
   position: relative;
   display: inline-flex;
+}
+/* The wrapper's transform makes it a stacking context, so an open menu must lift the
+   wrapper itself, or the presence dots of the rows below paint over it. */
+.row-menu-wrap:has(> .pop) {
+  z-index: 30;
 }
 .row-menu-btn {
   width: 24px;
@@ -5786,16 +5981,69 @@ main.page h2 {
   font-size: 14px;
 }
 .pg-col.col-running h2 {
-  color: var(--working);
+  color: var(--working-text);
 }
 .pg-col.col-needs h2 {
-  color: var(--error);
+  color: var(--error-text);
 }
 .pg-col.col-done h2 {
-  color: var(--ok);
+  color: var(--ok-text);
 }
 
 /* Learning: the graph fills the main column. */
+.pg-graph-box.team-knowledge {
+  display: grid;
+  gap: 16px;
+}
+.team-knowledge-hub {
+  justify-self: center;
+}
+.team-knowledge-agents {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));
+  gap: 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-strong);
+}
+.team-knowledge-agents::before {
+  content: '';
+  position: absolute;
+  top: -17px;
+  left: 50%;
+  height: 16px;
+  border-left: 1px solid var(--border-strong);
+}
+.team-knowledge-agent {
+  width: 100%;
+  height: 100%;
+  color: var(--text);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.team-knowledge-agent:hover {
+  border-color: var(--accent);
+}
+.team-knowledge-shared {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border-strong);
+}
+.team-knowledge-shared ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pg-graph-picker {
+  min-width: 0;
+}
+.pg-graph-picker select {
+  width: 100%;
+}
 .pg-graph-box {
   flex: 1;
   min-height: 480px;
@@ -5870,31 +6118,126 @@ main.page h2 {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 10px 16px;
 }
-.pg-term-head h2 {
+.pg-term-title {
+  flex: 1;
+  min-width: min(100%, 200px);
+  overflow-wrap: anywhere;
+}
+.pg-term-title h2 {
   margin: 0;
-  font-size: 18px;
+}
+.pg-term-controls {
+  width: 100%;
+}
+.pg-term-head button[aria-pressed='true'],
+.pg-term-pane-label[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--surface-2);
+}
+.pg-term-picker {
+  display: none;
 }
 .pg-term-box {
   flex: 1;
-  min-height: 420px;
+  min-height: 400px;
+  display: grid;
+  gap: 8px;
+  grid-auto-rows: minmax(240px, 1fr);
+}
+.pg-term-box.multi {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.pg-term-pane {
+  min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   border: 1px solid var(--border);
   border-radius: 8px;
   overflow: hidden;
 }
+.pg-term-pane-label {
+  width: 100%;
+  padding: 6px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
 .pg-term-box .term-frame {
   border: 0;
   border-radius: 0;
 }
-.pg-term-foot {
-  padding: 8px 12px;
-  border-top: 1px solid var(--border);
-  background: var(--surface-2);
-  font-size: 12px;
-  color: var(--muted);
+@media (max-width: 760px) {
+  .pg-sessions > .pg-nav {
+    display: none;
+  }
+  .pg-term-picker {
+    display: flex;
+    flex: 1 0 100%;
+    margin: 0;
+  }
+  .pg-term-box.multi {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.pg-agent-actions {
+  margin-top: 0;
+}
+.pg-skill-waiting {
+  align-items: start;
+}
+.pg-section-picker {
+  display: none;
+}
+.pg-pairing {
+  display: grid;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.pg-pairing h4,
+.pg-pairing p {
+  margin: 0;
+}
+.pg-skill-review {
+  min-width: 0;
+}
+.pg-skill-review .field {
+  margin-bottom: 10px;
+}
+@media (max-width: 760px) {
+  .pg-agents .pg-nav-search,
+  .pg-agents .pg-nav-list,
+  .pg-agents .pg-nav-fill,
+  .pg-settings-frame > .pg-nav {
+    display: none;
+  }
+  .pg-agent-head {
+    flex-wrap: wrap;
+  }
+  .pg-agent-actions {
+    flex: 1 0 100%;
+  }
+  .pg-agents > .pg-nav {
+    max-height: none;
+  }
+  .pg-section-picker {
+    display: flex;
+    margin: 0;
+  }
+  .pg-section-picker select {
+    width: 100%;
+  }
+  .pg-agents .pg-section-picker {
+    padding: 0 16px;
+  }
 }
 
 /* Settings: the open section's page, not wider than a form wants. */
@@ -5912,8 +6255,42 @@ main.page h2 {
   gap: 6px;
   padding: 12px 16px;
 }
+.pg-settings-models {
+  max-width: none;
+}
+.pg-settings-models > *,
+.pg-settings-models .pg-head {
+  width: 100%;
+  max-width: 872px;
+  margin-inline: auto;
+}
 .model-options {
-  align-items: start;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  align-items: stretch;
+}
+.model-options .row-head {
+  flex-direction: column;
+  align-items: flex-start;
+}
+.model-options > .panel > .hint {
+  margin: 0;
+}
+.model-options > :last-child {
+  grid-column: 1 / -1;
+}
+.model-options > :last-child .model-fields {
+  max-width: 32rem;
+}
+.model-options > .panel > .pg-actions,
+.model-fields {
+  margin-top: auto;
+}
+.model-fields {
+  display: grid;
+  gap: 12px;
+}
+.model-options > form.panel > .pg-actions {
+  margin-top: 0;
 }
 .model-next {
   margin: 0;
@@ -5947,9 +6324,16 @@ main.page h2 {
 .field.inline.bare {
   margin: 0;
 }
+.org-section,
+.org-box,
+.workspace-folders {
+  container-type: inline-size;
+}
 .org-box {
   overflow-x: auto;
   margin: 0;
+  border: 0;
+  background: var(--surface-2);
 }
 .org-box .org-tree,
 .org-box .org-tree ul {
@@ -5958,6 +6342,10 @@ main.page h2 {
   margin: 0;
   padding: 0;
   border: 0;
+}
+.org-box .org-tree {
+  width: max-content;
+  min-width: 100%;
 }
 .org-box .org-tree ul {
   position: relative;
@@ -6012,12 +6400,48 @@ main.page h2 {
   height: 22px;
   border-left: 2px solid var(--border-strong);
 }
-.org-box .org-card {
-  flex-direction: column;
-  text-align: center;
-}
-.org-box .org-card.you {
-  border-color: var(--border-strong);
+@container (max-width: 540px) {
+  :is(.org-section, .workspace-folders) .pg-sec-head {
+    justify-content: space-between;
+    gap: 6px 12px;
+  }
+  :is(.org-section, .workspace-folders) .pg-sec-head > .meta {
+    order: 1;
+    flex-basis: 100%;
+  }
+  .workspace-folders .list .row {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 8px;
+  }
+  .workspace-folders .list .row code {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+  .workspace-folders .folder-add > .grow {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+  .org-box .org-tree {
+    width: 100%;
+  }
+  .org-box .org-tree ul {
+    width: 100%;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px 0 0 12px;
+    border-inline-start: 1px solid var(--border-strong);
+  }
+  .org-box .org-tree li {
+    width: 100%;
+    align-items: flex-start;
+    padding: 0;
+  }
+  .org-box .org-tree ul::before,
+  .org-box .org-tree ul > li::before,
+  .org-box .org-tree ul > li::after {
+    content: none;
+  }
 }
 
 /* Meeting room: header line, tiles with the state on top, a control bar along the bottom. */
@@ -6200,10 +6624,10 @@ span.dot {
   white-space: nowrap;
   font-size: 12px;
   font-weight: 600;
-  color: var(--ok);
+  color: var(--ok-text);
 }
 .pg-left.low {
-  color: var(--error);
+  color: var(--error-text);
 }
 .pg-left.none {
   font-weight: 400;
@@ -6309,13 +6733,6 @@ span.dot {
   padding: 2px 8px;
 }
 
-/* Workspace settings: faces big enough to tell apart. */
-.org-box .org-card .av,
-.org-box .org-card img {
-  width: 40px;
-  height: 40px;
-}
-
 /* Home: the folder on its own line. */
 .ws-path {
   font-size: 12px;
@@ -6346,6 +6763,18 @@ span.dot {
 .pg-box > .field.inline label,
 .pg-settings .field.inline label {
   min-width: 170px;
+}
+.pg-quota > .field.inline {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5.5rem auto;
+}
+.pg-quota > .field.inline label,
+.pg-quota > .field.inline input {
+  min-width: 0;
+}
+.pg-quota > .field.inline input {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
 }
 .pg-box > h2 + .field.inline {
   margin-top: 8px;
@@ -6930,6 +7359,8 @@ span.dot {
   flex-direction: column;
   gap: 6px;
   min-width: 220px;
+  max-height: min(65dvh, 420px);
+  overflow: auto;
   padding: 12px;
   border: 1px solid var(--border-strong);
   border-radius: 10px;
@@ -6949,15 +7380,6 @@ span.dot {
   --av: 110px;
 }
 @media (max-width: 760px) {
-  .meet-body {
-    flex-direction: column;
-  }
-  .meet-chat {
-    width: auto;
-    height: 45%;
-    border-left: 0;
-    border-top: 1px solid var(--border);
-  }
   .meet-main {
     padding: 12px;
   }
@@ -6998,9 +7420,6 @@ span.dot {
   .mbtn {
     min-width: 56px;
     font-size: 11px;
-  }
-  .meet-head .btn.small {
-    display: none;
   }
 }
 
@@ -7236,6 +7655,11 @@ span.dot {
   object-fit: cover;
   object-position: 50% 55%;
 }
+.tile-camera-frame {
+  object-fit: contain;
+  object-position: center;
+  background: var(--chrome);
+}
 .tile:has(.tile-character) {
   aspect-ratio: 1.3;
 }
@@ -7250,37 +7674,6 @@ span.dot {
   padding: 2px 6px;
   z-index: 1;
   background: rgb(0 0 0 / 0.45);
-}
-.gallery.call-focus {
-  display: grid;
-  justify-content: start;
-  align-content: start;
-  grid-template-columns: repeat(var(--call-tiles), 170px);
-  grid-template-rows: auto auto;
-  grid-auto-flow: column;
-  overflow-x: auto;
-}
-.gallery.call-focus .tile {
-  grid-row: 2;
-  min-width: 0;
-  aspect-ratio: 16 / 11;
-  padding: 12px 8px 44px;
-}
-.gallery.call-focus .tile.spotlight {
-  grid-column: 1 / -1;
-  grid-row: 1;
-  position: sticky;
-  left: 0;
-  width: 100cqw;
-  height: clamp(220px, 46vh, 460px);
-  aspect-ratio: auto;
-}
-.gallery.call-focus .tile.spotlight:has(.tile-character) {
-  justify-self: center;
-  width: min(100cqw, calc(clamp(220px, 46vh, 460px) * 1.15));
-}
-.gallery.call-focus .tile:not(.spotlight) .avs {
-  --av: 52px;
 }
 .gallery.call-focus .tile:not(.spotlight) .tile-host {
   display: none;
@@ -7614,11 +8007,6 @@ span.dot {
   animation: none;
   transition: none;
 }
-.replaying .meet-bar-mid {
-  grid-column: 1 / -1;
-  justify-self: stretch;
-  overflow: visible;
-}
 .replay-controls {
   display: flex;
   align-items: center;
@@ -7725,15 +8113,8 @@ span.dot {
   .replaying .meet-head {
     padding-inline: 12px;
   }
-  .replaying .meet-head .btn.small {
-    display: inline-flex;
-    flex: none;
-  }
   .replaying .meet-main {
     min-height: 0;
-  }
-  .replaying .meet-chat {
-    flex: 0 0 45%;
   }
 }
 /* Two agents sit side by side when both side panels are open. */
@@ -7752,4 +8133,1257 @@ span.dot {
   flex: 0 0 var(--tile-w, 320px);
   min-width: 0;
   aspect-ratio: 4 / 3;
+}
+
+/* ─── Safety Net header control & /safety page (matches native Conclave chrome & pg-box) ─── */
+.g-safety {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+  color: rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  white-space: nowrap;
+  margin-right: 4px;
+}
+.g-safety:hover {
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+  color: #fff;
+}
+.g-safety-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #34d399;
+}
+.g-safety.is-warn .g-safety-dot {
+  background: var(--brand);
+}
+@media (max-width: 640px) {
+  .g-safety-label {
+    display: none;
+  }
+}
+.safety-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.safety-banner {
+  border-left: 3px solid var(--ok);
+}
+.safety-banner.is-warn {
+  border-left-color: var(--brand);
+}
+.safety-banner-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.safety-banner-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-size: 14px;
+}
+.safety-banner-title svg {
+  color: var(--ok);
+  flex: none;
+}
+.safety-banner.is-warn .safety-banner-title svg {
+  color: var(--brand-ink);
+}
+.safety-banner .meta,
+.safety-item .meta,
+.safety-finding .meta {
+  margin: 0;
+}
+.safety-heading {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+.safety-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+}
+.safety-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.safety-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13.5px;
+  color: var(--text);
+}
+.safety-ok {
+  border-left: 3px solid var(--ok);
+  font-size: 13px;
+  color: var(--text);
+}
+.safety-finding {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.safety-rule-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.safety-rule-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+.safety-rule-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.safety-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.safety-rules-list {
+  margin-top: 10px;
+}
+.safety-rule-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.safety-rule-row .meta {
+  margin: 4px 0 0;
+}
+
+/* Meeting room */
+.meet-head {
+  min-height: 52px;
+  padding: 6px 16px;
+  gap: 10px;
+}
+.meet-back-btn,
+.meet-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.meet-pill-btn {
+  cursor: pointer;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+.meet-pill-btn:hover {
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+.meet-pill-btn.on {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: rgba(11, 116, 128, 0.08);
+}
+
+.meet-body {
+  position: relative;
+  overflow: hidden;
+  background: radial-gradient(ellipse at top left, rgb(11 116 128 / 0.09), transparent 60%), var(--surface-2);
+}
+.meet-main {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 16px;
+  gap: 12px;
+}
+
+/* Floating caption pill (Google Meet closed-captions style, dark chrome high contrast) */
+.call-subtitle {
+  display: none;
+}
+.call-subtitle.has-text {
+  display: block;
+  position: sticky;
+  bottom: 8px;
+  align-self: center;
+  max-width: min(680px, 92%);
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgba(14, 42, 48, 0.9);
+  color: #ffffff;
+  font-size: 13.5px;
+  line-height: 1.45;
+  text-align: center;
+  z-index: 5;
+  box-shadow: 0 4px 16px rgba(14, 42, 48, 0.22);
+}
+.call-subtitle.has-text strong {
+  color: var(--brand);
+  margin-right: 4px;
+}
+
+/* Tile icon + text hover/touch chips */
+.tile {
+  border-radius: 14px;
+}
+.tile-btns {
+  top: 10px;
+  left: 10px;
+  flex-wrap: wrap;
+  gap: 6px;
+  transition: opacity 140ms ease;
+}
+.tbtn {
+  width: auto;
+  height: 28px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 999px;
+  background: rgba(14, 42, 48, 0.78);
+  color: #ffffff;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.tbtn:hover {
+  background: rgba(14, 42, 48, 0.94);
+}
+.tbtn[aria-pressed='true'] {
+  background: var(--accent);
+}
+
+/* The stage and one independently scrolling panel share the room. */
+.meet-drawer-backdrop {
+  display: none;
+}
+.meet-chat.meet-drawer {
+  width: clamp(330px, 28vw, 430px);
+  margin: 14px 16px 14px 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+.meet-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px 6px 18px;
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+.meet-drawer-head h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text);
+}
+.meet-drawer-close {
+  justify-content: center;
+  width: 44px;
+  min-height: 44px;
+}
+.meet-drawer-people {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 12px;
+}
+.meet-people-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.meet-person-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.meet-person-av {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex: none;
+}
+.meet-person-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.meet-person-info strong {
+  font-size: 13px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.meet-person-info .meta {
+  font-size: 12px;
+}
+.meet-person-acts {
+  display: flex;
+  gap: 4px;
+  flex: none;
+}
+
+/* Keep room actions together and put panel switches in their own group. */
+.meet-bar {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 8px;
+  padding: 8px 16px max(8px, env(safe-area-inset-bottom));
+  position: relative;
+  z-index: 2;
+}
+.meet-bar > .replay-controls {
+  grid-column: 1 / -1;
+}
+.meet-bar-mid,
+.meet-bar-end {
+  align-items: center;
+  gap: 4px;
+  max-width: none;
+  overflow: visible;
+}
+.meet-bar-end {
+  padding-inline-start: 8px;
+  border-inline-start: 1px solid var(--border);
+}
+.meet-bar-sep {
+  width: 1px;
+  height: 28px;
+  background: var(--border);
+  margin: 0 4px;
+  flex: none;
+}
+.mbtn {
+  min-width: 52px;
+  min-height: 48px;
+  padding: 3px 4px;
+  gap: 3px;
+  font-size: 11px;
+  border-radius: 10px;
+}
+.mbtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.mbtn-ic {
+  width: 40px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  transition:
+    background 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+.mbtn:hover:not(:disabled) .mbtn-ic {
+  background: var(--border);
+  border-color: var(--border-strong);
+}
+.mbtn.end .mbtn-ic {
+  width: 52px;
+  border-radius: 999px;
+}
+.mbtn.warn.armed .mbtn-ic {
+  background: var(--error);
+  color: #ffffff;
+}
+.mbtn-l {
+  white-space: nowrap;
+  line-height: 1.1;
+}
+
+/* Popover menus (reactions & controls) */
+.meet-react-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(100px, 1fr));
+  gap: 6px;
+}
+.meet-react-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+}
+.meet-controls-pop {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 220px;
+}
+.meet-pop-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.meet-pop-field label {
+  font-size: 12px;
+  color: var(--muted);
+}
+.meet-pop-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+.meet-pop-actions .meet-pop-transcript {
+  display: none;
+}
+
+@media (max-width: 1024px) {
+  .meet-bar {
+    grid-template-columns: auto auto;
+    justify-content: center;
+    padding-inline: 4px;
+  }
+  .meet-bar-mid,
+  .meet-bar-end {
+    grid-column: auto;
+  }
+  .mbtn-desk-only,
+  .mpop:has(> .mbtn-desk-only) {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .meet-drawer-backdrop {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 39;
+    background: rgb(14 42 48 / 0.32);
+  }
+  .meet-chat.meet-drawer {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: min(400px, 100%);
+    max-height: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    z-index: 40;
+  }
+}
+
+/* Mobile phones */
+@media (max-width: 640px) {
+  .meet-head {
+    padding: 6px 10px;
+    gap: 6px;
+  }
+  .meet-title h1 {
+    font-size: 15px;
+  }
+  .meet-title .meta {
+    font-size: 11.5px;
+  }
+  .meet-main {
+    padding: 10px;
+  }
+  .gallery {
+    gap: 10px;
+  }
+  .tile {
+    min-width: 150px;
+  }
+  .tbtn {
+    height: 26px;
+    padding: 0 7px;
+    font-size: 11px;
+  }
+  .meet-chat.meet-drawer {
+    width: 100%;
+  }
+  .meeting.with-panel .meet-main {
+    visibility: hidden;
+  }
+  .meet-bar {
+    gap: 3px;
+  }
+  .meet-bar-mid,
+  .meet-bar-end {
+    gap: 1px;
+  }
+  .meet-bar-end {
+    padding-inline-start: 3px;
+  }
+  .mbtn {
+    min-width: 44px;
+    padding-inline: 2px;
+  }
+  .mbtn-ic {
+    width: 34px;
+  }
+  .mbtn.end .mbtn-ic {
+    width: 42px;
+  }
+  .meeting:not(.replaying) .meet-log-control {
+    display: none;
+  }
+  .meet-pop-actions .meet-pop-transcript {
+    display: inline-flex;
+  }
+  .meet-bar .mpop {
+    position: static;
+  }
+  .mpop-menu {
+    max-height: min(55dvh, 420px);
+    width: min(280px, calc(100vw - 24px));
+    min-width: 0;
+    overflow-y: auto;
+  }
+}
+
+.meet-head .meet-back-btn {
+  flex: none;
+}
+
+/* Participant grid */
+/* True symmetrical Google-Meet-style CSS Grid (replaces flex-wrap orphan rows!) */
+.gallery.fit:not(.small, .call-focus) {
+  display: grid;
+  --gallery-gap: 14px;
+  gap: var(--gallery-gap);
+  align-content: center;
+  justify-content: center;
+  align-items: stretch;
+  justify-items: stretch;
+  width: 100%;
+  height: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+}
+.gallery.fit.n1:not(.small, .call-focus) {
+  max-width: none;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, min(56.25cqw, 100%));
+}
+.gallery.fit.n2:not(.small, .call-focus) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(0, min(460px, 100%));
+}
+.gallery.fit.n3:not(.small, .call-focus),
+.gallery.fit.n4:not(.small, .call-focus) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+.gallery.fit:not(.small, .call-focus) .tile {
+  flex: none;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  aspect-ratio: auto;
+}
+.gallery.fit.n3:not(.small, .call-focus) .tile:last-child {
+  grid-column: 1 / -1;
+  justify-self: center;
+  width: calc((100% - var(--gallery-gap)) / 2);
+}
+
+/* Cleaner dark vignette scrim on tiles + non-overlapping bottom bar */
+.tile::before {
+  background: linear-gradient(
+    to top,
+    rgba(14, 42, 48, 0.88) 0%,
+    rgba(14, 42, 48, 0.32) 44%,
+    rgba(14, 42, 48, 0.24) 100%
+  );
+}
+.tile-bar {
+  flex-wrap: nowrap;
+  gap: 6px;
+  padding: 8px 10px 10px;
+}
+.tile-bar .name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tile-bar .tile-state {
+  flex: none;
+  white-space: nowrap;
+}
+.tile-activity {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 44px;
+  width: auto;
+  pointer-events: none;
+}
+.tile .avs {
+  margin-bottom: 14px;
+}
+
+/* Secondary actions share one disclosure at smaller widths. */
+.meet-pop-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.meet-pop-mobile,
+.meet-pop-mobile-react,
+.meet-pop-mobile-share {
+  display: none;
+}
+@media (max-width: 1024px) {
+  .meet-pop-mobile {
+    display: inline-flex;
+  }
+  .meet-pop-mobile-share {
+    display: flex;
+  }
+  .meet-pop-mobile-react {
+    display: grid;
+  }
+}
+
+@media (max-width: 768px) {
+  /* Mobile 2x2 full-bleed grid (zero wasted side margins!) */
+  .gallery.fit.n3:not(.small, .call-focus),
+  .gallery.fit.n4:not(.small, .call-focus) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    --gallery-gap: 8px;
+  }
+  .gallery.fit.n2:not(.small, .call-focus) {
+    grid-template-columns: 1fr;
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .tile {
+    padding: 26px 8px 42px;
+    border-radius: 12px;
+  }
+  .tile .avs {
+    --av: 62px;
+    margin-bottom: 8px;
+  }
+  .tile-doing,
+  .tile-host,
+  .tile-activity {
+    display: none;
+  }
+  .tile-bar {
+    padding: 6px 8px;
+  }
+  .tile-bar .name {
+    font-size: 12.5px;
+  }
+  .tile-bar .badge {
+    display: none;
+  }
+  .tile-bar .tile-state {
+    font-size: 10.5px;
+    padding: 2px 6px;
+  }
+  .tile-btns {
+    top: 6px;
+    left: 6px;
+    gap: 4px;
+  }
+  .tbtn {
+    height: 24px;
+    padding: 0 6px;
+    font-size: 10.5px;
+  }
+  .tbtn span {
+    display: none;
+  }
+}
+
+/* ─── Loop 3 Polish: Crisp SVG Icons, Glassmorphic Activity Pill, Chat Bubbles & Composer, Mobile Header ─── */
+.meet-icon-btn svg,
+.mbtn-ic svg,
+.tbtn svg,
+.meet-back-btn svg {
+  flex: none;
+}
+
+/* Position floating reaction/thought emoji cleanly in top-right corner, never over avatar */
+.call-thought {
+  top: 12px;
+  right: 12px;
+  font-size: 18px;
+}
+
+/* Refined translucent activity chip instead of heavy solid-black bar */
+.tile-activity {
+  left: 10px;
+  right: 10px;
+  bottom: 50px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: rgba(14, 42, 48, 0.72);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 12px;
+}
+.tile-activity .activity-line,
+.tile-activity .activity-badges,
+.tile-activity .activity-metrics {
+  background: transparent;
+  padding: 0;
+  border: 0;
+}
+
+/* Chat keeps its recipient and composer in view while messages scroll. */
+.meet-drawer .turns {
+  padding: 14px 16px;
+  gap: 12px;
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+.meet-drawer .turn {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.meet-message-meta {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.meet-drawer .turn .pre {
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 4px;
+  padding: 8px 10px;
+  border-radius: 0 10px 10px;
+  background: var(--surface-2);
+}
+.meet-drawer .turn.mine .pre {
+  background: rgb(11 116 128 / 0.1);
+}
+.meet-drawer .composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  flex: none;
+}
+.meet-recipient {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.meet-drawer .composer select {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 36px;
+  border-radius: 8px;
+}
+.meet-drawer .composer textarea {
+  resize: none;
+  min-height: 44px;
+  max-height: 104px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 16px;
+  line-height: 1.35;
+}
+.meet-drawer .composer button.btn.primary {
+  width: 44px;
+  justify-content: center;
+  height: 44px;
+  padding: 0;
+  border-radius: 8px;
+}
+
+@media (max-width: 768px) {
+  .tile-bar {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    left: 6px;
+    right: 6px;
+    bottom: 6px;
+    padding: 0;
+    gap: 4px;
+  }
+  .tile-bar .spacer {
+    display: block;
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .tile-bar .name {
+    max-width: 52%;
+    padding: 2px 7px;
+  }
+  .tile-bar .tile-state {
+    max-width: 58%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .call-thought {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .meet-head {
+    min-height: 48px;
+    padding: 6px 10px;
+    gap: 8px;
+  }
+  .meet-back-btn {
+    padding: 4px 8px;
+    max-width: 108px;
+    font-size: 12px;
+  }
+  .meet-back-btn span {
+    display: none;
+  }
+  .meet-title .meta {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+/* ─── Loop 4 Polish: Fix Active/Hover Button Contrast, Full-Width Speaker Spotlight + Clean Filmstrip ─── */
+.mbtn.go .mbtn-ic,
+.mbtn.on .mbtn-ic,
+.mpop[open] > .mbtn .mbtn-ic {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #ffffff;
+}
+.mbtn.go:hover:not(:disabled) .mbtn-ic,
+.mbtn.on:hover:not(:disabled) .mbtn-ic,
+.mpop[open] > .mbtn:hover .mbtn-ic {
+  border-color: var(--accent-hover);
+  background: var(--accent-hover);
+  color: #ffffff;
+}
+.mbtn.end .mbtn-ic {
+  border-color: var(--error);
+  background: var(--error);
+  color: #ffffff;
+}
+.mbtn.end:hover:not(:disabled) .mbtn-ic {
+  border-color: #b83b3e;
+  background: #b83b3e;
+  color: #ffffff;
+}
+.mbtn.warn:hover:not(:disabled) .mbtn-ic {
+  border-color: var(--error);
+  background: rgba(210, 75, 78, 0.12);
+  color: var(--error);
+}
+.mbtn.warn.armed:hover:not(:disabled) .mbtn-ic {
+  border-color: #b83b3e;
+  background: #b83b3e;
+  color: #ffffff;
+}
+
+/* Center the camera frame in the available space above the participant strip. */
+.gallery.call-focus {
+  --focus-gap: 12px;
+  --focus-strip: 124px;
+  display: grid;
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  grid-template-columns: repeat(var(--call-tiles), minmax(0, 1fr));
+  grid-template-rows:
+    minmax(0, min(56.25cqw, 100% - var(--focus-strip) - var(--focus-gap) - var(--focus-pager-space, 0px)))
+    var(--focus-strip) var(--focus-pager-track,);
+  gap: var(--focus-gap);
+  align-content: center;
+}
+.gallery.call-focus.has-focus-pages {
+  --focus-pager-track: 44px;
+  --focus-pager-space: calc(var(--focus-pager-track) + var(--focus-gap));
+}
+.gallery.call-focus.n1 {
+  --focus-gap: 0px;
+  --focus-strip: 0px;
+}
+.gallery.call-focus .tile {
+  min-width: 0;
+  min-height: 0;
+  aspect-ratio: auto;
+  grid-row: 2;
+}
+.gallery .tile[hidden] {
+  display: none;
+}
+.focus-carousel {
+  grid-area: -2 / 1 / -1 / -1;
+  display: grid;
+  place-items: center;
+}
+.focus-page-nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.focus-page-nav .btn {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+.focus-page-next svg {
+  rotate: 180deg;
+}
+.gallery.call-focus .tile.spotlight {
+  grid-area: 1 / 1 / 2 / -1;
+  border-color: var(--accent);
+}
+.gallery.call-focus .tile.spotlight,
+.gallery.fit.n1:not(.small, .call-focus) .tile {
+  justify-self: center;
+  width: auto;
+  max-width: 100%;
+  height: 100%;
+  aspect-ratio: 16 / 9;
+}
+.gallery.call-focus .tile:not(.spotlight) {
+  padding: 10px 8px 36px;
+}
+.gallery.call-focus .tile:not(.spotlight) .avs {
+  --av: 46px;
+  margin-bottom: 0;
+}
+.gallery.call-focus .tile:not(.spotlight) .tile-doing {
+  display: none;
+}
+.gallery.call-focus .tile:not(.spotlight) .tile-bar {
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  padding: 0;
+  gap: 6px;
+}
+.gallery.call-focus .tile:not(.spotlight) .tile-bar .name {
+  font-size: 13px;
+  padding: 2px 8px;
+}
+.gallery.call-focus .tile:not(.spotlight) .tile-bar .badge,
+.gallery.call-focus .tile:not(.spotlight) .call-thought {
+  display: none;
+}
+.gallery.call-focus .tile:not(.spotlight) .tile-state {
+  font-size: 11px;
+  padding: 2px 8px;
+}
+.gallery.call-focus.focus-side:not(.n1) {
+  --focus-side-width: clamp(var(--focus-side-min, 112px), 20cqw - 3cqw * var(--focus-columns), 196px);
+  --focus-main-width: min(
+    var(--focus-camera-width, 70cqw),
+    100cqw - (var(--focus-side-width) + var(--focus-gap)) * var(--focus-columns)
+  );
+  grid-template-columns: var(--focus-main-width) repeat(var(--focus-columns), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--focus-rows), minmax(0, 1fr)) var(--focus-pager-track,);
+}
+.focus-side:not(.n1) .tile.spotlight {
+  grid-area: 1 / 1 / -1 / 2;
+  align-self: start;
+  width: 100%;
+  height: min(100%, var(--focus-main-width) * 3 / 4);
+}
+.focus-side:not(.n1) .tile:not(.spotlight) {
+  grid-row: auto;
+  aspect-ratio: auto;
+}
+.focus-side.focus-odd-row .tile:not(.spotlight):nth-last-child(1 of .tile:not([hidden])) {
+  grid-column: 2 / -1;
+}
+.focus-side .focus-carousel {
+  grid-column-start: 2;
+}
+.with-panel .focus-side {
+  --focus-side-min: 132px;
+}
+.with-panel .gallery.focus-side .tile:not(.spotlight) .tile-bar {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.with-panel .focus-side .tile:not(.spotlight) .tile-bar .spacer {
+  display: none;
+}
+@media (max-width: 640px) {
+  .gallery.call-focus:not(.n1) {
+    --focus-gap: 8px;
+    --focus-strip: 104px;
+    align-content: start;
+  }
+  .gallery.call-focus .tile:not(.spotlight) .tile-state {
+    display: none;
+  }
+  .gallery.call-focus .tile:not(.spotlight) .tile-bar .name {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+/* ─── Loop 5 Final Micro-Polish: Unified Frosted Tile Chips & Compact Zero-Scroll Mobile More Sheet ─── */
+.tbtn {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(6px);
+}
+.tbtn[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+@media (max-width: 768px) {
+  .meet-pop-mobile-react {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 5px;
+  }
+  .meet-pop-mobile-react .meet-react-btn {
+    justify-content: center;
+    padding: 5px 4px;
+    font-size: 11.5px;
+  }
+}
+
+.tile-avatar-loading {
+  position: absolute;
+  z-index: 1;
+  inset: 50% auto auto 50%;
+  translate: -50% -50%;
+  width: 28px;
+  height: 28px;
+  border: 3px solid rgb(255 255 255 / 0.4);
+  border-top-color: white;
+  border-right-color: white;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .meeting .tile-avatar-loading {
+    animation: tile-avatar-spin 700ms linear infinite;
+  }
+}
+@keyframes tile-avatar-spin {
+  to {
+    rotate: 1turn;
+  }
+}
+
+/* ─── 3D vs 2D Avatar Presentation, Multi-User Human Tiles, Live Typing/Talking Animation ─── */
+.gallery.fit.n5:not(.small, .call-focus),
+.gallery.fit.n6:not(.small, .call-focus) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(var(--gallery-rows-wide, 2), minmax(0, 1fr));
+}
+@media (min-width: 901px) {
+  .gallery.fit.n5:not(.small, .call-focus) {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .gallery.fit.n5:not(.small, .call-focus) .tile {
+    grid-column: span 2;
+  }
+  .gallery.fit.n5:not(.small, .call-focus) .tile:nth-child(4) {
+    grid-column: 2 / span 2;
+  }
+}
+@media (max-width: 900px) {
+  .gallery.fit.n5:not(.small, .call-focus),
+  .gallery.fit.n6:not(.small, .call-focus) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(var(--gallery-rows-narrow, 3), minmax(0, 1fr));
+    gap: 8px;
+  }
+  .gallery.fit.n5:not(.small, .call-focus) .tile:last-child {
+    grid-column: 1 / -1;
+    justify-self: center;
+    width: calc((100% - 8px) / 2);
+  }
+}
+
+.badge.human-badge {
+  background: rgba(11, 116, 128, 0.92);
+  color: #ffffff;
+}
+.tile.is-human.speaking {
+  border-color: var(--ok);
+  box-shadow:
+    0 0 0 2px rgba(31, 138, 91, 0.35),
+    0 8px 24px rgba(14, 42, 48, 0.28);
+}
+
+.tile-character-fallback {
+  object-fit: contain;
+  padding: 28px 28px 54px;
+}
+.tile.speaking {
+  border-color: var(--ok);
+  box-shadow:
+    0 0 0 2px rgba(31, 138, 91, 0.35),
+    0 8px 24px rgba(14, 42, 48, 0.28);
+}
+.avs.mood-speaking .av {
+  border: 2px solid #34d399;
+  animation: av-talk-2d 0.55s ease-in-out infinite;
+}
+@keyframes av-talk-2d {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.05);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .avs.mood-speaking .av {
+    animation: none;
+  }
+}
+
+/* ---- Desktop: the wizard's look for the app pages ----
+   The setup wizard reads well on a computer: one light surface, a centred column, soft cards.
+   The two-column pages (Agents, Settings, Learning, Sessions) stacked a second dark column on
+   the dark rail and ran their content the full width of a big screen. Phones keep their layout. */
+@media (min-width: 761px) {
+  .pg-nav {
+    background: var(--surface-2);
+    color: var(--text);
+    border-right: 1px solid var(--border);
+  }
+  .pg-nav-head h1,
+  .pg-nav-list .name {
+    color: var(--text);
+  }
+  .pg-nav-heading,
+  .pg-nav .hint,
+  .pg-nav > .pg-actions .meta {
+    color: var(--muted);
+  }
+  .pg-nav-search {
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .pg-nav-list a,
+  .pg-nav-list button,
+  .pg-nav-link {
+    color: var(--text);
+  }
+  .pg-nav-list .sub {
+    color: var(--muted);
+  }
+  .pg-nav-list a:hover,
+  .pg-nav-list button:hover,
+  .pg-nav-link:hover {
+    background: rgba(11, 116, 128, 0.06);
+    color: var(--text);
+  }
+  .pg-nav-list .on,
+  .pg-nav-link.on {
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 600;
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .pg-nav-list .on::before,
+  .pg-nav-link.on::before {
+    background: var(--accent);
+  }
+  .pg-nav-link {
+    color: var(--accent);
+  }
+  .pg-nav > .pg-actions .btn,
+  .pg-nav .pg-more-details .btn {
+    background: var(--surface);
+    border-color: var(--border);
+    color: var(--text);
+  }
+  .pg-nav .pg-more-details summary:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+  /* One readable column, centred in the space beside the lists, as in the wizard. */
+  .pg-main > * {
+    width: 100%;
+    max-width: 920px;
+    margin-inline: auto;
+  }
+  /* The agent page carries its own side column (AI engines) and wide pickers: give it more room. */
+  .pg-agents .pg-main > * {
+    max-width: 1180px;
+  }
+  .ws-settings-main > main.page {
+    max-width: 960px;
+  }
+  /* Skills: actions on one line and "0 times" unbroken, so a row is one line high. */
+  .pg-table td:nth-child(n + 2):not(:last-child) {
+    white-space: nowrap;
+  }
+  .pg-table .pg-actions {
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+  }
 }

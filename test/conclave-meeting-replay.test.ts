@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { create } from '../src/web/public/conclave/character/player.js';
+import { create, SIZE } from '../src/web/public/conclave/character/player.js';
 import {
   buildReplay,
   DEMO_MEETING,
@@ -88,6 +88,8 @@ it('paints a deterministic character frame without starting the live animation l
   vi.stubGlobal(
     'Image',
     class {
+      width = 1000;
+      height = 400;
       async decode() {}
     }
   );
@@ -98,17 +100,31 @@ it('paints a deterministic character frame without starting the live animation l
   vi.stubGlobal('cancelAnimationFrame', vi.fn());
   const paint = vi.fn();
   const nop = () => {};
-  const canvas = {
-    getContext: () => ({
-      drawImage: paint,
-      clearRect: nop,
-      save: nop,
-      restore: nop,
-      translate: vi.fn(),
-      rotate: vi.fn(),
-      scale: vi.fn(),
-    }),
-  };
+  const cameraFrame = { clientWidth: 640, clientHeight: 360 };
+  let resize = nop;
+  const disconnect = vi.fn();
+  vi.stubGlobal('devicePixelRatio', 1);
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: () => void) {
+        resize = callback;
+      }
+      observe = nop;
+      disconnect = disconnect;
+    }
+  );
+  const canvas = { width: SIZE, height: SIZE, getContext: vi.fn() };
+  canvas.getContext.mockReturnValue({
+    canvas,
+    drawImage: paint,
+    clearRect: nop,
+    save: nop,
+    restore: nop,
+    translate: vi.fn(),
+    rotate: vi.fn(),
+    scale: vi.fn(),
+  });
   const part = [0, 0, 10, 10, 0, 0];
   const player = await create(canvas, {
     assets: { sheet: 'sheet', room: 'room' },
@@ -119,16 +135,26 @@ it('paints a deterministic character frame without starting the live animation l
     },
     quality: 'high',
     replaySeed: 120,
+    cameraFrame,
   });
   const cue = { at: 360, end: 1600, phase: 'line' };
   paint.mockClear();
   player.renderAt(1000, 'listening', cue);
   const calls = paint.mock.calls.slice();
   expect(calls.length).toBeGreaterThan(1);
+  expect(calls[0].slice(-2)).toEqual([1000, 400]);
   player.renderAt(0, 'listening', null);
   paint.mockClear();
   player.renderAt(1000, 'listening', cue);
   expect(paint.mock.calls).toEqual(calls);
+  paint.mockClear();
+  expect([canvas.width, canvas.height]).toEqual([640, 360]);
+  cameraFrame.clientWidth = 900;
+  cameraFrame.clientHeight = 450;
+  resize();
+  expect([canvas.width, canvas.height]).toEqual([800, 400]);
+  expect(paint.mock.calls[0].slice(-2)).toEqual([1000, 400]);
+  expect(paint.mock.calls.slice(1)).toEqual(calls.slice(1));
   paint.mockClear();
   document.hidden = true;
   player.renderAt(1200, 'listening', cue);
@@ -138,6 +164,7 @@ it('paints a deterministic character frame without starting the live animation l
   expect(paint).not.toHaveBeenCalled();
   expect(raf).not.toHaveBeenCalled();
   player.destroy();
+  expect(disconnect).toHaveBeenCalledOnce();
 });
 
 it('loads the meeting integration with the existing Conclave modules', async () => {

@@ -33,7 +33,7 @@ describe('Inline rename input', () => {
     baseUrl = `http://localhost:${server.boundPort}`;
     browser = await chromium.launch({ headless: true });
     page = await browser.newPage();
-    await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${baseUrl}/index.html`, { waitUntil: 'domcontentloaded' });
     // Wait for app.js to expose window.app and finish constructor init.
     await page.waitForFunction(
       () =>
@@ -668,7 +668,7 @@ describe('Inline rename write ordering', () => {
     await server.start();
     browser = await chromium.launch({ headless: true });
     page = await browser.newPage();
-    await page.goto(`http://localhost:${server.boundPort}`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`http://localhost:${server.boundPort}/index.html`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(
       () =>
         typeof (window as { app?: unknown }).app !== 'undefined' &&
@@ -1044,7 +1044,7 @@ describe('Vertical rail rename editor with a long prefix', () => {
         settings
       );
       const page = await context.newPage();
-      await page.goto(`http://localhost:${server.boundPort}`, { waitUntil: 'domcontentloaded' });
+      await page.goto(`http://localhost:${server.boundPort}/index.html`, { waitUntil: 'domcontentloaded' });
       // One #sessionTabs list, moved into the rail or the sidebar by the layout.
       const row = page.locator(`#sessionTabs .session-tab[data-id="${sessionId}"]`);
       await row.waitFor({ state: 'visible', timeout: 15000 });
