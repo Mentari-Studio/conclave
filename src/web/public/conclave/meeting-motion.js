@@ -161,9 +161,7 @@ export function CharacterTile({
           paused: true,
           onError: still,
           mouthLevel: () =>
-            talkingRef.current
-              ? 0.35 + 0.65 * Math.abs(Math.sin(performance.now() / 85))
-              : (mouthLevel?.(id) ?? 0),
+            talkingRef.current ? 0.35 + 0.65 * Math.abs(Math.sin(performance.now() / 85)) : (mouthLevel?.(id) ?? 0),
           replaySeed,
         });
         if (signal.aborted) return next.destroy();

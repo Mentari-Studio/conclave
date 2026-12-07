@@ -916,7 +916,9 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
   const participants = replaying ? replay.model.participants : (m?.participants ?? []);
   const humanParticipants = useMemo(() => {
     if (replaying) return [];
-    const others = remoteHumans.filter((u) => u && u.id && u.id !== selfId).map((u) => ({ ...u, isHuman: true, isSelf: false }));
+    const others = remoteHumans
+      .filter((u) => u && u.id && u.id !== selfId)
+      .map((u) => ({ ...u, isHuman: true, isSelf: false }));
     return [selfHuman, ...others];
   }, [replaying, remoteHumans, selfHuman, selfId]);
   const humanById = useMemo(() => new Map(humanParticipants.map((h) => [h.id, h])), [humanParticipants]);
@@ -1154,7 +1156,10 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
       humanParticipants.map((h) => {
         if (h.isSelf) {
           if (humanTyping) {
-            return [h.id, { mood: 'speaking', label: 'Talking…', pose: 'talk', bubble: text.trim().slice(0, 120) || 'Typing…' }];
+            return [
+              h.id,
+              { mood: 'speaking', label: 'Talking…', pose: 'talk', bubble: text.trim().slice(0, 120) || 'Typing…' },
+            ];
           }
           if (selfSpoken) {
             return [h.id, { mood: 'speaking', label: 'Speaking', pose: 'talk', bubble: selfSpoken.text }];
@@ -1570,9 +1575,7 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
                   height="32"
                 />
                 <div class="meet-person-info">
-                  <strong>
-                    ${h.name} <span class="badge human-badge">${h.isSelf ? 'You' : 'Member'}</span>
-                  </strong>
+                  <strong> ${h.name} <span class="badge human-badge">${h.isSelf ? 'You' : 'Member'}</span> </strong>
                   <span class="meta">${st.label}</span>
                 </div>
                 <div class="meet-person-acts">
@@ -1590,7 +1593,13 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
             ${participants.map((a) => {
               const ag = agents.get(a) ?? { id: a, name: a };
               return html`<li key=${a} class="meet-person-row">
-                <img class="meet-person-av" src=${ag.still ? BASE + ag.still : agentAvatar(ag)} alt="" width="32" height="32" />
+                <img
+                  class="meet-person-av"
+                  src=${ag.still ? BASE + ag.still : agentAvatar(ag)}
+                  alt=""
+                  width="32"
+                  height="32"
+                />
                 <div class="meet-person-info">
                   <strong>${name(a)} ${m.moderator === a && html`<span class="badge">mod</span>`}</strong>
                   <span class="meta">${states[a].label}</span>
@@ -2043,17 +2052,18 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
                 ['Decisions', ICON.decisions, ''],
                 ['Tree', ICON.tree, ''],
               ].map(
-                ([label, icon, className]) => html`<button
-                  key=${label}
-                  type="button"
-                  class=${'btn small meet-icon-btn' + className}
-                  onClick=${(e) => {
-                    closePop(e);
-                    toggleDrawer(label, document.activeElement);
-                  }}
-                >
-                  <${Icon} d=${icon} size=${14} /><span>${label}</span>
-                </button>`
+                ([label, icon, className]) =>
+                  html`<button
+                    key=${label}
+                    type="button"
+                    class=${'btn small meet-icon-btn' + className}
+                    onClick=${(e) => {
+                      closePop(e);
+                      toggleDrawer(label, document.activeElement);
+                    }}
+                  >
+                    <${Icon} d=${icon} size=${14} /><span>${label}</span>
+                  </button>`
               )}
               <button
                 type="button"

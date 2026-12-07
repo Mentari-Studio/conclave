@@ -164,123 +164,133 @@ export function SafetyNetPage() {
     ${busy && html`<p class="hint" role="status">${busy}</p>`}
     ${err && html`<p class="error" role="alert">${err}</p>`}
 
-    ${data &&
-    html`<div class="stack">
-      <section class=${`pg-box safety-banner ${active ? 'is-active' : 'is-warn'}`} aria-live="polite">
-        <div class="safety-banner-row">
-          <div class="safety-banner-title">
-            <${ShieldIcon} size=${18} />
-            <strong>
-              ${active
-                ? 'Safety Net is active — your workspace and production systems are protected.'
-                : 'Safety Net needs attention — some guards failed verification.'}
-            </strong>
+    ${
+      data &&
+      html`<div class="stack">
+        <section class=${`pg-box safety-banner ${active ? 'is-active' : 'is-warn'}`} aria-live="polite">
+          <div class="safety-banner-row">
+            <div class="safety-banner-title">
+              <${ShieldIcon} size=${18} />
+              <strong>
+                ${active
+                  ? 'Safety Net is active — your workspace and production systems are protected.'
+                  : 'Safety Net needs attention — some guards failed verification.'}
+              </strong>
+            </div>
+            <span class=${`badge ${active ? 'good' : 'warn'}`}>
+              ${active ? `${wrappers.length} CLI guards verified` : 'Action needed'}
+            </span>
           </div>
-          <span class=${`badge ${active ? 'good' : 'warn'}`}>
-            ${active ? `${wrappers.length} CLI guards verified` : 'Action needed'}
-          </span>
-        </div>
-        <p class="meta">
-          ${active
-            ? 'Fail-closed startup doctor is ON: if any wrapper is missing or damaged, Conclave refuses to launch the CLI unprotected.'
-            : data.health?.error || 'Click "Verify & repair" to restore all Safety Net wrappers immediately.'}
-        </p>
-      </section>
+          <p class="meta">
+            ${active
+              ? 'Fail-closed startup doctor is ON: if any wrapper is missing or damaged, Conclave refuses to launch the CLI unprotected.'
+              : data.health?.error || 'Click "Verify & repair" to restore all Safety Net wrappers immediately.'}
+          </p>
+        </section>
 
-      <section class="safety-section">
-        <h2 class="safety-heading">Custom blocked commands (all CLI agents)</h2>
-        <form class="pg-box safety-rule-form" onSubmit=${addRule}>
-          <div class="safety-rule-fields">
-            <label class="field">
-              <span>Command or pattern</span>
-              <input
-                type="text"
-                value=${pattern}
-                placeholder="e.g. helm uninstall, rsync --delete, stripe delete"
-                onInput=${(e) => setPattern(e.currentTarget.value)}
-                disabled=${Boolean(busy)}
-                required
-              />
-            </label>
-            <label class="field">
-              <span>Reason (optional)</span>
-              <input
-                type="text"
-                value=${reason}
-                placeholder="e.g. Protect production releases"
-                onInput=${(e) => setReason(e.currentTarget.value)}
-                disabled=${Boolean(busy)}
-              />
-            </label>
-          </div>
-          <div class="safety-rule-bar">
-            <label class="safety-check">
-              <input
-                type="checkbox"
-                checked=${isRegex}
-                onChange=${(e) => setIsRegex(e.currentTarget.checked)}
-                disabled=${Boolean(busy)}
-              />
-              <span>Treat as regex</span>
-            </label>
-            <button class="btn primary" type="submit" disabled=${Boolean(busy) || !pattern.trim()}>
-              Add blocked command
-            </button>
-          </div>
-        </form>
-        ${customRules.length > 0 &&
-        html`<div class="stack safety-rules-list">
-          ${customRules.map(
-            (r) => html`<div class="pg-box safety-rule-row" key=${r.id}>
-              <div>
-                <code class="mono">${r.pattern}</code>
-                ${r.isRegex && html` <span class="badge">regex</span>`}
-                ${r.reason && html`<p class="meta">${r.reason}</p>`}
-              </div>
-              <button class="btn small danger" type="button" disabled=${Boolean(busy)} onClick=${() => removeRule(r.id)}>
-                Remove
+        <section class="safety-section">
+          <h2 class="safety-heading">Custom blocked commands (all CLI agents)</h2>
+          <form class="pg-box safety-rule-form" onSubmit=${addRule}>
+            <div class="safety-rule-fields">
+              <label class="field">
+                <span>Command or pattern</span>
+                <input
+                  type="text"
+                  value=${pattern}
+                  placeholder="e.g. helm uninstall, rsync --delete, stripe delete"
+                  onInput=${(e) => setPattern(e.currentTarget.value)}
+                  disabled=${Boolean(busy)}
+                  required
+                />
+              </label>
+              <label class="field">
+                <span>Reason (optional)</span>
+                <input
+                  type="text"
+                  value=${reason}
+                  placeholder="e.g. Protect production releases"
+                  onInput=${(e) => setReason(e.currentTarget.value)}
+                  disabled=${Boolean(busy)}
+                />
+              </label>
+            </div>
+            <div class="safety-rule-bar">
+              <label class="safety-check">
+                <input
+                  type="checkbox"
+                  checked=${isRegex}
+                  onChange=${(e) => setIsRegex(e.currentTarget.checked)}
+                  disabled=${Boolean(busy)}
+                />
+                <span>Treat as regex</span>
+              </label>
+              <button class="btn primary" type="submit" disabled=${Boolean(busy) || !pattern.trim()}>
+                Add blocked command
               </button>
-            </div>`
-          )}
-        </div>`}
-      </section>
-
-      <section class="safety-section">
-        <h2 class="safety-heading">Active protection layers</h2>
-        <div class="safety-grid">
-          ${(data.protections ?? []).map(
-            (p) => html`<article class="pg-box safety-item" key=${p.id}>
-              <div class="safety-item-head">
-                <strong>${p.label}</strong>
-                <span class=${`badge ${p.active ? 'good' : 'warn'}`}>${p.active ? 'Active' : 'Check'}</span>
-              </div>
-              <p class="meta">${p.detail}</p>
-            </article>`
-          )}
-        </div>
-      </section>
-
-      <section class="safety-section">
-        <h2 class="safety-heading">Doctor & audit findings (${data.audit?.deep ? 'Deep scan' : 'Standard'})</h2>
-        ${findings.length === 0
-          ? html`<div class="pg-box safety-ok">
-              <strong>All checks passed.</strong> No critical, high, or medium findings detected.
-            </div>`
-          : html`<div class="stack">
-              ${findings.map(
-                (f) => html`<div class="pg-box safety-finding" key=${`${f.id}:${f.message}`}>
-                  <div class="safety-item-head">
-                    <strong>${f.id}</strong>
-                    <span class=${`badge ${f.severity === 'critical' || f.severity === 'high' ? 'bad' : 'warn'}`}>
-                      ${f.severity}
-                    </span>
+            </div>
+          </form>
+          ${customRules.length > 0 &&
+          html`<div class="stack safety-rules-list">
+            ${customRules.map(
+              (r) =>
+                html`<div class="pg-box safety-rule-row" key=${r.id}>
+                  <div>
+                    <code class="mono">${r.pattern}</code>
+                    ${r.isRegex && html` <span class="badge">regex</span>`}
+                    ${r.reason && html`<p class="meta">${r.reason}</p>`}
                   </div>
-                  <p class="meta">${f.message}</p>
-                  ${f.remediation && html`<p class="meta"><strong>Fix:</strong> ${f.remediation}</p>`}
+                  <button
+                    class="btn small danger"
+                    type="button"
+                    disabled=${Boolean(busy)}
+                    onClick=${() => removeRule(r.id)}
+                  >
+                    Remove
+                  </button>
                 </div>`
-              )}
-            </div>`}
-      </section>
-    </div>`}
+            )}
+          </div>`}
+        </section>
+
+        <section class="safety-section">
+          <h2 class="safety-heading">Active protection layers</h2>
+          <div class="safety-grid">
+            ${(data.protections ?? []).map(
+              (p) =>
+                html`<article class="pg-box safety-item" key=${p.id}>
+                  <div class="safety-item-head">
+                    <strong>${p.label}</strong>
+                    <span class=${`badge ${p.active ? 'good' : 'warn'}`}>${p.active ? 'Active' : 'Check'}</span>
+                  </div>
+                  <p class="meta">${p.detail}</p>
+                </article>`
+            )}
+          </div>
+        </section>
+
+        <section class="safety-section">
+          <h2 class="safety-heading">Doctor & audit findings (${data.audit?.deep ? 'Deep scan' : 'Standard'})</h2>
+          ${findings.length === 0
+            ? html`<div class="pg-box safety-ok">
+                <strong>All checks passed.</strong> No critical, high, or medium findings detected.
+              </div>`
+            : html`<div class="stack">
+                ${findings.map(
+                  (f) =>
+                    html`<div class="pg-box safety-finding" key=${`${f.id}:${f.message}`}>
+                      <div class="safety-item-head">
+                        <strong>${f.id}</strong>
+                        <span class=${`badge ${f.severity === 'critical' || f.severity === 'high' ? 'bad' : 'warn'}`}>
+                          ${f.severity}
+                        </span>
+                      </div>
+                      <p class="meta">${f.message}</p>
+                      ${f.remediation && html`<p class="meta"><strong>Fix:</strong> ${f.remediation}</p>`}
+                    </div>`
+                )}
+              </div>`}
+        </section>
+      </div>`
+    }
   </main>`;
 }
