@@ -825,6 +825,23 @@ export function registerChatRoutes(
     }
   );
 
+  // What a member needs to show this workspace's agents: never their config, memory or sessions.
+  app.get<P>('/api/workspaces/:id/agents', async (req, reply) => {
+    if (!chatGate(req, reply)) return;
+    try {
+      const ws = await workspace(req.params.id);
+      const list = await Promise.all(ws.agents.map((a) => getAgent(a)));
+      return {
+        success: true,
+        data: list
+          .filter((a) => !!a)
+          .map((a) => ({ id: a.id, name: a.name, role: a.role, avatar: a.avatar, preferredCli: a.preferredCli })),
+      };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
   app.get<{ Params: { id: string } }>('/api/workspaces/:id/agents/status', async (req, reply) => {
     if (!chatGate(req, reply)) return;
     try {

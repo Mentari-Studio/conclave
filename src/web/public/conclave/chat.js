@@ -2105,9 +2105,10 @@ function ChannelInfo({ ch, wsId, agents, wsAgents, status, c, onClose }) {
           </li>`;
         })}
       </ul>
-      <a class="btn small" href=${`${BASE}w/${enc(wsId)}/settings`} onClick=${link(`/w/${enc(wsId)}/settings`)}
+      ${c.admin &&
+      html`<a class="btn small" href=${`${BASE}w/${enc(wsId)}/settings`} onClick=${link(`/w/${enc(wsId)}/settings`)}
         >Add or remove agents</a
-      >
+      >`}
       <${WorkspacePeople} wsId=${wsId} />
       <h4>In this channel</h4>
       <div class="row-btns start">
@@ -2748,7 +2749,7 @@ function rememberRail(list) {
   }
 }
 
-export function TeamBar({ id, path = '' }) {
+export function TeamBar({ id, path = '', admin = true }) {
   useReadMarks();
   const badges = useNavBadges();
   const prefs = usePrefs();
@@ -2880,7 +2881,8 @@ export function TeamBar({ id, path = '' }) {
       aria-label="All workspaces"
       >+</a
     >
-    <ul class="team-nav" aria-label="Conclave">
+    ${admin &&
+    html`<ul class="team-nav" aria-label="Conclave">
       ${NAV.filter(([p]) => RAIL_PRIMARY.has(p)).map(
         ([p, label, d]) =>
           html`<${RailLink}
@@ -2945,7 +2947,7 @@ export function TeamBar({ id, path = '' }) {
           )}
         </div>`}
       </li>
-    </ul>
+    </ul>`}
     <span class="spacer"></span>
     ${(() => {
       const s = NAV.find(([p]) => p === '/settings');
@@ -3566,6 +3568,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
   listsRef.current = lists;
   const thread = side?.kind === 'thread' ? side.id : null;
   const meName = me?.username ?? '';
+  const amAdmin = me?.role === 'admin'; // a member in a multi-user (Pro) build only uses the chat
 
   const toast = (t) => {
     setNote(t);
@@ -3587,16 +3590,19 @@ export function ChatPage({ id, channel, me, shell, view }) {
     }
   };
   useEffect(() => {
-    Promise.all([api(base), api(base + '/channels'), api('api/agents')]).then(([w, c, a]) => {
-      if (!w.ok) return setErr(errorText(w, 'Workspace not found.'));
-      setWs(w.json.data);
-      if (c.ok) {
-        setLists(c.json.data);
-        seedUnread(c.json.data.lastTs);
+    // A member who is not an admin cannot list every agent: only this workspace's (names, roles, avatars).
+    Promise.all([api(base), api(base + '/channels'), api(amAdmin ? 'api/agents' : base + '/agents')]).then(
+      ([w, c, a]) => {
+        if (!w.ok) return setErr(errorText(w, 'Workspace not found.'));
+        setWs(w.json.data);
+        if (c.ok) {
+          setLists(c.json.data);
+          seedUnread(c.json.data.lastTs);
+        }
+        const list = a.ok ? (Array.isArray(a.json) ? a.json : (a.json.data ?? [])) : [];
+        setAgents(new Map(list.map((x) => [x.id, x])));
       }
-      const list = a.ok ? (Array.isArray(a.json) ? a.json : (a.json.data ?? [])) : [];
-      setAgents(new Map(list.map((x) => [x.id, x])));
-    });
+    );
   }, [id]);
 
   // Agent state for the sidebar dots: no event carries it, so ask every 10 s while the page is visible.
@@ -4280,7 +4286,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
       toast(`You left #${x}. Find it again in Browse channels.`);
       if (x === channel) navigate(`/w/${enc(id)}/c/general`);
     },
-    canArchive: (x) => !x.startsWith('dm-') && x !== 'general' && x !== 'tasks',
+    canArchive: (x) => amAdmin && !x.startsWith('dm-') && x !== 'general' && x !== 'tasks',
     archive: (x) => setArchived(x, true),
     rename: (x) => renameChannel(x),
     editTopic: (x) => editTopic(x),
@@ -4400,7 +4406,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
       </button>
     <//>
     <div class="ws-body">
-      <${TeamBar} id=${id} />
+      <${TeamBar} id=${id} admin=${amAdmin} />
       <div
         class=${'chat' +
         (side && !CH_VIEWS.has(side.kind) ? ' with-thread' : '') +
@@ -4444,7 +4450,8 @@ export function ChatPage({ id, channel, me, shell, view }) {
                 >
                   Browse channels
                 </button>
-                ${ws.agents.length > 0 &&
+                ${amAdmin &&
+                ws.agents.length > 0 &&
                 html`<button
                   type="button"
                   role="menuitem"
@@ -4468,7 +4475,8 @@ export function ChatPage({ id, channel, me, shell, view }) {
               </div>`}
             </div>
             <span class="side-head-btns">
-              <a
+              ${amAdmin &&
+              html`<a
                 class="icon-btn"
                 href=${`${BASE}w/${enc(id)}/settings`}
                 onClick=${link(`/w/${enc(id)}/settings`)}
@@ -4477,7 +4485,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
                 aria-label="Workspace settings"
               >
                 <${Icon} d=${NAV.find(([p]) => p === '/settings')[2]} size=${16} />
-              </a>
+              </a>`}
               <span class="new-wrap" ref=${newMenuRef}>
                 <button
                   class="icon-btn new-msg"
@@ -4635,7 +4643,8 @@ export function ChatPage({ id, channel, me, shell, view }) {
                   </button>`}
               <//>`
           )}
-          ${(meetings.length > 0 || ws.agents.length > 0 || me?.role === 'admin') &&
+          ${amAdmin &&
+          (meetings.length > 0 || ws.agents.length > 0) &&
           !unreadsOnly &&
           html`<${Section}
             label="Meetings"
@@ -4785,6 +4794,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
                 </span>
                 <span class="spacer"></span>
                 ${!dm &&
+                amAdmin &&
                 html`<a
                   class="head-count"
                   href=${`${BASE}w/${enc(id)}/settings`}
@@ -4896,12 +4906,13 @@ export function ChatPage({ id, channel, me, shell, view }) {
                       ${!dm &&
                       !ch?.archived &&
                       html`<div class="row-btns start">
-                        <a
+                        ${amAdmin &&
+                        html`<a
                           class="btn small"
                           href=${`${BASE}w/${enc(id)}/settings`}
                           onClick=${link(`/w/${enc(id)}/settings`)}
                           >Add agents</a
-                        >
+                        >`}
                         <button type="button" class="btn small" onClick=${() => editTopic(channel)}>
                           ${ch?.topic ? 'Edit topic' : 'Set a topic'}
                         </button>
@@ -5010,6 +5021,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
           status=${status}
           c=${{
             me: meName,
+            admin: amAdmin,
             muted: muted(channel),
             editTopic: () => editTopic(channel),
             rename: () => renameChannel(channel),

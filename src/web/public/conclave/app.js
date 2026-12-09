@@ -371,7 +371,7 @@ function App() {
   return html`<div class="ws-shell">
     <${GlobalHeader} me=${boot.me} shell=${shell} />
     <div class="ws-body">
-      ${!path.startsWith('/setup') && html`<${TeamBar} id=${wid} path=${path} />`}
+      ${!path.startsWith('/setup') && html`<${TeamBar} id=${wid} path=${path} admin=${boot.me?.role === 'admin'} />`}
       <div class="ws-page">${page}</div>
     </div>
   </div>`;

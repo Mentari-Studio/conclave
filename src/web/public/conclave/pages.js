@@ -3301,10 +3301,11 @@ const SETTINGS_GROUPS = [
 ];
 
 export function SettingsPage({ me, multiUser }) {
+  // A non-admin (multi-user, Pro) only has their own settings; the rest are admin routes.
   const visible = SETTINGS.filter((t) =>
     t === 'Audit log'
       ? multiUser && me.role === 'admin'
-      : me.role === 'admin' || (t !== 'Announcement' && t !== 'Setup' && t !== 'License')
+      : me.role === 'admin' || ['Your profile', 'Appearance', 'Notifications'].includes(t)
   );
   const [tab, setTab] = useQueryTab('tab', 'Your profile', visible);
   const visibleSet = new Set(visible);
