@@ -11,6 +11,8 @@ import { BASE, link, markSaved, navigate } from './router.js';
 import { subscribe } from './events.js';
 import { NOTIFY0, refreshNotifyPrefs } from './notify.js';
 import { agentAvatar } from './workspaces.js';
+import { CUSTOM_NAME, customImg, loadCustomEmoji } from './custom-emoji.js';
+import { emojiFor } from './emoji.js';
 import {
   AVATAR_STYLES,
   AddComputer,
@@ -2487,6 +2489,7 @@ const SETTINGS = [
   'Appearance',
   'Announcement',
   'Notifications',
+  'Custom emoji',
   'License',
   'Audit log',
   'Setup',
@@ -2870,6 +2873,117 @@ function Appearance() {
 }
 
 /** Notifications (Mattermost parity C10): the levels follow the user; the browser permission is per device. */
+/** Custom emoji (Mattermost parity Phase 4): upload, list, delete. Used as `:name:` in messages and reactions. */
+function CustomEmojiSettings() {
+  const [list, setList] = useState(null);
+  const [name, setName] = useState('');
+  const [file, setFile] = useState(null);
+  const action = usePageAction();
+  const reload = async () => setList(await loadCustomEmoji(true));
+  useEffect(() => void reload(), []);
+  const n = name.trim().toLowerCase();
+  const nameErr = !n
+    ? ''
+    : !CUSTOM_NAME.test(n)
+      ? 'Use 1 to 32 lowercase letters, digits, - or _.'
+      : emojiFor(n)
+        ? `:${n}: is already a built-in emoji.`
+        : list?.some((e) => e.name === n)
+          ? `:${n}: already exists.`
+          : '';
+  const add = (e) => {
+    e.preventDefault();
+    if (!n || nameErr || !file) return;
+    action.run('Uploading…', async () => {
+      const form = new FormData();
+      form.append('name', n);
+      form.append('file', file);
+      let r;
+      try {
+        r = await fetch('api/emoji', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'x-conclave-login': '1' },
+          body: form,
+        });
+      } catch {
+        throw new Error('Connection lost. Check your connection to Conclave and try again.');
+      }
+      const j = await r.json().catch(() => null);
+      if (!r.ok) throw new Error(j?.error || 'Could not add it.');
+      setName('');
+      setFile(null);
+      e.target.reset();
+      await reload();
+      return `Added :${n}:. Type it in a message or pick it from the emoji picker.`;
+    });
+  };
+  const del = (x) =>
+    confirm(`Delete :${x}:? Messages and reactions that use it show the name instead.`) &&
+    action.run('Deleting…', async () => {
+      await actionRequest(`api/emoji/${encodeURIComponent(x)}`, { method: 'DELETE' }, 'Try again.');
+      await reload();
+      return `Deleted :${x}:.`;
+    });
+  return html`<p class="meta">Your own emoji for every workspace. Agents can use them too by writing :name:.</p>
+    <form class="panel stack" onSubmit=${add}>
+      <h2>Add an emoji</h2>
+      <div class="field">
+        <label for="ce-name">Name</label>
+        <input
+          id="ce-name"
+          maxlength="32"
+          placeholder="party-parrot"
+          value=${name}
+          aria-invalid=${!!nameErr}
+          aria-describedby="ce-name-hint"
+          onInput=${(e) => setName(e.currentTarget.value)}
+        />
+        <p class=${nameErr ? 'error' : 'hint'} id="ce-name-hint">
+          ${nameErr || 'Lowercase letters, digits, - and _. You type it as :name:.'}
+        </p>
+      </div>
+      <div class="field">
+        <label for="ce-file">Image</label>
+        <input
+          id="ce-file"
+          type="file"
+          accept="image/png,image/gif,image/jpeg,image/webp"
+          onChange=${(e) => setFile(e.currentTarget.files?.[0] ?? null)}
+        />
+        <p class="hint">PNG, GIF, JPEG or WebP, up to 512 KB. A square image looks best.</p>
+      </div>
+      <div class="pg-actions">
+        <button class="btn primary" disabled=${!!action.busy || !n || !!nameErr || !file}>Add emoji</button>
+      </div>
+      <${ActionStatus} action=${action} />
+    </form>
+    <section class="panel">
+      <h2>Your emoji${list?.length ? ` (${list.length})` : ''}</h2>
+      ${!list
+        ? html`<p class="hint">Loading…</p>`
+        : !list.length
+          ? html`<p class="hint">No custom emoji yet.</p>`
+          : html`<ul class="plain custom-emoji-list">
+              ${list.map(
+                (e) =>
+                  html`<li key=${e.name}>
+                    ${customImg(e.name)}<span class="grow">:${e.name}:</span>
+                    <button
+                      type="button"
+                      class="btn small"
+                      disabled=${!!action.busy}
+                      aria-label=${'Delete :' + e.name + ':'}
+                      onClick=${() => del(e.name)}
+                    >
+                      Delete
+                    </button>
+                  </li>`
+              )}
+            </ul>`}
+    </section>`;
+}
+
 function NotifySettings() {
   const [p] = useApi('api/me/prefs');
   const [v, setV] = useState(null);
@@ -3180,7 +3294,7 @@ function AuditLogSettings() {
 }
 
 const SETTINGS_GROUPS = [
-  ['You', ['Your profile', 'Appearance', 'Notifications']],
+  ['You', ['Your profile', 'Appearance', 'Notifications', 'Custom emoji']],
   ['AI & Agents', ['AI Engines', 'Models', 'Meetings', 'Computers']],
   ['Workspace & Admin', ['Safety', 'Remote access', 'Backups', 'Announcement', 'License', 'Audit log']],
   ['System', ['Setup']],
@@ -3254,6 +3368,7 @@ export function SettingsPage({ me, multiUser }) {
       ${tab === 'Announcement' && html`<${AnnouncementSettings} me=${me} />`}
       ${tab === 'Notifications' && html`<${NotifySettings} />`} ${tab === 'License' && html`<${LicenseSettings} />`}
       ${tab === 'Audit log' && html`<${AuditLogSettings} />`}
+      ${tab === 'Custom emoji' && html`<${CustomEmojiSettings} />`}
       ${tab === 'Setup' && me.role !== 'admin' && html`<p class="hint">Only an admin can open setup.</p>`}
     </main>
   </div>`;

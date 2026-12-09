@@ -47,7 +47,7 @@ export const MessageSchema = z
     taskId: z.string().max(60).optional(),
     files: z.array(ChatFileSchema).max(10).optional(),
     /** Emoji → ids of the people who reacted with it. */
-    reactions: z.record(z.string().max(16), z.array(z.string().max(64)).max(100)).optional(),
+    reactions: z.record(z.string().max(34), z.array(z.string().max(64)).max(100)).optional(),
     pinned: z.boolean().optional(),
     editedAt: z.number().optional(),
     /** Earlier texts of an edited message, oldest first (the edit history). */

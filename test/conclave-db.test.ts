@@ -7,8 +7,8 @@ beforeEach(() => {
 });
 
 describe('conclave-db', () => {
-  it('initializes all normalized tables and FTS5 triggers on version 1', () => {
-    expect(Number(db().prepare('PRAGMA user_version').get()?.user_version)).toBe(1);
+  it('initializes all normalized tables and FTS5 triggers on version 2', () => {
+    expect(Number(db().prepare('PRAGMA user_version').get()?.user_version)).toBe(2);
     for (const tbl of [
       'docs',
       'workspaces',
@@ -21,6 +21,7 @@ describe('conclave-db', () => {
       'threads',
       'channel_reads',
       'chat_files',
+      'custom_emoji',
       'learned',
     ]) {
       expect(db().prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(tbl)?.name).toBe(tbl);

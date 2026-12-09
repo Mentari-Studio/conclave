@@ -9713,3 +9713,38 @@ body.msg-compact .msg-head {
 body.msg-compact .msg-text > :first-child {
   margin-top: 0;
 }
+
+/* Custom emoji (Phase 4): sized to the text around them. */
+.emoji-custom {
+  width: 1.375em;
+  height: 1.375em;
+  object-fit: contain;
+  vertical-align: -0.3em;
+}
+.emoji-cell .emoji-custom,
+.emoji-tab .emoji-custom {
+  width: 22px;
+  height: 22px;
+  vertical-align: middle;
+}
+.reaction .emoji-custom,
+.quick-emoji .emoji-custom,
+.ac-icon .emoji-custom {
+  width: 18px;
+  height: 18px;
+  vertical-align: -4px;
+}
+.custom-emoji-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--ui-border);
+}
+.custom-emoji-list li:last-child {
+  border-bottom: 0;
+}
+.custom-emoji-list .emoji-custom {
+  width: 32px;
+  height: 32px;
+}

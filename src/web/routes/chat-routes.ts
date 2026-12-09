@@ -76,6 +76,16 @@ import {
   readChatFile,
   saveChatFile,
 } from '../../agents/chat-files.js';
+import {
+  addCustomEmoji,
+  CUSTOM_EMOJI_NAME,
+  CUSTOM_EMOJI_REACTION,
+  deleteCustomEmoji,
+  hasCustomEmoji,
+  listCustomEmoji,
+  MAX_CUSTOM_EMOJI_BYTES,
+  readCustomEmoji,
+} from '../../agents/custom-emoji.js';
 import { probePathKind } from '../../utils/bounded-path-probe.js';
 import { resolveCasePath } from './case-routes.js';
 import { getProfile } from '../conclave-profile.js';
@@ -131,7 +141,17 @@ const AgentPostSchema = PostSchema.omit({ files: true, priority: true, requestAc
   .strict();
 const MAX_REMIND_AHEAD_MS = 365 * 24 * 3600_000;
 const MAX_SCHEDULE_AHEAD_MS = 30 * 24 * 3600_000;
-const ReactSchema = z.object({ emoji: z.string().max(16).regex(ONE_EMOJI, 'Not one emoji') }).strict();
+const ReactSchema = z
+  .object({
+    emoji: z
+      .string()
+      .max(34)
+      .refine(
+        (e) => ONE_EMOJI.test(e) || (CUSTOM_EMOJI_REACTION.test(e) && hasCustomEmoji(e.slice(1, -1))),
+        'Not one emoji'
+      ),
+  })
+  .strict();
 const PatchSchema = z
   .object({ text: z.string().trim().min(1).max(MAX_MESSAGE_CHARS).optional(), pinned: z.boolean().optional() })
   .strict();
@@ -839,6 +859,63 @@ export function registerChatRoutes(
       });
       reply.code(201);
       return { success: true, data: { name, size: data.length, mime: chatFileMime(name) } };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  // Custom emoji (Phase 4): server-wide, `:name:` in text and reactions.
+  app.get('/api/emoji', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    return { success: true, data: listCustomEmoji() };
+  });
+
+  app.get<{ Params: { name: string } }>('/api/emoji/:name', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      const e = CUSTOM_EMOJI_NAME.test(req.params.name) ? readCustomEmoji(req.params.name) : undefined;
+      if (!e) throw new AgentStoreError('No such emoji', 'not_found');
+      reply
+        .header('content-type', e.mime)
+        .header('x-content-type-options', 'nosniff')
+        .header('content-security-policy', "sandbox; default-src 'none'")
+        .header('cache-control', 'private, max-age=3600');
+      return reply.send(e.data);
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.post('/api/emoji', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      humanOnly(req, 'adds custom emoji');
+      let name = '';
+      let file: { filename: string; data: Buffer } | undefined;
+      try {
+        for await (const part of req.parts({ limits: { fileSize: MAX_CUSTOM_EMOJI_BYTES + 1, files: 1, fields: 1 } })) {
+          if (part.type === 'field' && part.fieldname === 'name') name = String(part.value).trim();
+          else if (part.type === 'file' && part.fieldname === 'file')
+            file = { filename: part.filename, data: await part.toBuffer() };
+        }
+      } catch {
+        throw new AgentStoreError('The image is over 512 KB', 'invalid');
+      }
+      if (!file) throw new AgentStoreError('Send the image in the "file" field', 'invalid');
+      const out = addCustomEmoji(name, file.filename, file.data, getAuthUser(req).username);
+      reply.code(201);
+      return { success: true, data: out };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.delete<{ Params: { name: string } }>('/api/emoji/:name', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      humanOnly(req, 'deletes custom emoji');
+      if (!deleteCustomEmoji(req.params.name)) throw new AgentStoreError('No such emoji', 'not_found');
+      return { success: true };
     } catch (err) {
       return agentErrorReply(reply, err);
     }

@@ -34,6 +34,7 @@ import {
 } from './chat-text.js';
 import { NOTIFY0, refreshNotifyPrefs } from './notify.js';
 import { MATH_LANGS, MathTex } from './math.js';
+import { customImg, customOf, emojiFace, searchCustom, useCustomEmoji, withCustomEmoji } from './custom-emoji.js';
 import {
   EMOJI_CATS,
   EMOJI,
@@ -169,7 +170,7 @@ const INLINE =
   /(\$\$[^$\n]+\$\$|`[^`\n]+`|\*\*[^*\n]+\*\*|(?<![\w*])\*[^*\s](?:[^*\n]*[^*\s])?\*(?![\w*])|(?<!\w)_[^_\s](?:[^_\n]*[^_\s])?_(?!\w)|~~[^~\n]+~~|@[\w-]{1,40}|(?<![\w~])~[a-z0-9][a-z0-9-]{0,43}|https?:\/\/[^\s<>()]+)/g;
 function inline(text, agents, me) {
   return text.split(INLINE).map((p, i) => {
-    if (i % 2 === 0) return p;
+    if (i % 2 === 0) return withCustomEmoji(p);
     if (p.startsWith('$$')) return html`<${MathTex} tex=${p.slice(2, -2)} />`;
     if (p.startsWith('`')) return html`<code>${p.slice(1, -1)}</code>`;
     if (p.startsWith('**')) return html`<strong>${p.slice(2, -2)}</strong>`;
@@ -375,10 +376,10 @@ function Reactions({ m, c }) {
         key=${emoji}
         class=${'reaction' + (mine ? ' mine' : '')}
         aria-pressed=${mine}
-        title=${ids.join(', ')}
+        title=${(customOf(emoji) ? emoji + ' ' : '') + ids.join(', ')}
         onClick=${() => c.react(m, emoji)}
       >
-        <span aria-hidden="true">${emoji}</span> ${ids.length}
+        <span aria-hidden="true">${emojiFace(emoji)}</span> ${ids.length}
       </button>`;
     })}
   </div>`;
@@ -396,11 +397,16 @@ export function EmojiPicker({ onPick, onClose, label = 'Pick an emoji' }) {
   const box = useRef(null);
   const scroll = useRef(null);
   useEffect(() => box.current?.querySelector('input')?.focus(), []);
-  const recent = recentEmoji().slice(0, 9);
+  const custom = [...useCustomEmoji()].sort();
+  const recent = recentEmoji()
+    .filter((e) => !e.startsWith(':') || customOf(e))
+    .slice(0, 9);
   const found = q.trim() ? searchEmoji(q, 80) : null;
+  const foundCustom = q.trim() ? searchCustom(q) : [];
   const tabs = [
     ...(recent.length > 0 ? [['recent', 'Recently used', '🕘']] : []),
     ...EMOJI_CATS.map((c) => [c, c, EMOJI.find((e) => e.cat === c).emoji]),
+    ...(custom.length > 0 ? [['custom', 'Custom', customImg(custom[0])]] : []),
   ];
   const pickTone = (t) => {
     setTone(t);
@@ -438,6 +444,17 @@ export function EmojiPicker({ onPick, onClose, label = 'Pick an emoji' }) {
       ${shown}
     </button>`;
   };
+  const customCell = (n) =>
+    html`<button
+      type="button"
+      key=${':' + n}
+      class="emoji-cell"
+      title=${':' + n + ':'}
+      aria-label=${n}
+      onClick=${() => onPick(':' + n + ':')}
+    >
+      ${customImg(n)}
+    </button>`;
   const head = (id, text) => html`<p class="emoji-cat" key=${'h' + id} data-cat=${id}>${text}</p>`;
   return html`<div
     class="pop emoji-pop"
@@ -501,8 +518,8 @@ export function EmojiPicker({ onPick, onClose, label = 'Pick an emoji' }) {
     </div>`}
     <div class="emoji-scroll" ref=${scroll} onScroll=${found ? undefined : follow}>
       ${found
-        ? found.length
-          ? html`<div class="emoji-grid">${found.map(cell)}</div>`
+        ? found.length + foundCustom.length
+          ? html`<div class="emoji-grid">${foundCustom.map(customCell)}${found.map(cell)}</div>`
           : html`<p class="empty">No emoji called “${q}”.</p>`
         : html`${recent.length > 0 &&
           html`${head('recent', 'Recently used')}
@@ -510,7 +527,7 @@ export function EmojiPicker({ onPick, onClose, label = 'Pick an emoji' }) {
               ${recent.map(
                 (e) =>
                   html`<button type="button" key=${e} class="emoji-cell" aria-label=${e} onClick=${() => onPick(e)}>
-                    ${e}
+                    ${emojiFace(e)}
                   </button>`
               )}
             </div>`}
@@ -518,7 +535,10 @@ export function EmojiPicker({ onPick, onClose, label = 'Pick an emoji' }) {
             (c) =>
               html`${head(c, c)}
                 <div class="emoji-grid" key=${c}>${EMOJI.filter((e) => e.cat === c).map(cell)}</div>`
-          )}`}
+          )}
+          ${custom.length > 0 &&
+          html`${head('custom', 'Custom')}
+            <div class="emoji-grid" key="custom">${custom.map(customCell)}</div>`}`}
     </div>
   </div>`;
 }
@@ -576,7 +596,7 @@ function MessageActions({ m, c, inThread, onEdit }) {
     c.react(m, e);
   };
   const root = !m.thread;
-  const quick = [...new Set([...recentEmoji().filter(isOneEmoji), ...REACTIONS])].slice(0, 3);
+  const quick = [...new Set([...recentEmoji().filter((e) => isOneEmoji(e) || customOf(e)), ...REACTIONS])].slice(0, 3);
   return html`<div class=${'msg-actions' + (open ? ' open' : '')} ref=${ref}>
     ${quick.map(
       (e) =>
@@ -587,7 +607,7 @@ function MessageActions({ m, c, inThread, onEdit }) {
           aria-label=${'React ' + e}
           onClick=${() => react(e)}
         >
-          ${e}
+          ${emojiFace(e)}
         </button>`
     )}
     <button
@@ -1321,13 +1341,22 @@ function Composer({
     if (e)
       return {
         start: e.start,
-        items: searchEmoji(e.query, 8).map((x) => ({
-          key: x.name,
-          icon: x.emoji,
-          label: ':' + x.name + ':',
-          sub: '',
-          insert: x.emoji + ' ',
-        })),
+        items: [
+          ...searchCustom(e.query, 4).map((n) => ({
+            key: ':' + n,
+            icon: customImg(n),
+            label: ':' + n + ':',
+            sub: 'Custom',
+            insert: ':' + n + ': ',
+          })),
+          ...searchEmoji(e.query, 8).map((x) => ({
+            key: x.name,
+            icon: x.emoji,
+            label: ':' + x.name + ':',
+            sub: '',
+            insert: x.emoji + ' ',
+          })),
+        ].slice(0, 8),
       };
     const c = /(^|\s)~([a-z0-9-]{0,40})$/.exec(before);
     if (c)
@@ -3353,6 +3382,7 @@ function Switcher({ items, onPick, onClose }) {
 }
 
 export function ChatPage({ id, channel, me, shell, view }) {
+  useCustomEmoji(); // re-render messages and reactions once the list arrives or changes
   const [ws, setWs] = useState(null);
   const [lists, setLists] = useState({ channels: [], dms: [], lastTs: {} });
   const [agents, setAgents] = useState(new Map());

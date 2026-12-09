@@ -285,6 +285,14 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS chat_files_sha ON chat_files(ws, sha256);
   CREATE INDEX IF NOT EXISTS chat_files_msg ON chat_files(msg_id);
 
+  CREATE TABLE IF NOT EXISTS custom_emoji (
+    name TEXT PRIMARY KEY,
+    mime TEXT NOT NULL,
+    data BLOB NOT NULL,
+    creator TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS learned (
     seq INTEGER PRIMARY KEY,
     doc TEXT NOT NULL
@@ -293,11 +301,13 @@ const SCHEMA = `
 
 function initSchema(d: Db): void {
   const version = Number(d.prepare('PRAGMA user_version').get()?.user_version ?? 0);
-  if (version >= 1) return;
+  // Every statement is IF NOT EXISTS, so a newer version re-runs the whole schema to add its tables.
+  // 2: custom_emoji.
+  if (version >= 2) return;
   d.exec('BEGIN IMMEDIATE');
   try {
     d.exec(SCHEMA);
-    d.exec('PRAGMA user_version = 1');
+    d.exec('PRAGMA user_version = 2');
     d.exec('COMMIT');
   } catch (err) {
     d.exec('ROLLBACK');
