@@ -39,6 +39,7 @@
   --ui-surface-2: var(--ui-gray-50);
   --ui-surface-3: var(--ui-gray-100);
   --ui-hover: rgba(14, 42, 48, 0.06);
+  --ui-hover-strong: rgba(14, 42, 48, 0.1);
   --ui-border: var(--ui-gray-200);
   --ui-border-strong: var(--ui-gray-300);
   --ui-border-hover: var(--ui-gray-400);
@@ -68,6 +69,9 @@
   --ui-warn-border: #f2d38a;
   --ui-highlight: #fff3c4;
   --ui-mentioned-bg: #fffbe8;
+  --ui-link: var(--ui-cobalt);
+  /* Behind avatars: the line-art faces are black on transparent, so this stays light in every theme. */
+  --ui-avatar-bg: var(--ui-surface-3);
   --ui-error: #d24b4e;
   --ui-error-strong: #b83b3e;
   --ui-error-text: #ad3336;
@@ -118,4 +122,54 @@
   --ui-shadow-pop: var(--ui-elevation-4);
   --ui-shadow-card: var(--ui-elevation-1);
   --ui-ease: var(--ease-3);
+}
+
+/*
+ * Dark theme (Settings → Appearance → Theme). Only the semantic tokens change: the chrome and the sidebar
+ * keep their Deep Harbor colours, the centre goes dark like Mattermost's dark themes. Contrast on
+ * --ui-surface: text 13:1, text-2 8.8:1, muted 6:1, accent 5.4:1 (with dark ink on accent fills).
+ */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --ui-bg: #13252a;
+  --ui-surface: #13252a;
+  --ui-surface-2: #182e34;
+  --ui-surface-3: #1e373d;
+  --ui-hover: rgba(255, 255, 255, 0.06);
+  --ui-hover-strong: rgba(255, 255, 255, 0.1);
+  --ui-border: #2a454c;
+  --ui-border-strong: #36545c;
+  --ui-border-hover: #4b6b73;
+  --ui-text: #e3ecee;
+  --ui-text-2: #b4c4c8;
+  --ui-muted: #8ea2a8;
+  --ui-mentioned-bg: #33301c;
+  --ui-link: #79b8ff;
+  --ui-avatar-bg: #dfe6e9;
+  --ui-highlight: #4a3d12;
+  --ui-accent: #22a6b4;
+  --ui-accent-hover: #2bb3c0;
+  --ui-accent-ink: #0b1a1d;
+  --ui-accent-soft: #163f45;
+  --ui-teal-soft: #163f45;
+  --ui-ok: #3db887;
+  --ui-ok-text: #6fd3a6;
+  --ui-ok-bg: #173a2d;
+  --ui-ok-border: #2a6b52;
+  --ui-working: #4a9be0;
+  --ui-working-text: #8cc3f0;
+  --ui-info-text: #8cc3f0;
+  --ui-info-bg: #172d45;
+  --ui-warn-text: #f0c674;
+  --ui-warn-bg: #3a3016;
+  --ui-warn-border: #6b5520;
+  --ui-error: #e5696c;
+  --ui-error-text: #ff9a9c;
+  --ui-error-bg: #3d1d22;
+  --ui-error-border: #7a3540;
+  --ui-code-ink: #ff7aa2;
+  --ui-code-kw: #ff7b72;
+  --ui-code-str: #a5d6ff;
+  --ui-code-num: #79c0ff;
+  --ui-code-com: #8b949e;
 }

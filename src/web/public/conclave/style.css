@@ -492,7 +492,7 @@ code {
 }
 .av {
   border-radius: 50%;
-  background: var(--surface-3);
+  background: var(--ui-avatar-bg);
   flex: none;
 }
 .av.big {
@@ -1083,7 +1083,7 @@ h2.sub {
   flex: 1;
   min-width: 0;
   overflow-y: auto;
-  background: var(--ui-white);
+  background: var(--ui-surface);
   display: flex;
   flex-direction: column;
 }
@@ -1316,7 +1316,7 @@ h2.sub {
 }
 .msg:hover,
 .msg:focus-within {
-  background: rgba(243, 244, 246, 0.6);
+  background: var(--ui-hover);
 }
 .msg-gutter {
   display: flex;
@@ -2736,7 +2736,7 @@ button.file-card {
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.32);
 }
 .ws-search:focus-within {
-  background: var(--ui-white);
+  background: var(--ui-surface);
   box-shadow: none;
   color: var(--text);
 }
@@ -2885,7 +2885,7 @@ button.file-card {
 .ws-body > .chat > .chat-main,
 .ws-body > .chat > .chat-thread {
   border-radius: 0;
-  background: var(--ui-white);
+  background: var(--ui-surface);
   box-shadow: var(--ui-elevation-1);
 }
 /* An open thread (or any right panel) sits above the channel: a soft shadow cast to its left. */
@@ -3149,7 +3149,7 @@ button.file-card {
   padding: 4px 16px 4px 20px;
 }
 .chat-side .side-add input {
-  background: var(--ui-white);
+  background: var(--ui-surface);
 }
 .chat-side .live-dot {
   color: var(--ui-online);
@@ -3207,7 +3207,7 @@ button.file-card {
   min-height: 56px;
   padding: 0 12px;
   gap: 8px;
-  background: var(--ui-white);
+  background: var(--ui-surface);
   border-bottom: 1px solid var(--border);
 }
 .chat-head h1,
@@ -3249,7 +3249,7 @@ button.file-card {
   color: var(--brand-ink);
 }
 .chat-thread {
-  background: var(--ui-white);
+  background: var(--ui-surface);
 }
 
 /* Posts (Mattermost): 8px top, 26px to the 53px avatar column, avatar right-aligned with 10px before the text. */
@@ -3263,7 +3263,7 @@ button.file-card {
 }
 .msg:hover,
 .msg:focus-within {
-  background: rgba(63, 67, 80, 0.04);
+  background: var(--ui-hover);
 }
 .msg-gutter .av {
   width: 32px;
@@ -3275,7 +3275,7 @@ button.file-card {
   height: 32px;
   border-radius: 50%;
   background: var(--accent);
-  color: var(--ui-white);
+  color: var(--ui-accent-ink);
   font-size: 13px;
 }
 .msg-who {
@@ -3306,7 +3306,7 @@ button.file-card {
 .msg-thread:hover,
 .msg-thread:focus-visible {
   border-color: var(--border);
-  background: var(--ui-white);
+  background: var(--ui-surface);
 }
 .msg-thread-avs .av {
   width: 22px;
@@ -3359,11 +3359,11 @@ button.file-card {
   height: 24px;
   border-radius: 4px;
   border-color: transparent;
-  background: rgba(63, 67, 80, 0.08);
+  background: var(--ui-hover-strong);
   color: var(--text-2);
 }
 .reaction:hover {
-  border-color: rgba(63, 67, 80, 0.24);
+  border-color: var(--ui-border-hover);
 }
 .reaction.mine {
   border-color: var(--accent);
@@ -3372,7 +3372,7 @@ button.file-card {
 }
 
 .mention-pop {
-  background: var(--ui-white);
+  background: var(--ui-surface);
   border-color: var(--border);
 }
 .toast {
@@ -3431,7 +3431,7 @@ button.file-card {
   min-height: 44px;
   padding: 0 12px 0 16px;
   border-bottom: 1px solid var(--border);
-  background: var(--ui-white);
+  background: var(--ui-surface);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
 }
 .pin-bar-ticks {
@@ -3926,7 +3926,7 @@ button.side-ws {
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--ui-white);
+  background: var(--ui-surface);
 }
 .pg-card-head {
   display: flex;
@@ -4012,7 +4012,7 @@ button.side-ws {
   padding: 4px;
   border: 2px solid transparent;
   border-radius: 8px;
-  background: var(--surface-2);
+  background: var(--ui-avatar-bg);
   cursor: pointer;
 }
 .pg-face.on {
@@ -4067,7 +4067,7 @@ button.side-ws {
   fill: var(--accent);
 }
 .pg-graph circle.memory {
-  fill: var(--ui-white);
+  fill: var(--ui-surface);
   stroke: var(--accent);
   stroke-width: 2;
 }
@@ -4111,7 +4111,7 @@ button.side-ws {
 }
 .ws-faces .av {
   border-radius: 50%;
-  box-shadow: 0 0 0 2px var(--ui-white);
+  box-shadow: 0 0 0 2px var(--ui-surface);
 }
 .ws-faces .av + .av {
   margin-left: -8px;
@@ -4262,7 +4262,7 @@ button.side-ws {
   flex: none;
   border-radius: 50%;
   overflow: hidden;
-  background: var(--surface-2);
+  background: var(--ui-avatar-bg);
   color: var(--accent);
 }
 .org-card-avatar img {
@@ -4286,7 +4286,7 @@ button.side-ws {
 }
 .unread-badge {
   background: var(--accent);
-  color: var(--ui-white);
+  color: var(--ui-accent-ink);
 }
 
 /* Meeting: stage header, needs-approval tile state. */
@@ -4489,7 +4489,7 @@ button.side-ws {
   border: 0;
   border-radius: 16px;
   background: var(--accent);
-  color: var(--ui-white);
+  color: var(--ui-accent-ink);
   font: inherit;
   font-size: 13px;
   font-weight: 600;
@@ -5207,7 +5207,7 @@ dialog.switcher input {
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: rgba(63, 67, 80, 0.04);
+  background: var(--ui-hover);
   display: flex;
   gap: 12px;
   align-items: center;
@@ -5226,7 +5226,7 @@ dialog.switcher input {
 }
 .ch-name-btn:hover,
 .ch-name-btn[aria-expanded='true'] {
-  background: rgba(63, 67, 80, 0.08);
+  background: var(--ui-hover-strong);
 }
 .ch-name-btn span {
   font-size: 0.8em;
@@ -5323,7 +5323,7 @@ dialog.ask input {
   min-width: 18px;
   padding: 0 6px;
   border-radius: 9px;
-  background: rgba(63, 67, 80, 0.12);
+  background: var(--ui-hover-strong);
   color: var(--text);
   font-size: 11px;
   font-weight: 700;
@@ -5716,7 +5716,7 @@ main.page h2 {
 .pg-av-edit .av {
   display: block;
   border-radius: 16px;
-  background: var(--surface-2);
+  background: var(--ui-avatar-bg);
 }
 .pg-av-edit span {
   position: absolute;
@@ -5725,7 +5725,7 @@ main.page h2 {
   padding: 1px 6px;
   border: 1px solid var(--border-strong);
   border-radius: 6px;
-  background: var(--ui-white);
+  background: var(--ui-surface);
   color: var(--text);
   font-size: 11px;
 }
@@ -6274,7 +6274,7 @@ main.page h2 {
 /* Workspace settings in the chat frame (sidebar stays), with the org chart drawn top-down. */
 .ws-settings-main {
   overflow-y: auto;
-  background: var(--ui-white);
+  background: var(--ui-surface);
 }
 .ws-settings-main > main.page {
   width: 100%;
@@ -6553,9 +6553,9 @@ span.dot {
   display: grid;
   place-items: center;
   border-radius: 50%;
-  border: 2px solid var(--ui-white);
+  border: 2px solid var(--ui-surface);
   background: var(--accent);
-  color: var(--ui-white);
+  color: var(--ui-accent-ink);
   font-size: 12px;
 }
 .pg-chain-list {
@@ -7037,7 +7037,7 @@ span.dot {
   gap: 3px;
   padding: 6px 8px;
   border-radius: 12px 12px 12px 3px;
-  background: var(--ui-white);
+  background: var(--ui-surface);
   box-shadow: 0 2px 6px rgb(0 0 0 / 0.2);
 }
 .av-typing i {
@@ -7291,7 +7291,7 @@ span.dot {
 .mpop[open] > .mbtn .mbtn-ic {
   border-color: var(--accent);
   background: var(--accent);
-  color: var(--ui-white);
+  color: var(--ui-accent-ink);
 }
 .mbtn.warn {
   color: var(--error);
@@ -9002,14 +9002,14 @@ span.dot {
 .mpop[open] > .mbtn .mbtn-ic {
   border-color: var(--accent);
   background: var(--accent);
-  color: var(--ui-white);
+  color: var(--ui-accent-ink);
 }
 .mbtn.go:hover:not(:disabled) .mbtn-ic,
 .mbtn.on:hover:not(:disabled) .mbtn-ic,
 .mpop[open] > .mbtn:hover .mbtn-ic {
   border-color: var(--accent-hover);
   background: var(--accent-hover);
-  color: var(--ui-white);
+  color: var(--ui-accent-ink);
 }
 .mbtn.end .mbtn-ic {
   border-color: var(--error);
@@ -9660,7 +9660,7 @@ span.dot {
 }
 .msg-thread-n {
   font-weight: 700;
-  color: var(--ui-cobalt);
+  color: var(--ui-link);
 }
 .msg-thread-last {
   display: none;

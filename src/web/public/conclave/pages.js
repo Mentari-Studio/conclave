@@ -2649,6 +2649,7 @@ export function appearance() {
     meetingSound: meetingSound(),
     clock: 'auto',
     messageDisplay: 'standard',
+    theme: 'light',
   };
   try {
     const value = { ...defaults, ...JSON.parse(localStorage.getItem(APPEARANCE_KEY) || '{}') };
@@ -2694,6 +2695,10 @@ export function useReducedMotion() {
 const applyAppearance = (value = appearance()) => {
   document.body.style.zoom = String(value.zoom);
   document.body.classList.toggle('msg-compact', value.messageDisplay === 'compact');
+  // theme.js painted it before load and follows the system setting; this applies a change made here.
+  const dark =
+    value.theme === 'dark' || (value.theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
 };
 applyAppearance();
 
@@ -2723,6 +2728,24 @@ function Appearance() {
           ([z, l]) =>
             html`<label class="radio" key=${z}
               ><input type="radio" name="zoom" checked=${v.zoom === z} onChange=${() => set({ zoom: z })} />${l}</label
+            >`
+        )}
+      </fieldset>
+      <fieldset class="panel">
+        <legend>Theme</legend>
+        ${[
+          ['light', 'Light'],
+          ['dark', 'Dark'],
+          ['system', 'Follow system'],
+        ].map(
+          ([t, l]) =>
+            html`<label class="radio" key=${t}
+              ><input
+                type="radio"
+                name="theme"
+                checked=${v.theme === t}
+                onChange=${() => set({ theme: t })}
+              />${l}</label
             >`
         )}
       </fieldset>
