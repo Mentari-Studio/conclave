@@ -1993,7 +1993,10 @@ function ChannelInfo({ ch, wsId, agents, wsAgents, status, c, onClose }) {
   return html`<${SidePanel} title="Info" sub=${'#' + (ch.name ?? ch.id)} onClose=${onClose}>
     <div class="ch-info">
       <h3>#${ch.name ?? ch.id}</h3>
-      <p class="meta">Link it in a message as ~${ch.id}${ch.archived ? ' · archived' : ''}</p>
+      <p class="meta">
+        Link it in a message as
+        ~${ch.id}${ch.archived ? ' · archived' : ch.readOnly ? ' · read-only: agents read, never post' : ''}
+      </p>
       <h4>Topic</h4>
       ${ch.topic
         ? html`<p class="ch-topic">${inline(ch.topic, agents, c.me)}</p>`
@@ -4232,6 +4235,17 @@ export function ChatPage({ id, channel, me, shell, view }) {
     setLists((l) => ({ ...l, channels: r.json.data }));
     toast(on ? `#${x} is archived` : `#${x} is back`);
   }
+  async function setReadOnly(x, on) {
+    if (
+      on &&
+      !confirm(
+        `Make #${chName(x)} read-only? Only you can post. Agents can read it but are never woken and cannot write there.`
+      )
+    )
+      return;
+    const r = await patchChannel(x, { readOnly: on });
+    toast(r !== true ? r : on ? `#${chName(x)} is read-only` : `Agents can post in #${chName(x)} again`);
+  }
   const [wsMenu, setWsMenu] = useState(false);
   const wsMenuRef = useRef(null);
   useDismiss(wsMenu, wsMenuRef, () => setWsMenu(false));
@@ -4623,7 +4637,11 @@ export function ChatPage({ id, channel, me, shell, view }) {
                     html`<button type="button" role="menuitem" onClick=${() => renameChannel(channel)}>
                         Rename channel…
                       </button>
-                      <button type="button" role="menuitem" onClick=${() => editTopic(channel)}>Edit topic…</button>`}
+                      <button type="button" role="menuitem" onClick=${() => editTopic(channel)}>Edit topic…</button>
+                      ${sideApi.canArchive(channel) &&
+                      html`<button type="button" role="menuitem" onClick=${() => setReadOnly(channel, !ch.readOnly)}>
+                        ${ch.readOnly ? 'Let agents post here' : 'Make read-only…'}
+                      </button>`}`}
                     <button type="button" role="menuitem" onClick=${() => (setNameMenu(false), setNotifyCh(channel))}>
                       Notification preferences…
                     </button>
@@ -4656,6 +4674,9 @@ export function ChatPage({ id, channel, me, shell, view }) {
                   </div>`}
                 </span>
                 ${ch?.archived && html`<span class="tag">Archived</span>`}
+                ${ch?.readOnly &&
+                !ch.archived &&
+                html`<span class="tag" title="Only you post here. Agents read it but never answer.">Read-only</span>`}
                 <button
                   class=${'fav-btn' + (isFav ? ' on' : '')}
                   aria-pressed=${isFav}
@@ -4782,7 +4803,9 @@ export function ChatPage({ id, channel, me, shell, view }) {
                           ? `This is your direct message with ${dm.name}. Anything you write here goes to them.`
                           : channel === 'tasks'
                             ? 'Work agents hand to each other shows up here, one thread per task.'
-                            : `Write here to talk to the team. ${ws.lead ? 'Messages without a mention go to the lead; ' : ''}@mention an agent to ask them directly.`}
+                            : ch?.readOnly
+                              ? 'Only you post here. Agents can read it but never answer or write.'
+                              : `Write here to talk to the team. ${ws.lead ? 'Messages without a mention go to the lead; ' : ''}@mention an agent to ask them directly.`}
                       </p>
                       ${!dm &&
                       !ch?.archived &&
@@ -4799,6 +4822,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
                       </div>`}
                       ${!dm &&
                       !ch?.archived &&
+                      !ch?.readOnly &&
                       channel !== 'tasks' &&
                       ws.agents.length > 0 &&
                       html`<div class="starter-prompts" aria-label="Suggested prompts">
@@ -4859,7 +4883,11 @@ export function ChatPage({ id, channel, me, shell, view }) {
                   </p>`
                 : html`<${Composer}
                     id="compose-main"
-                    placeholder=${dm ? `Message ${dm.name}` : `Message #${chName(channel)}`}
+                    placeholder=${dm
+                      ? `Message ${dm.name}`
+                      : ch?.readOnly
+                        ? `Announce in #${chName(channel)} (agents read, never reply)`
+                        : `Message #${chName(channel)}`}
                     wsId=${id}
                     agents=${agents}
                     key=${'c-' + channel}

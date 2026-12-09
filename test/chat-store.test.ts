@@ -336,6 +336,9 @@ describe('sidebar (C4)', () => {
     expect(await mentionCount(ws.id, 'boss', {}, ['general'])).toBe(0);
     const archived = { ...ws, channels: ws.channels.map((c) => (c.id === 'general' ? { ...c, archived: true } : c)) };
     await expect(appendMessage(archived, { channel: 'general', author: human, text: 'x' })).rejects.toThrow(/archived/);
+    const ro = { ...ws, channels: ws.channels.map((c) => (c.id === 'general' ? { ...c, readOnly: true } : c)) };
+    await expect(appendMessage(ro, { channel: 'general', author: mira, text: 'x' })).rejects.toThrow(/read-only/);
+    expect((await appendMessage(ro, { channel: 'general', author: human, text: 'news' })).text).toBe('news');
   });
 
   it('keeps one sidebar per workspace and fills the defaults', () => {

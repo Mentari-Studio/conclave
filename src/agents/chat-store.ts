@@ -147,8 +147,11 @@ export function appendMessage(ws: Workspace, input: AppendInput, now = Date.now(
     channelGuard(input.channel);
     if (!channelExists(ws, input.channel))
       throw new AgentStoreError(`No channel "${input.channel}" in this workspace`, 'not_found');
-    if (ws.channels.find((c) => c.id === input.channel)?.archived)
+    const chan = ws.channels.find((c) => c.id === input.channel);
+    if (chan?.archived)
       throw new AgentStoreError(`#${input.channel} is archived; unarchive it to write there`, 'refused');
+    if (chan?.readOnly && input.author.kind === 'agent')
+      throw new AgentStoreError(`#${input.channel} is read-only: only the owner posts there`, 'refused');
     const text = input.author.kind === 'agent' ? redactSecrets(input.text) : input.text;
     if (!text.trim() && !input.files?.length) throw new AgentStoreError('Empty message', 'invalid');
     if (input.thread) {

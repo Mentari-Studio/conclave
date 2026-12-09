@@ -202,6 +202,8 @@ export function createChatService(deps: ChatDeps) {
 
   async function recipients(ws: Workspace, msg: ChatMessage): Promise<{ agents: string[]; worker?: Task }> {
     if (msg.channel.startsWith('dm-')) return { agents: [msg.channel.slice(3)] };
+    // Read-only channels are announcements: agents read them, nobody is woken to answer.
+    if (ws.channels.find((c) => c.id === msg.channel)?.readOnly) return { agents: [] };
     const named = await Promise.all(ws.agents.map(async (id) => ({ id, name: (await getAgent(id))?.name ?? id })));
     const mentioned = parseMentions(msg.text, named);
     // @channel / @here / @all are for people: with no agent named, no agent answers (thread or not).

@@ -80,6 +80,15 @@ describe('who gets a message', () => {
     expect((await chat.postHuman(ws, { channel: 'general', thread: root.id, text: '@all fyi' }, boss)).to).toEqual([]);
   });
 
+  it('a read-only channel wakes no agent, even one named, and refuses agent posts', async () => {
+    const chat = service();
+    const ro = { ...ws, channels: [...ws.channels, { id: 'news', topic: '', readOnly: true }] };
+    expect((await chat.postHuman(ro, { channel: 'news', text: '@coder release is out' }, boss)).to).toEqual([]);
+    await expect(
+      chat.postAgent(ro, { id: 'coder', name: 'Coder' }, { channel: 'news', text: 'thanks' })
+    ).rejects.toThrow(/read-only/);
+  });
+
   it('a thread reply reaches the agents that spoke in it; agent posts reach nobody', async () => {
     const chat = service();
     const root = await chat.postHuman(ws, { channel: 'general', text: '@coder plan' }, boss);

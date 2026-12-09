@@ -533,12 +533,15 @@ export function registerChatRoutes(
           /** Empty string: back to the id. */
           name: z.string().trim().max(60).optional(),
           archived: z.boolean().optional(),
+          readOnly: z.boolean().optional(),
         })
         .strict()
         .parse(req.body ?? {});
       if (!ws.channels.some((c) => c.id === id)) throw new AgentStoreError(`No channel #${id}`, 'not_found');
       if (b.archived && (id === 'general' || id === 'tasks'))
         throw new AgentStoreError(`#${id} cannot be archived`, 'refused');
+      if (b.readOnly && (id === 'general' || id === 'tasks'))
+        throw new AgentStoreError(`#${id} cannot be read-only: agents post there`, 'refused');
       const next = await updateWorkspace(ws.id, {
         channels: ws.channels.map((c) => {
           if (c.id !== id) return c;
@@ -547,6 +550,8 @@ export function registerChatRoutes(
           else if (b.name === '') delete out.name;
           if (b.archived === true) out.archived = true;
           if (b.archived === false) delete out.archived;
+          if (b.readOnly === true) out.readOnly = true;
+          if (b.readOnly === false) delete out.readOnly;
           return out;
         }),
       });

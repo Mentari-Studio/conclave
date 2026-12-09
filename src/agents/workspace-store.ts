@@ -62,6 +62,8 @@ export const ChannelSchema = z
     name: z.string().trim().min(1).max(60).optional(),
     /** Archived: read-only, out of the sidebar, listed in Browse channels. */
     archived: z.boolean().optional(),
+    /** Read-only (announcements): only the owner posts; agents read but are never woken and cannot write. */
+    readOnly: z.boolean().optional(),
   })
   .strict();
 export const DEFAULT_CHANNELS = [
