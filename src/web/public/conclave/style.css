@@ -585,7 +585,7 @@ fieldset.bare legend {
 }
 .pick img {
   border-radius: 4px;
-  background: var(--surface-3);
+  background: var(--ui-avatar-bg);
 }
 .check {
   display: inline-flex;
