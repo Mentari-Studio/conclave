@@ -2017,6 +2017,61 @@ function ChannelNotify({ wsId, ch, label, prefs, onClose }) {
   </dialog>`;
 }
 
+/**
+ * People in the workspace besides you (multi-user, Conclave Pro). Community Edition has no members route, so
+ * nothing shows there. An admin adds an existing account by name and removes members.
+ */
+function WorkspacePeople({ wsId }) {
+  const [data, setData] = useState(null);
+  const [name, setName] = useState('');
+  const [err, setErr] = useState('');
+  const url = `api/workspaces/${enc(wsId)}/members`;
+  useEffect(() => {
+    api(url).then((r) => r.ok && setData(r.json.data));
+  }, [wsId]);
+  if (!data) return null;
+  const change = async (method, who) => {
+    setErr('');
+    const r = await api(`${url}/${enc(who)}`, { method });
+    if (!r.ok) return setErr(errorText(r, 'Could not change it.'));
+    setData(r.json.data);
+    if (method === 'PUT') setName('');
+  };
+  return html`<h4>People (${data.members.length})</h4>
+    ${data.members.length
+      ? html`<ul class="ch-members">
+          ${data.members.map(
+            (m) =>
+              html`<li key=${m.username}>
+                <span class="grow">${m.username}</span>
+                ${data.canManage &&
+                html`<button
+                  type="button"
+                  class="linkish small"
+                  aria-label=${'Remove ' + m.username}
+                  onClick=${() => change('DELETE', m.username)}
+                >
+                  Remove
+                </button>`}
+              </li>`
+          )}
+        </ul>`
+      : html`<p class="meta">Only admins can open this workspace.</p>`}
+    ${data.canManage &&
+    html`<form
+      class="row-btns start"
+      onSubmit=${(e) => {
+        e.preventDefault();
+        if (name.trim()) change('PUT', name.trim());
+      }}
+    >
+      <label class="sr-only" for="ws-add-person">Username to add</label>
+      <input id="ws-add-person" placeholder="Username" value=${name} onInput=${(e) => setName(e.currentTarget.value)} />
+      <button class="btn small" disabled=${!name.trim()}>Add person</button>
+    </form>`}
+    ${err && html`<p class="error" role="alert">${err}</p>`}`;
+}
+
 /** The channel's info panel: name, handle, topic, members (the workspace's agents), and its actions. */
 function ChannelInfo({ ch, wsId, agents, wsAgents, status, c, onClose }) {
   return html`<${SidePanel} title="Info" sub=${'#' + (ch.name ?? ch.id)} onClose=${onClose}>
@@ -2053,6 +2108,7 @@ function ChannelInfo({ ch, wsId, agents, wsAgents, status, c, onClose }) {
       <a class="btn small" href=${`${BASE}w/${enc(wsId)}/settings`} onClick=${link(`/w/${enc(wsId)}/settings`)}
         >Add or remove agents</a
       >
+      <${WorkspacePeople} wsId=${wsId} />
       <h4>In this channel</h4>
       <div class="row-btns start">
         <button type="button" class="btn small" onClick=${c.openPins}>Pinned messages</button>

@@ -27,6 +27,7 @@
  * @module web/server
  */
 
+import { workspaceAudience } from '../agents/chat-access.js';
 import { createConclaveRuntime, internalAuthHeaders } from './delegation-deps.js';
 import { createMemberClient } from '../agents/member-client.js';
 import Fastify, { FastifyInstance, FastifyReply } from 'fastify';
@@ -3567,11 +3568,17 @@ export class WebServer extends EventEmitter {
       event.startsWith('update:') ||
       event.startsWith('system:') ||
       event.startsWith('cron:') ||
-      // Conclave: agents, tasks and chat are admin-only routes, so their events are too.
+      // Conclave: agents and tasks are admin-only routes, so their events are too.
       event.startsWith('agent:') ||
-      event.startsWith('chat:') ||
       event === SseEvent.SessionStatusTelemetry
     ) {
+      return { adminOnly: true };
+    }
+    // Chat: a read mark goes to its own user; a message to the workspace's members (Pro, `chat-access.ts`).
+    if (event.startsWith('chat:')) {
+      const d = (data ?? {}) as { user?: unknown; workspace?: unknown };
+      if (event === SseEvent.ChatRead && typeof d.user === 'string') return { username: d.user };
+      if (typeof d.workspace === 'string') return { users: workspaceAudience(d.workspace) };
       return { adminOnly: true };
     }
     // Layout payloads contain only trusted routing metadata. Route them to that

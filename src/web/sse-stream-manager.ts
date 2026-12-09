@@ -57,6 +57,8 @@ export interface SseRoutingHint {
   adminOnly?: boolean;
   /** Deliver only to this exact user (+ admins). */
   username?: string;
+  /** Deliver only to these users (+ admins): a workspace's members for its chat events. */
+  users?: readonly string[];
   /**
    * The event is session-scoped but the owner could not be resolved — non-admins
    * are starved (fail closed) rather than leaked to.
@@ -183,6 +185,7 @@ export class SseStreamManager {
     if (!hint) return true;
     if (hint.adminOnly) return false;
     if (hint.username !== undefined) return hint.username === identity.username;
+    if (hint.users !== undefined) return hint.users.includes(identity.username);
     if (hint.owner !== undefined) return hint.owner === identity.username;
     if (hint.sessionScoped) return false; // session-scoped but owner unknown → fail closed
     return true;

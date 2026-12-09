@@ -27,7 +27,7 @@
  * A changed message is re-sent on the `chat:message` event; the page replaces it by id.
  */
 
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { AgentStoreError, getAgent } from '../../agents/agent-store.js';
 import { MAX_SCHEDULED, cancelScheduled, schedulePost, scheduledFor, takeDue } from '../../agents/scheduled-posts.js';
@@ -90,6 +90,8 @@ import { probePathKind } from '../../utils/bounded-path-probe.js';
 import { resolveCasePath } from './case-routes.js';
 import { getProfile } from '../conclave-profile.js';
 import { getAuthUser, isAdmin, requireAdmin } from '../route-helpers.js';
+import { isMultiUserMode } from '../../config/multiuser.js';
+import { isWorkspaceMember, registerChatAccessRoutes } from '../../agents/chat-access.js';
 import {
   SavedRefSchema,
   UserStatusSchema,
@@ -159,6 +161,19 @@ const NewChannelSchema = z
   .object({ id: z.string().regex(CHANNEL_ID_PATTERN), topic: z.string().max(200).default('') })
   .strict();
 
+/** A workspace route: admins, and in multi-user mode the workspace's members (Pro, `chat-access.ts`). */
+function chatGate(req: FastifyRequest, reply: FastifyReply): boolean {
+  if (!isMultiUserMode() || isAdmin(req)) return true;
+  const id = (req.params as { id?: string }).id;
+  if (req.authUser && id && isWorkspaceMember(req.authUser, id)) return true;
+  return agentGate(req, reply);
+}
+
+/** The caller's own state (`/api/me/*`, read marks, mentions, emoji to look at): any signed-in user. */
+function userGate(req: FastifyRequest, reply: FastifyReply): boolean {
+  return !isMultiUserMode() || !!req.authUser || agentGate(req, reply);
+}
+
 async function workspace(id: string): Promise<Workspace> {
   const ws = await getWorkspace(id);
   if (!ws) throw new AgentStoreError(`Workspace "${id}" not found`, 'not_found');
@@ -182,15 +197,16 @@ export function registerChatRoutes(
   broadcastRead: (e: { user: string; workspace: string; channel: string; ts: number }) => void = () => {}
 ): void {
   type P = { Params: { id: string; ch?: string }; Querystring: { before?: string; limit?: string; thread?: string } };
+  registerChatAccessRoutes(app);
 
   // Read marks follow the user across devices (human decision 2026-12-01).
   app.get('/api/reads', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!userGate(req, reply)) return;
     return { success: true, data: readMarksOf(getAuthUser(req).username) };
   });
 
   app.put<P>('/api/workspaces/:id/reads', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!chatGate(req, reply)) return;
     try {
       humanOnly(req, 'marks messages read');
       const ws = await workspace(req.params.id);
@@ -209,12 +225,12 @@ export function registerChatRoutes(
 
   // Mattermost parity C8: the user's status, rail order, mention counts and Recent mentions; the banner.
   app.get('/api/me/prefs', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!userGate(req, reply)) return;
     return { success: true, data: prefsOf(getAuthUser(req).username) };
   });
 
   app.put('/api/me/status', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!userGate(req, reply)) return;
     try {
       humanOnly(req, 'sets a status');
       return { success: true, data: setUserStatus(getAuthUser(req).username, UserStatusSchema.parse(req.body ?? {})) };
@@ -224,7 +240,7 @@ export function registerChatRoutes(
   });
 
   app.put('/api/me/team-order', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!userGate(req, reply)) return;
     try {
       humanOnly(req, 'orders workspaces');
       const b = z
@@ -238,14 +254,16 @@ export function registerChatRoutes(
   });
 
   app.get('/api/mentions', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!userGate(req, reply)) return;
     try {
       const user = getAuthUser(req).username;
       const marks = readMarksOf(user);
       const out: Record<string, number> = {};
       const sb = prefsOf(user).sidebar ?? {};
-      for (const ws of await listWorkspaces())
+      for (const ws of await listWorkspaces()) {
+        if (isMultiUserMode() && !isAdmin(req) && !isWorkspaceMember(getAuthUser(req), ws.id)) continue;
         out[ws.id] = await mentionCount(ws.id, user, marks[ws.id] ?? {}, sb[ws.id]?.muted);
+      }
       return { success: true, data: out };
     } catch (err) {
       return agentErrorReply(reply, err);
@@ -253,7 +271,7 @@ export function registerChatRoutes(
   });
 
   app.get<P>('/api/workspaces/:id/mentions', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!chatGate(req, reply)) return;
     try {
       const ws = await workspace(req.params.id);
       const limit = req.query.limit ? z.coerce.number().int().min(1).max(200).parse(req.query.limit) : 50;
@@ -265,7 +283,7 @@ export function registerChatRoutes(
 
   // Mattermost parity C2: follow threads, saved messages and drafts per user, reminders, others' status.
   app.put('/api/me/follows', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!userGate(req, reply)) return;
     try {
       humanOnly(req, 'follows threads');
       const b = z
@@ -284,7 +302,7 @@ export function registerChatRoutes(
 
   // The user's sidebar of one workspace (favorites, muted, left, categories, sort, folded sections).
   app.put('/api/me/notify', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!userGate(req, reply)) return;
     try {
       humanOnly(req, 'sets notifications');
       return { success: true, data: setNotify(getAuthUser(req).username, NotifySchema.parse(req.body ?? {})) };
@@ -294,7 +312,7 @@ export function registerChatRoutes(
   });
 
   app.put('/api/me/sidebar', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!userGate(req, reply)) return;
     try {
       humanOnly(req, 'arranges the sidebar');
       const b = z
@@ -308,7 +326,7 @@ export function registerChatRoutes(
   });
 
   app.put('/api/me/saved', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!userGate(req, reply)) return;
     try {
       humanOnly(req, 'saves messages');
       const b = z
@@ -322,7 +340,7 @@ export function registerChatRoutes(
   });
 
   app.put('/api/me/drafts', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!userGate(req, reply)) return;
     try {
       humanOnly(req, 'keeps drafts');
       const b = z
@@ -338,11 +356,11 @@ export function registerChatRoutes(
 
   // Schedule send (C3): the user's waiting messages, and cancel one.
   app.get<{ Querystring: { ws?: string } }>('/api/me/scheduled', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!userGate(req, reply)) return;
     return { success: true, data: scheduledFor(getAuthUser(req).username, req.query.ws) };
   });
   app.delete<{ Params: { sid: string } }>('/api/me/scheduled/:sid', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!userGate(req, reply)) return;
     if (!cancelScheduled(getAuthUser(req).username, req.params.sid))
       return agentErrorReply(reply, new AgentStoreError('No such scheduled message', 'not_found'));
     return { success: true };
@@ -375,12 +393,12 @@ export function registerChatRoutes(
   app.addHook('onClose', async () => clearInterval(tick));
 
   app.get('/api/me/reminders', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!userGate(req, reply)) return;
     return { success: true, data: prefsOf(getAuthUser(req).username).reminders ?? [] };
   });
 
   app.post('/api/me/reminders', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!userGate(req, reply)) return;
     try {
       humanOnly(req, 'sets reminders');
       const b = z
@@ -412,13 +430,13 @@ export function registerChatRoutes(
   });
 
   app.delete<{ Params: { rid: string } }>('/api/me/reminders/:rid', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!userGate(req, reply)) return;
     removeReminder(getAuthUser(req).username, req.params.rid);
     return { success: true };
   });
 
   app.get<{ Params: { name: string } }>('/api/users/:name/status', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!userGate(req, reply)) return;
     const name = z
       .string()
       .regex(/^[\w.-]{1,64}$/)
@@ -429,7 +447,7 @@ export function registerChatRoutes(
   });
 
   app.get('/api/announcement', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!userGate(req, reply)) return;
     return { success: true, data: announcement() };
   });
 
@@ -449,7 +467,7 @@ export function registerChatRoutes(
   });
 
   app.get<P>('/api/workspaces/:id/replies', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!chatGate(req, reply)) return;
     try {
       await rejectFreeTierHistoryRead(req);
       const ws = await workspace(req.params.id);
@@ -463,7 +481,7 @@ export function registerChatRoutes(
 
   // Link preview card (C9): title and description of a page named in a message.
   app.get<{ Querystring: { url?: string } }>('/api/link-preview', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!userGate(req, reply)) return;
     try {
       const url = z
         .string()
@@ -478,7 +496,7 @@ export function registerChatRoutes(
 
   // Threads view (C6): the threads the user follows, with unread replies; read marks per thread.
   app.get<P>('/api/workspaces/:id/threads', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!chatGate(req, reply)) return;
     try {
       await rejectFreeTierHistoryRead(req);
       const ws = await workspace(req.params.id);
@@ -493,7 +511,7 @@ export function registerChatRoutes(
     }
   });
   app.put<P>('/api/workspaces/:id/threads/read', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!chatGate(req, reply)) return;
     try {
       humanOnly(req, 'marks threads read');
       const ws = await workspace(req.params.id);
@@ -510,7 +528,7 @@ export function registerChatRoutes(
   });
 
   app.get<P>('/api/workspaces/:id/channels', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!chatGate(req, reply)) return;
     try {
       const ws = await workspace(req.params.id);
       const dms = await Promise.all(
@@ -526,7 +544,7 @@ export function registerChatRoutes(
   });
 
   app.post<P>('/api/workspaces/:id/channels', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!chatGate(req, reply)) return;
     try {
       humanOnly(req, 'adds channels');
       const ws = await workspace(req.params.id);
@@ -542,7 +560,7 @@ export function registerChatRoutes(
 
   // Topic, display name and archive (C4/C5). `general` cannot be archived: agents and the lead post there.
   app.patch<P>('/api/workspaces/:id/channels/:ch', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!chatGate(req, reply)) return;
     try {
       humanOnly(req, 'changes channels');
       const ws = await workspace(req.params.id);
@@ -558,6 +576,8 @@ export function registerChatRoutes(
         .strict()
         .parse(req.body ?? {});
       if (!ws.channels.some((c) => c.id === id)) throw new AgentStoreError(`No channel #${id}`, 'not_found');
+      if ((b.archived !== undefined || b.readOnly !== undefined) && !isAdmin(req))
+        throw new AgentStoreError('Only an admin archives a channel or makes it read-only', 'forbidden');
       if (b.archived && (id === 'general' || id === 'tasks'))
         throw new AgentStoreError(`#${id} cannot be archived`, 'refused');
       if (b.readOnly && (id === 'general' || id === 'tasks'))
@@ -582,7 +602,7 @@ export function registerChatRoutes(
   });
 
   app.get<P>('/api/workspaces/:id/channels/:ch/messages', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!chatGate(req, reply)) return;
     try {
       const ws = await workspace(req.params.id);
       const ch = channelParam.parse(req.params.ch);
@@ -603,13 +623,15 @@ export function registerChatRoutes(
   const DEDUPE_TTL_MS = 10 * 60_000;
 
   app.post<P>('/api/workspaces/:id/channels/:ch/messages', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!chatGate(req, reply)) return;
     try {
       humanOnly(req, 'posts here; agents use post_message');
       const ws = await workspace(req.params.id);
       const body = PostSchema.parse(req.body ?? {});
       const user = getAuthUser(req).username;
       const channel = channelParam.parse(req.params.ch);
+      if (ws.channels.find((c) => c.id === channel)?.readOnly && !isAdmin(req))
+        throw new AgentStoreError(`#${channel} is read-only: only admins post there`, 'forbidden');
       const dedupeKey = body.clientMsgId ? `${ws.id}:${channel}:${user}:${body.clientMsgId}` : '';
       if (dedupeKey) {
         const hit = recentClientMsgs.get(dedupeKey);
@@ -681,7 +703,7 @@ export function registerChatRoutes(
   });
 
   app.post<M>('/api/workspaces/:id/channels/:ch/messages/:mid/ack', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!chatGate(req, reply)) return;
     try {
       humanOnly(req, 'acknowledges here');
       const ws = await workspace(req.params.id);
@@ -695,7 +717,7 @@ export function registerChatRoutes(
   });
 
   app.post<M>('/api/workspaces/:id/channels/:ch/messages/:mid/reactions', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!chatGate(req, reply)) return;
     try {
       humanOnly(req, 'reacts here');
       const ws = await workspace(req.params.id);
@@ -711,7 +733,7 @@ export function registerChatRoutes(
   });
 
   app.patch<M>('/api/workspaces/:id/channels/:ch/messages/:mid', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!chatGate(req, reply)) return;
     try {
       humanOnly(req, 'edits and pins here');
       const ws = await workspace(req.params.id);
@@ -737,7 +759,7 @@ export function registerChatRoutes(
 
   // Delete: the author (or an admin) removes a message; a tombstone keeps its thread readable.
   app.delete<M>('/api/workspaces/:id/channels/:ch/messages/:mid', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!chatGate(req, reply)) return;
     try {
       humanOnly(req, 'deletes messages');
       const ws = await workspace(req.params.id);
@@ -757,7 +779,7 @@ export function registerChatRoutes(
   });
 
   app.get<P>('/api/workspaces/:id/channels/:ch/pins', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!chatGate(req, reply)) return;
     try {
       const ws = await workspace(req.params.id);
       return { success: true, data: await pinnedMessages(ws.id, channelParam.parse(req.params.ch)) };
@@ -769,7 +791,7 @@ export function registerChatRoutes(
   app.get<{ Params: { id: string }; Querystring: { q?: string; files?: string } }>(
     '/api/workspaces/:id/search',
     async (req, reply) => {
-      if (!agentGate(req, reply)) return;
+      if (!chatGate(req, reply)) return;
       try {
         await rejectFreeTierHistoryRead(req);
         const ws = await workspace(req.params.id);
@@ -804,7 +826,7 @@ export function registerChatRoutes(
   );
 
   app.get<{ Params: { id: string } }>('/api/workspaces/:id/agents/status', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!chatGate(req, reply)) return;
     try {
       const ws = await workspace(req.params.id);
       const out: Record<string, { alive: boolean; working: boolean }> = {};
@@ -822,7 +844,7 @@ export function registerChatRoutes(
   app.get<{ Params: { id: string; agentId: string } }>(
     '/api/workspaces/:id/agents/:agentId/session',
     async (req, reply) => {
-      if (!agentGate(req, reply)) return;
+      if (!chatGate(req, reply)) return;
       try {
         await rejectFreeTierHistoryRead(req);
         const ws = await workspace(req.params.id);
@@ -836,7 +858,7 @@ export function registerChatRoutes(
   );
 
   app.post<P>('/api/workspaces/:id/files', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!chatGate(req, reply)) return;
     try {
       humanOnly(req, 'uploads chat files');
       const ws = await workspace(req.params.id);
@@ -866,12 +888,12 @@ export function registerChatRoutes(
 
   // Custom emoji (Phase 4): server-wide, `:name:` in text and reactions.
   app.get('/api/emoji', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!userGate(req, reply)) return;
     return { success: true, data: listCustomEmoji() };
   });
 
   app.get<{ Params: { name: string } }>('/api/emoji/:name', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!userGate(req, reply)) return;
     try {
       const e = CUSTOM_EMOJI_NAME.test(req.params.name) ? readCustomEmoji(req.params.name) : undefined;
       if (!e) throw new AgentStoreError('No such emoji', 'not_found');
@@ -924,7 +946,7 @@ export function registerChatRoutes(
   app.get<{ Params: { id: string }; Querystring: { channel?: string; limit?: string } }>(
     '/api/workspaces/:id/files',
     async (req, reply) => {
-      if (!agentGate(req, reply)) return;
+      if (!chatGate(req, reply)) return;
       try {
         await rejectFreeTierHistoryRead(req);
         const ws = await workspace(req.params.id);
@@ -940,7 +962,7 @@ export function registerChatRoutes(
   app.get<{ Params: { id: string; name: string }; Querystring: { thumb?: string } }>(
     '/api/workspaces/:id/files/:name',
     async (req, reply) => {
-      if (!agentGate(req, reply)) return;
+      if (!chatGate(req, reply)) return;
       try {
         const ws = await workspace(req.params.id);
         const wantThumb = req.query.thumb === '1';

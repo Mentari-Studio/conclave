@@ -21,6 +21,9 @@
  */
 import { promises as fs } from 'node:fs';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { isAdmin } from '../route-helpers.js';
+import { isMultiUserMode } from '../../config/multiuser.js';
+import { isWorkspaceMember } from '../../agents/chat-access.js';
 import { z } from 'zod';
 import { AgentStoreError, getAgent, listAgents } from '../../agents/agent-store.js';
 import {
@@ -153,16 +156,19 @@ export function registerAgentOrgRoutes(app: FastifyInstance, deps: DelegationDep
 
   // ---- Workspaces (BRAINSTORM L step 3). Reading is open to agents; writes are the human's. ----
   type WsP = { Params: { id: string } };
+  // Multi-user (Pro): a non-admin sees the workspaces they are a member of (`chat-access.ts`).
+  const member = (req: FastifyRequest, id: string) =>
+    !isMultiUserMode() || isAdmin(req) || (!!req.authUser && isWorkspaceMember(req.authUser, id));
   app.get('/api/workspaces', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (isMultiUserMode() && !isAdmin(req) && !req.authUser && !agentGate(req, reply)) return;
     try {
-      return { success: true, data: await listWorkspaces() };
+      return { success: true, data: (await listWorkspaces()).filter((w) => member(req, w.id)) };
     } catch (err) {
       return agentErrorReply(reply, err);
     }
   });
   app.get<WsP>('/api/workspaces/:id', async (req, reply) => {
-    if (!agentGate(req, reply)) return;
+    if (!member(req, req.params.id) && !agentGate(req, reply)) return;
     try {
       const ws = await getWorkspace(req.params.id);
       if (!ws) throw new AgentStoreError(`Workspace "${req.params.id}" not found`, 'not_found');

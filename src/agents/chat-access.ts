@@ -1,0 +1,28 @@
+/**
+ * @fileoverview Who may use a workspace's chat besides admins.
+ *
+ * Community Edition is single-owner: without accounts everyone is the owner, and in multi-user mode only admins
+ * use chat (the answer below). Conclave Pro replaces this whole file with workspace members, invites and its own
+ * routes. Chat routes, the workspace list and live events ask only these functions: keep their names and
+ * signatures stable.
+ */
+
+import type { FastifyInstance } from 'fastify';
+
+export interface ChatViewer {
+  username: string;
+  role: string;
+}
+
+/** May this non-admin user open workspace `wsId`? Asked only in multi-user mode. */
+export function isWorkspaceMember(_viewer: ChatViewer, _wsId: string): boolean {
+  return false;
+}
+
+/** The non-admin users who receive this workspace's live chat events (admins always do). */
+export function workspaceAudience(_wsId: string): string[] {
+  return [];
+}
+
+/** Routes the Pro build adds (members, invites). None in Community Edition. */
+export function registerChatAccessRoutes(_app: FastifyInstance): void {}
