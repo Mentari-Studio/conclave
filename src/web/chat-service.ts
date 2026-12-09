@@ -21,6 +21,7 @@ import { getAgent, type AgentProfile as Agent } from '../agents/agent-store.js';
 import {
   appendMessage,
   dmChannel,
+  hasBroadMention,
   parseMentions,
   readThread,
   taskThreadRoot,
@@ -203,6 +204,8 @@ export function createChatService(deps: ChatDeps) {
     if (msg.channel.startsWith('dm-')) return { agents: [msg.channel.slice(3)] };
     const named = await Promise.all(ws.agents.map(async (id) => ({ id, name: (await getAgent(id))?.name ?? id })));
     const mentioned = parseMentions(msg.text, named);
+    // @channel / @here / @all are for people: with no agent named, no agent answers (thread or not).
+    if (!mentioned.length && hasBroadMention(msg.text)) return { agents: [] };
     if (msg.thread) {
       const thread = await readThread(ws.id, msg.channel, msg.thread).catch(() => [] as ChatMessage[]);
       const spoke = thread.filter((m) => m.author.kind === 'agent').map((m) => m.author.id);

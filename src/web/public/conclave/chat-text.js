@@ -81,6 +81,11 @@ export function highlight(code, lang) {
   return out;
 }
 
+/** `@channel`, `@here`, `@all`: notify the people in the channel, never an agent (server: chat-store BROAD_MENTIONS). */
+export const BROAD_MENTIONS = ['channel', 'here', 'all'];
+/** Pure: the text has `@channel`, `@here` or `@all`. */
+export const hasBroadMention = (text) => /(?:^|[^\w@])@(?:channel|here|all)(?![\w-])/i.test(text);
+
 /** The reactions offered; the server accepts exactly these (chat-store REACTIONS). */
 export const REACTIONS = ['👍', '❤️', '😄', '🎉', '👀', '🙏', '✅', '🚀'];
 
@@ -173,7 +178,7 @@ export function mdBlocks(text, sep = ' ') {
  */
 export function mentionsMe(m, me, channel = m.channel) {
   if (!me || (m.author.kind === 'human' && m.author.id === me)) return false;
-  if (channel.startsWith('dm-')) return true;
+  if (channel.startsWith('dm-') || hasBroadMention(m.text ?? '')) return true;
   const esc = me.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(`(^|[^\\w@])@${esc}(?![\\w-])`, 'i').test(m.text ?? '');
 }

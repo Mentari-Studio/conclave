@@ -68,6 +68,18 @@ describe('who gets a message', () => {
     ]);
   });
 
+  it('@channel, @here and @all wake no agent unless one is named too (owner decision 2026-12-09)', async () => {
+    const chat = service();
+    expect((await chat.postHuman(ws, { channel: 'general', text: '@channel deploy at 5' }, boss)).to).toEqual([]);
+    expect((await chat.postHuman(ws, { channel: 'general', text: 'heads up @HERE' }, boss)).to).toEqual([]);
+    expect((await chat.postHuman(ws, { channel: 'general', text: '@all and @coder check' }, boss)).to).toEqual([
+      'coder',
+    ]);
+    const root = await chat.postHuman(ws, { channel: 'general', text: '@coder plan' }, boss);
+    await chat.postAgent(ws, { id: 'coder', name: 'Coder' }, { channel: 'general', thread: root.id, text: 'ok' });
+    expect((await chat.postHuman(ws, { channel: 'general', thread: root.id, text: '@all fyi' }, boss)).to).toEqual([]);
+  });
+
   it('a thread reply reaches the agents that spoke in it; agent posts reach nobody', async () => {
     const chat = service();
     const root = await chat.postHuman(ws, { channel: 'general', text: '@coder plan' }, boss);

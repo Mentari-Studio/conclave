@@ -20,6 +20,7 @@ import { AgentPanel } from './agent-panel.js';
 import { NewMeeting } from './meeting.js';
 import { SafetyNetPill } from './safety.js';
 import {
+  BROAD_MENTIONS,
   REACTIONS,
   continues,
   firstNewIndex,
@@ -180,7 +181,8 @@ function inline(text, agents, me) {
     if (p[0] === '*' || p[0] === '_') return html`<em>${p.slice(1, -1)}</em>`;
     if (p.startsWith('@')) {
       const t = p.slice(1).toLowerCase();
-      if (me && t === me.toLowerCase()) return html`<span class="mention me">${p}</span>`;
+      if ((me && t === me.toLowerCase()) || BROAD_MENTIONS.includes(t))
+        return html`<span class="mention me">${p}</span>`;
       const hit = [...agents.values()].some((a) => a.id === t || a.name.toLowerCase() === t);
       return hit ? html`<span class="mention">${p}</span>` : p;
     }
@@ -1306,7 +1308,14 @@ function Composer({
           sub: a.role || '',
           insert: '@' + a.name + ' ',
         }));
-      return { start: m.start, items };
+      const broad = BROAD_MENTIONS.filter((w) => w.startsWith(m.query)).map((w) => ({
+        key: '@' + w,
+        icon: '@',
+        label: '@' + w,
+        sub: w === 'here' ? 'Notifies people online here, not agents' : 'Notifies everyone here, not agents',
+        insert: '@' + w + ' ',
+      }));
+      return { start: m.start, items: [...items, ...broad] };
     }
     const e = shortcodeQuery(text, caret);
     if (e)

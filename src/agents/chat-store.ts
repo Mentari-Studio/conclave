@@ -91,13 +91,23 @@ export function newMessageId(now = Date.now()): string {
 }
 
 /**
- * `@id` or `@Name` (case-insensitive, letters/digits/-/_) for agents of this workspace.
- * Returns ids, in mention order, without repeats.
+ * `@channel`, `@here`, `@all` (Mattermost's): they notify the people in the channel and never wake an agent
+ * (owner decision 2026-12-09). The web page keeps the same list (chat-text.js BROAD_MENTIONS).
+ */
+export const BROAD_MENTIONS = ['channel', 'here', 'all'] as const;
+const BROAD_RE = /(?:^|[^\w@])@(?:channel|here|all)(?![\w-])/i;
+/** The text has `@channel`, `@here` or `@all`. */
+export const hasBroadMention = (text: string): boolean => BROAD_RE.test(text);
+
+/**
+ * `@id` or `@Name` (case-insensitive, letters/digits/-/_) for agents of this workspace; the broad mentions
+ * never name an agent. Returns ids, in mention order, without repeats.
  */
 export function parseMentions(text: string, agents: Array<{ id: string; name: string }>): string[] {
   const out: string[] = [];
   for (const m of text.matchAll(/(?:^|[^\w@])@([\w-]{1,40})/g)) {
     const t = m[1].toLowerCase();
+    if ((BROAD_MENTIONS as readonly string[]).includes(t)) continue;
     const a = agents.find((x) => x.id === t || x.name.toLowerCase() === t);
     if (a && !out.includes(a.id)) out.push(a.id);
   }
@@ -554,10 +564,13 @@ export async function searchMessages(
   }
 }
 
-/** Mention of `user` in a top-level message: another author, and a DM or an `@user` in the text (any case). */
+/**
+ * Mention of `user` in a top-level message: another author, and a DM, an `@user` in the text (any case), or
+ * `@channel` / `@here` / `@all`.
+ */
 export function mentionsUser(m: ChatMessage, user: string): boolean {
   if (m.author.kind === 'human' && m.author.id === user) return false;
-  if (m.channel.startsWith('dm-')) return true;
+  if (m.channel.startsWith('dm-') || hasBroadMention(m.text)) return true;
   const esc = user.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(`(^|[^\\w@])@${esc}(?![\\w-])`, 'i').test(m.text);
 }

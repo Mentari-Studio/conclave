@@ -7,6 +7,9 @@ import { createWorkspace, updateWorkspace, type Workspace } from '../src/agents/
 import {
   appendMessage,
   parseMentions,
+  BROAD_MENTIONS,
+  hasBroadMention,
+  mentionsUser,
   readChannel,
   readThread,
   repliesForUser,
@@ -35,7 +38,12 @@ import {
   withTone,
 } from '../src/web/public/conclave/emoji.js';
 // @ts-expect-error plain browser module
-import { REACTIONS as PAGE_REACTIONS } from '../src/web/public/conclave/chat-text.js';
+import {
+  BROAD_MENTIONS as PAGE_BROAD,
+  REACTIONS as PAGE_REACTIONS,
+  hasBroadMention as pageHasBroad,
+  mentionsMe,
+} from '../src/web/public/conclave/chat-text.js';
 import { resetConclaveDbForTests } from '../src/agents/conclave-db.js';
 import {
   markChannelRead,
@@ -400,5 +408,29 @@ describe('emoji skin tones', () => {
   it('every toned reaction is still one emoji to the server', () => {
     for (const t of SKIN_TONES)
       for (const e of ['👍', '👋', '🙏', '✌️']) expect(ONE_EMOJI.test(withTone(e, t))).toBe(true);
+  });
+});
+
+describe('@channel, @here, @all', () => {
+  const agents = [
+    { id: 'all', name: 'All' },
+    { id: 'coder', name: 'Coder' },
+  ];
+  const msg = (text: string, author = { kind: 'agent' as const, id: 'coder', name: 'Coder' }) =>
+    ({ id: 'm1', ts: 1, channel: 'general', author, text }) as Parameters<typeof mentionsUser>[0];
+  it('never name an agent, even one called "all"', () => {
+    expect(parseMentions('@all @channel @here @coder', agents)).toEqual(['coder']);
+  });
+  it('mention the user, unless the user wrote it; whole word only', () => {
+    expect(mentionsUser(msg('@channel deploy at 5'), 'boss')).toBe(true);
+    expect(mentionsUser(msg('@Here look'), 'boss')).toBe(true);
+    expect(mentionsUser(msg('@all', { kind: 'human', id: 'boss', name: 'Boss' }), 'boss')).toBe(false);
+    expect(mentionsUser(msg('@allison, mail me@all.dev, @channels'), 'boss')).toBe(false);
+    expect(mentionsMe(msg('@channel deploy at 5'), 'boss')).toBe(true);
+  });
+  it('the page keeps the same list and test', () => {
+    expect(PAGE_BROAD).toEqual([...BROAD_MENTIONS]);
+    for (const t of ['@all x', 'x @here', 'a@all', '@channels', '(@channel)'])
+      expect(pageHasBroad(t)).toBe(hasBroadMention(t));
   });
 });
