@@ -10,11 +10,12 @@
  */
 import { html, useEffect, useLayoutEffect, useRef, useState } from './vendor/htm-preact-standalone-3.1.1.js';
 import { api, errorText } from './api.js';
-import { NAV } from './pages.js';
+import { NAV, clockOpts } from './pages.js';
 import { onEventConnection, subscribe } from './events.js';
 import { BASE, currentPath, link, navigate } from './router.js';
 import { WorkspacePage, agentAvatar, noteOpened } from './workspaces.js';
 import { WorkspaceLogo } from './workspace-logo.js';
+import { useDismiss, useMenu } from './page-controls.js';
 import { AgentPanel } from './agent-panel.js';
 import { NewMeeting } from './meeting.js';
 import { SafetyNetPill } from './safety.js';
@@ -22,6 +23,7 @@ import {
   REACTIONS,
   continues,
   firstNewIndex,
+  highlight,
   isJumbo,
   mdBlocks,
   mentionQuery,
@@ -31,10 +33,19 @@ import {
 } from './chat-text.js';
 import { NOTIFY0, refreshNotifyPrefs } from './notify.js';
 import { MATH_LANGS, MathTex } from './math.js';
-import { EMOJI_CATS, EMOJI, isOneEmoji, replaceShortcodes, searchEmoji, shortcodeQuery } from './emoji.js';
+import {
+  EMOJI_CATS,
+  EMOJI,
+  SKIN_TONES,
+  isOneEmoji,
+  replaceShortcodes,
+  searchEmoji,
+  shortcodeQuery,
+  withTone,
+} from './emoji.js';
 
 const enc = encodeURIComponent;
-const time = (ts) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const time = (ts) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', ...clockOpts() });
 const DAY_MS = 86_400_000;
 /** "Today", "Yesterday", else e.g. "Monday, Nov 30" (local days). */
 const day = (ts) => {
@@ -122,52 +133,6 @@ export function useReadMarks() {
   }, []);
 }
 
-/** Closes a popover on Escape or a press outside `ref`. */
-function useDismiss(open, ref, close) {
-  useLayoutEffect(() => {
-    if (!open) return;
-    const down = (e) => ref.current && !ref.current.contains(e.target) && close();
-    const key = (e) => e.key === 'Escape' && (e.stopPropagation(), close());
-    document.addEventListener('pointerdown', down, true);
-    document.addEventListener('click', down, true);
-    document.addEventListener('keydown', key, true);
-    return () => {
-      document.removeEventListener('pointerdown', down, true);
-      document.removeEventListener('click', down, true);
-      document.removeEventListener('keydown', key, true);
-    };
-  }, [open]);
-}
-
-/**
- * A menu button's popover: light dismiss (useDismiss), focus on the first item when it
- * opens, Up/Down/Home/End between items, and focus back on the trigger when it closes.
- * `ref` wraps BOTH the trigger and the menu, so a press on the trigger is not "outside".
- */
-function useMenu(open, ref, close) {
-  useDismiss(open, ref, close);
-  useLayoutEffect(() => {
-    const root = ref.current;
-    if (!open || !root) return;
-    const items = () => [...root.querySelectorAll('[role^="menuitem"]')];
-    items()[0]?.focus();
-    const nav = (e) => {
-      const list = items();
-      const i = list.indexOf(document.activeElement);
-      const to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: list.length - 1 }[e.key];
-      if (to === undefined || !list.length) return;
-      e.preventDefault();
-      list[(to + list.length) % list.length].focus();
-    };
-    root.addEventListener('keydown', nav);
-    return () => {
-      root.removeEventListener('keydown', nav);
-      const a = document.activeElement;
-      if (a === document.body || root.contains(a)) root.querySelector('[aria-haspopup="menu"]')?.focus();
-    };
-  }, [open]);
-}
-
 function Avatar({ author, agents, size = 36 }) {
   if (author.kind === 'agent') {
     const a = agents.get(author.id) ?? { name: author.name };
@@ -243,7 +208,9 @@ function CodeBlock({ b }) {
         ${done ? 'Copied' : 'Copy'}
       </button>
     </div>
-    <pre><code>${b.text}</code></pre>
+    <pre><code>${highlight(b.text, b.lang).map(([k, t]) =>
+      k ? html`<span class=${'tok-' + k}>${t}</span>` : t
+    )}</code></pre>
   </div>`;
 }
 
@@ -416,26 +383,60 @@ function Reactions({ m, c }) {
 }
 
 /**
- * The emoji picker (reactions and the composer): search by name, the ones used last, then every category.
- * Escape closes it.
+ * The emoji picker (reactions and the composer), as Mattermost's: a category bar (jumps, follows the scroll),
+ * search by name with the skin tone beside it, the ones used last, then every category. Escape closes it.
  */
 export function EmojiPicker({ onPick, onClose, label = 'Pick an emoji' }) {
   const [q, setQ] = useState('');
+  const [tone, setTone] = useState(savedTone);
+  const [toneOpen, setToneOpen] = useState(false);
+  const [cat, setCat] = useState('');
   const box = useRef(null);
+  const scroll = useRef(null);
   useEffect(() => box.current?.querySelector('input')?.focus(), []);
   const recent = recentEmoji().slice(0, 9);
   const found = q.trim() ? searchEmoji(q, 80) : null;
-  const cell = (e) =>
-    html`<button
+  const tabs = [
+    ...(recent.length > 0 ? [['recent', 'Recently used', '🕘']] : []),
+    ...EMOJI_CATS.map((c) => [c, c, EMOJI.find((e) => e.cat === c).emoji]),
+  ];
+  const pickTone = (t) => {
+    setTone(t);
+    setToneOpen(false);
+    try {
+      localStorage.setItem(TONE_KEY, t);
+    } catch {
+      /* kept for this visit */
+    }
+  };
+  const jump = (id) => {
+    setQ('');
+    setCat(id);
+    requestAnimationFrame(() => {
+      const h = scroll.current?.querySelector(`[data-cat="${id}"]`);
+      if (h) scroll.current.scrollTop = h.offsetTop;
+    });
+  };
+  const follow = () => {
+    const s = scroll.current;
+    let cur = '';
+    for (const h of s.querySelectorAll('[data-cat]')) if (h.offsetTop <= s.scrollTop + 8) cur = h.dataset.cat;
+    setCat(cur);
+  };
+  const cell = (e) => {
+    const shown = withTone(e.emoji, tone);
+    return html`<button
       type="button"
       key=${e.emoji}
       class="emoji-cell"
       title=${':' + e.name + ':'}
       aria-label=${e.name}
-      onClick=${() => onPick(e.emoji)}
+      onClick=${() => onPick(shown)}
     >
-      ${e.emoji}
+      ${shown}
     </button>`;
+  };
+  const head = (id, text) => html`<p class="emoji-cat" key=${'h' + id} data-cat=${id}>${text}</p>`;
   return html`<div
     class="pop emoji-pop"
     role="dialog"
@@ -443,21 +444,66 @@ export function EmojiPicker({ onPick, onClose, label = 'Pick an emoji' }) {
     ref=${box}
     onKeyDown=${(e) => e.key === 'Escape' && (e.preventDefault(), e.stopPropagation(), onClose())}
   >
-    <label class="sr-only" for="emoji-q">Search emoji</label>
-    <input
-      id="emoji-q"
-      type="search"
-      placeholder="Search emoji"
-      value=${q}
-      onInput=${(e) => setQ(e.currentTarget.value)}
-    />
-    <div class="emoji-scroll">
+    <div class="emoji-tabs" role="toolbar" aria-label="Emoji categories">
+      ${tabs.map(
+        ([id, name, icon]) =>
+          html`<button
+            type="button"
+            key=${id}
+            class=${'emoji-tab' + (!found && (cat || tabs[0][0]) === id ? ' on' : '')}
+            title=${name}
+            aria-label=${name}
+            onClick=${() => jump(id)}
+          >
+            ${icon}
+          </button>`
+      )}
+    </div>
+    <div class="emoji-search">
+      <label class="sr-only" for="emoji-q">Search emoji</label>
+      <input
+        id="emoji-q"
+        type="search"
+        placeholder="Search emoji"
+        value=${q}
+        onInput=${(e) => setQ(e.currentTarget.value)}
+      />
+      <button
+        type="button"
+        class="emoji-tone"
+        aria-label="Skin tone"
+        title="Skin tone"
+        aria-expanded=${toneOpen}
+        onClick=${() => setToneOpen(!toneOpen)}
+      >
+        ${withTone('✋', tone)}
+      </button>
+    </div>
+    ${toneOpen &&
+    html`<div class="emoji-tones" role="radiogroup" aria-label="Skin tone">
+      ${SKIN_TONES.map(
+        (t, i) =>
+          html`<button
+            type="button"
+            key=${i}
+            role="radio"
+            aria-checked=${t === tone}
+            aria-label=${TONE_NAMES[i]}
+            title=${TONE_NAMES[i]}
+            class=${'emoji-cell' + (t === tone ? ' on' : '')}
+            onClick=${() => pickTone(t)}
+          >
+            ${withTone('✋', t)}
+          </button>`
+      )}
+    </div>`}
+    <div class="emoji-scroll" ref=${scroll} onScroll=${found ? undefined : follow}>
       ${found
         ? found.length
           ? html`<div class="emoji-grid">${found.map(cell)}</div>`
           : html`<p class="empty">No emoji called “${q}”.</p>`
         : html`${recent.length > 0 &&
-          html`<p class="emoji-cat">Recently used</p>
+          html`${head('recent', 'Recently used')}
             <div class="emoji-grid">
               ${recent.map(
                 (e) =>
@@ -467,13 +513,25 @@ export function EmojiPicker({ onPick, onClose, label = 'Pick an emoji' }) {
               )}
             </div>`}
           ${EMOJI_CATS.map(
-            (cat) =>
-              html`<p class="emoji-cat" key=${'h' + cat}>${cat}</p>
-                <div class="emoji-grid" key=${cat}>${EMOJI.filter((e) => e.cat === cat).map(cell)}</div>`
+            (c) =>
+              html`${head(c, c)}
+                <div class="emoji-grid" key=${c}>${EMOJI.filter((e) => e.cat === c).map(cell)}</div>`
           )}`}
     </div>
   </div>`;
 }
+
+/** The skin tone this device picked last (Mattermost keeps it per user). */
+const TONE_KEY = 'conclave-emoji-tone';
+const TONE_NAMES = ['Default', 'Light', 'Medium light', 'Medium', 'Medium dark', 'Dark'];
+const savedTone = () => {
+  try {
+    const t = localStorage.getItem(TONE_KEY) ?? '';
+    return SKIN_TONES.includes(t) ? t : '';
+  } catch {
+    return '';
+  }
+};
 
 /** The last reactions this device used, newest first (the hover bar offers three). */
 const RECENT_KEY = 'conclave-recent-emoji';
@@ -723,7 +781,7 @@ function Message({ m, c, inThread, grouped, root }) {
     return html`<li class="msg system" id=${'msg-' + m.id}>
       <span class="sys-icon" aria-hidden="true">●</span>
       <${Body} text=${m.text} agents=${c.agents} me=${c.me} />
-      ${stamp}
+      ${m.ephemeral && html`<span class="meta eph-note">(Only visible to you)</span>`} ${stamp}
     </li>`;
   return html`<li
     class=${'msg ' +
@@ -771,6 +829,12 @@ function Message({ m, c, inThread, grouped, root }) {
     html`<${MessageActions} m=${m} c=${c} inThread=${inThread} onEdit=${() => setEditing(true)} />`}
   </li>`;
 }
+
+/** The channel's messages with this user's ephemeral answers merged in by time. */
+const withEphemeral = (messages, ephemeral, channel) => {
+  const mine = ephemeral.filter((e) => e.channel === channel);
+  return mine.length ? [...messages, ...mine].sort((a, b) => a.ts - b.ts) : messages;
+};
 
 /**
  * A list of messages. `newIndex` puts the "New" line before that message; `rootDivider` (threads) puts
@@ -849,7 +913,8 @@ function MessageList({ messages, c, inThread, label, newIndex = -1, rootDivider 
     lastDay = d;
     prevMsg = m;
     out.push(
-      html`${sep}${replies}${isNew && html`<li class="new-line" role="separator"><span>New</span></li>`}<${Message}
+      html`${sep}${replies}${isNew &&
+        html`<li class="new-line" role="separator"><span>New messages</span></li>`}<${Message}
           key=${m.id}
           m=${m}
           c=${c}
@@ -864,6 +929,8 @@ function MessageList({ messages, c, inThread, label, newIndex = -1, rootDivider 
       j + 1 < messages.length &&
       messages[j + 1].author.kind === 'system' &&
       m.author.kind === 'system' &&
+      !m.ephemeral &&
+      !messages[j + 1].ephemeral &&
       day(messages[j + 1].ts) === d &&
       j + 1 !== newIndex
     )
@@ -1091,19 +1158,50 @@ const lsSet = (k, v) => {
     /* storage blocked: this page only */
   }
 };
-// Formatting: [before, after, label, glyph, class, line?]. A `line` mark prefixes every selected line.
+// Formatting toolbar, in Slack's order: [before, after, label, icon, line?]; '|' is a divider.
+// A `line` mark prefixes every selected line. Markdown has no underline, so there is no U.
 const FORMATS = [
-  ['**', '**', 'Bold', 'B', 'fmt-b'],
-  ['_', '_', 'Italic', 'I', 'fmt-i'],
-  ['~~', '~~', 'Strikethrough', 'S', 'fmt-s'],
-  ['### ', '', 'Heading', 'H', 'fmt-h', true],
-  ['[', '](https://)', 'Link', '🔗', ''],
-  ['`', '`', 'Code', '</>', 'fmt-code'],
-  ['> ', '', 'Quote', '❝', '', true],
-  ['- ', '', 'Bulleted list', '•', '', true],
-  ['1. ', '', 'Numbered list', '1.', '', true],
+  ['**', '**', 'Bold', 'bold'],
+  ['_', '_', 'Italic', 'italic'],
+  ['~~', '~~', 'Strikethrough', 'strike'],
+  ['### ', '', 'Heading', 'heading', true],
+  '|',
+  ['[', '](https://)', 'Link', 'link'],
+  ['1. ', '', 'Numbered list', 'listOl', true],
+  ['- ', '', 'Bulleted list', 'listUl', true],
+  '|',
+  ['> ', '', 'Quote', 'quote', true],
+  ['`', '`', 'Code', 'code'],
+  ['```\n', '\n```', 'Code block', 'codeBlock'],
 ];
+// Composer icons (24px grid, stroked like the rest of the app).
+const CICON = {
+  bold: 'M6 12h9a4 4 0 0 1 0 8H6V4h8a4 4 0 0 1 0 8',
+  italic: 'M19 4h-9M14 20H5M15 4 9 20',
+  strike: 'M16 4H9a3 3 0 0 0-2.83 4M14 12a4 4 0 0 1 0 8H6M4 12h16',
+  heading: 'M6 12h12M6 20V4M18 20V4',
+  link: 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71',
+  listOl: 'M10 6h11M10 12h11M10 18h11M4 6h1v4M4 10h2M6 18H4c0-1 2-2 2-3s-1-1.5-2-1',
+  listUl: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
+  quote: 'M17 6H3M21 12H8M21 18H8M3 12v6',
+  code: 'M16 18l6-6-6-6M8 6l-6 6 6 6',
+  codeBlock:
+    'M10 9.5 8 12l2 2.5M14 9.5l2 2.5-2 2.5M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z',
+  plus: 'M12 5v14M5 12h14',
+  format: 'M4 7V4h16v3M9 20h6M12 4v16',
+  emoji: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01',
+  at: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-3.92 7.94',
+  priority: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20M12 8v4M12 16h.01',
+  preview: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6',
+  slash: 'M9 15l6-6M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z',
+  send: 'M22 2 11 13M22 2l-7 20-4-9-9-4z',
+  chevron: 'M6 9l6 6 6-6',
+};
 const MAX_CHARS = 8000;
+/** The sidebar's quick links open as full views beside the sidebar (Mattermost's Threads), not as a side panel. */
+const FULL_VIEWS = new Set(['threads', 'wsfiles', 'drafts', 'scheduled', 'saved']);
+// Channel tabs: they replace the message list in the channel page, never a side panel.
+const CH_VIEWS = new Set(['files', 'pins', 'notes']);
 /** Schedule send choices: [label, time]. */
 function laterChoices(now = new Date()) {
   const at9 = (d) => (d.setHours(9, 0, 0, 0), d.getTime());
@@ -1124,6 +1222,7 @@ const when = (t) =>
     month: 'short',
     hour: '2-digit',
     minute: '2-digit',
+    ...clockOpts(),
   });
 
 function Composer({
@@ -1243,7 +1342,14 @@ function Composer({
     });
   }
   const choose = (o) => insertAt(ac.start, caret, o.insert);
-  function format([a, b, , , , line]) {
+  // The @ and / buttons type their mark at the caret, which opens the same suggestions as typing it.
+  function typeMark(mark) {
+    const el = box.current;
+    const [i, j] = [el?.selectionStart ?? text.length, el?.selectionEnd ?? text.length];
+    setAcOff(false);
+    insertAt(i, j, (i > 0 && !/\s/.test(text[i - 1]) ? ' ' : '') + mark);
+  }
+  function format([a, b, , , line]) {
     const el = box.current;
     const [i, j] = [el.selectionStart, el.selectionEnd];
     if (line) {
@@ -1254,6 +1360,8 @@ function Composer({
       requestAnimationFrame(() => (el.focus(), el.setSelectionRange(s0 + out.length, s0 + out.length)));
       return;
     }
+    // A code fence only works at the start of a line.
+    if (a.startsWith('```') && i > 0 && text[i - 1] !== '\n') a = '\n' + a;
     setText(text.slice(0, i) + a + text.slice(i, j) + b + text.slice(j));
     setAcOff(true);
     // A link with no text selected puts the caret where the text goes; with text, on the URL.
@@ -1372,6 +1480,25 @@ function Composer({
             </li>`
         )}
       </ul>`}
+      ${showFmt &&
+      html`<div class="composer-format" role="toolbar" aria-label="Formatting">
+        ${FORMATS.map((f, n) =>
+          f === '|'
+            ? html`<span key=${'sep' + n} class="composer-sep" aria-hidden="true"></span>`
+            : html`<button
+                key=${f[2]}
+                type="button"
+                class="icon-btn fmt"
+                aria-label=${f[2]}
+                title=${f[2]}
+                disabled=${preview}
+                onPointerDown=${(e) => e.preventDefault()}
+                onClick=${() => format(f)}
+              >
+                <${Icon} d=${CICON[f[3]]} size=${18} />
+              </button>`
+        )}
+      </div>`}
       ${(prio.priority || prio.requestAck) &&
       html`<p class="prio-chip">
         ${prioLabel && html`<span class=${'prio ' + prio.priority}>${prioLabel}</span>`}
@@ -1464,33 +1591,15 @@ function Composer({
           e.currentTarget.value = '';
         }}
       />
-      ${showFmt &&
-      html`<div class="composer-format" role="group" aria-label="Formatting">
-        ${FORMATS.map(
-          (f) =>
-            html`<button
-              key=${f[2]}
-              type="button"
-              class=${'icon-btn fmt ' + f[4]}
-              aria-label=${f[2]}
-              title=${f[2]}
-              disabled=${preview}
-              onPointerDown=${(e) => e.preventDefault()}
-              onClick=${() => format(f)}
-            >
-              ${f[3]}
-            </button>`
-        )}
-      </div>`}
       <div class="composer-bar">
         <button
           type="button"
-          class="icon-btn"
+          class="icon-btn round"
           onClick=${() => picker.current.click()}
           aria-label="Attach files"
           title="Attach files (or paste, or drop)"
         >
-          +
+          <${Icon} d=${CICON.plus} size=${18} />
         </button>
         <button
           type="button"
@@ -1500,7 +1609,7 @@ function Composer({
           title=${showFmt ? 'Hide formatting' : 'Show formatting'}
           onClick=${() => (lsSet(FMT_BAR_KEY, showFmt ? '0' : '1'), setShowFmt(!showFmt))}
         >
-          Aa
+          <${Icon} d=${CICON.format} size=${18} />
         </button>
         <span class="pop-anchor">
           <button
@@ -1512,7 +1621,7 @@ function Composer({
             onPointerDown=${(e) => e.preventDefault()}
             onClick=${() => setPop(pop === 'emoji' ? '' : 'emoji')}
           >
-            🙂
+            <${Icon} d=${CICON.emoji} size=${18} />
           </button>
           ${pop === 'emoji' &&
           html`<${EmojiPicker}
@@ -1526,6 +1635,18 @@ function Composer({
             onClose=${() => setPop('')}
           />`}
         </span>
+        <button
+          type="button"
+          class="icon-btn"
+          aria-label="Mention an agent"
+          title="Mention an agent"
+          disabled=${preview}
+          onPointerDown=${(e) => e.preventDefault()}
+          onClick=${() => typeMark('@')}
+        >
+          <${Icon} d=${CICON.at} size=${18} />
+        </button>
+        <span class="composer-sep" aria-hidden="true"></span>
         <span class="pop-anchor">
           <button
             type="button"
@@ -1535,7 +1656,7 @@ function Composer({
             aria-expanded=${pop === 'prio'}
             onClick=${() => setPop(pop === 'prio' ? '' : 'prio')}
           >
-            !
+            <${Icon} d=${CICON.priority} size=${18} />
           </button>
           ${pop === 'prio' &&
           html`<div class="pop prio-pop" role="dialog" aria-label="Message priority">
@@ -1577,8 +1698,21 @@ function Composer({
           title=${preview ? 'Back to editing' : 'Preview'}
           onClick=${() => setPreview(!preview)}
         >
-          👁
+          <${Icon} d=${CICON.preview} size=${18} />
         </button>
+        ${slash &&
+        html`<span class="composer-sep" aria-hidden="true"></span>
+          <button
+            type="button"
+            class="icon-btn"
+            aria-label="Run a command"
+            title="Run a command"
+            disabled=${preview || !!text}
+            onPointerDown=${(e) => e.preventDefault()}
+            onClick=${() => typeMark('/')}
+          >
+            <${Icon} d=${CICON.slash} size=${18} />
+          </button>`}
         <button
           type="button"
           class="linkish composer-hint"
@@ -1591,7 +1725,9 @@ function Composer({
         ${left <= 1000 &&
         html`<span class=${'chars-left' + (left < 100 ? ' low' : '')} aria-live="polite">${left} left</span>`}
         <span class="send-group">
-          <button class="send-btn" disabled=${busy || uploading || empty} aria-label="Send" title="Send">➤</button>
+          <button class="send-btn" disabled=${busy || uploading || empty} aria-label="Send" title="Send">
+            <${Icon} d=${CICON.send} size=${16} />
+          </button>
           <span class="pop-anchor">
             <button
               type="button"
@@ -1602,7 +1738,7 @@ function Composer({
               aria-expanded=${pop === 'later'}
               onClick=${() => setPop(pop === 'later' ? '' : 'later')}
             >
-              ▾
+              <${Icon} d=${CICON.chevron} size=${14} />
             </button>
             ${pop === 'later' &&
             html`<div class="pop menu-pop later-pop" role="menu" aria-label="Schedule message">
@@ -2446,8 +2582,10 @@ function StopButton() {
     setBusy(false);
     if (r.ok) setOn(!!r.json.data.active);
   };
+  // Same look as the rail's other entries (icon over a short label); red only while armed or stopped.
   return html`<button
-    class=${'team-stop' + (on ? ' on' : armed ? ' armed' : '')}
+    type="button"
+    class=${'team-nav-item team-stop' + (on ? ' on' : armed ? ' armed' : '')}
     disabled=${busy}
     aria-pressed=${on}
     onClick=${toggle}
@@ -2457,7 +2595,10 @@ function StopButton() {
         ? 'Click again to stop every agent now'
         : 'Emergency stop: stop every agent'}
   >
-    ${on ? 'Resume' : armed ? 'Confirm?' : 'STOP'}
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d=${on ? 'M8 5.5v13l10.5-6.5z' : 'M8.3 3h7.4L21 8.3v7.4L15.7 21H8.3L3 15.7V8.3zM9.5 9.5v5M14.5 9.5v5'} />
+    </svg>
+    <span class="team-nav-label">${on ? 'Resume' : armed ? 'Confirm?' : 'Stop'}</span>
   </button>`;
 }
 
@@ -2870,7 +3011,12 @@ function MeMenu({ me, shell }) {
                 html`<span class="meta"
                   >${st.until
                     ? 'until ' +
-                      new Date(st.until).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })
+                      new Date(st.until).toLocaleString([], {
+                        weekday: 'short',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        ...clockOpts(),
+                      })
                     : ''}</span
                 >`}
                 <span class="meta">›</span>
@@ -2895,9 +3041,16 @@ function MeMenu({ me, shell }) {
 }
 
 /** A drag (or arrow-key) handle that sets one column width on the chat grid, remembered per device. */
-function Resizer({ prop, from, min, maxShare, label, onSet }) {
+// The range comes from the stylesheet (--lhs-min/max, --rhs-min/max), which sets Mattermost's
+// limits per window width, so a drag and the layout always agree.
+function Resizer({ prop, from, label, onSet }) {
+  const bounds = (root) => {
+    const cs = getComputedStyle(root);
+    const side = from === 'left' ? 'lhs' : 'rhs';
+    return [parseFloat(cs.getPropertyValue(`--${side}-min`)), parseFloat(cs.getPropertyValue(`--${side}-max`))];
+  };
   const set = (root, w) => {
-    const max = root.getBoundingClientRect().width * maxShare;
+    const [min, max] = bounds(root);
     w = Math.round(Math.max(min, Math.min(max, w)));
     root.style.setProperty(prop, w + 'px');
     return w;
@@ -2910,7 +3063,7 @@ function Resizer({ prop, from, min, maxShare, label, onSet }) {
   const current = (el) => {
     const panel =
       from === 'left' ? el.parentElement.querySelector('.chat-side') : el.parentElement.querySelector('.chat-thread');
-    return panel ? panel.getBoundingClientRect().width : min;
+    return panel ? panel.getBoundingClientRect().width : bounds(el.parentElement)[0];
   };
   return html`<div
     class=${'resizer ' + from}
@@ -2990,9 +3143,11 @@ function Section({ label, onNew, newLabel, open = true, onToggle, drop, menu, ch
   </section>`;
 }
 
-/** The ⋯ menu of a sidebar section: sort (for every section), new category, and rename/delete for a category. */
-function SectionMenu({ sort, onSort, onNewCategory, cat, onRename, onDelete }) {
-  return html`${[
+/** The ⋯ menu of a sidebar section: mark read (with unreads), sort, new category, and rename/delete for a category. */
+function SectionMenu({ sort, onSort, onNewCategory, cat, onRename, onDelete, onMarkRead }) {
+  return html`${onMarkRead &&
+    html`<button type="button" role="menuitem" onClick=${onMarkRead}>Mark category as read</button>`}
+    ${[
       ['manual', 'Sort: manually (drag)'],
       ['alpha', 'Sort: A–Z'],
       ['recent', 'Sort: recent activity'],
@@ -3092,10 +3247,18 @@ function BrowseChannels({ channels, left, current, onView, onJoin, onUnarchive, 
         value=${q}
         onInput=${(e) => setQ(e.currentTarget.value)}
       />
-      <label
-        ><input type="checkbox" checked=${archived} onChange=${(e) => setArchived(e.currentTarget.checked)} /> Archived
-        channels</label
+      <button
+        type="button"
+        class="browse-archived"
+        aria-pressed=${archived}
+        title=${archived ? 'Show open channels' : 'Show archived channels'}
+        onClick=${() => setArchived(!archived)}
       >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 4h18v4H3zM5 8v12h14V8M10 12h4" />
+        </svg>
+        Archived
+      </button>
     </div>
     ${list.length === 0
       ? html`<p class="empty">${archived ? 'No archived channels.' : 'No channels match.'}</p>`
@@ -3183,6 +3346,8 @@ export function ChatPage({ id, channel, me, shell, view }) {
   const [agents, setAgents] = useState(new Map());
   const [status, setStatus] = useState({});
   const [msgs, setMsgs] = useState({ messages: [], more: false, loaded: false });
+  // Answers to `/` commands: shown in the channel to this user only, never stored (Mattermost's ephemeral posts).
+  const [ephemeral, setEphemeral] = useState([]);
   const [side, setSide] = useState(null); // { kind: 'thread'|'agent'|'search'|'pins', id?, q? }
   const [threadMsgs, setThreadMsgs] = useState([]);
   const [results, setResults] = useState(null);
@@ -3391,11 +3556,22 @@ export function ChatPage({ id, channel, me, shell, view }) {
     return subscribe('agent:meeting', ({ meeting }) => meeting.workspace === id && load());
   }, [id]);
 
+  // Workspace settings is a page of its own: an open thread or side panel closes, as on any page change.
+  useEffect(() => {
+    if (view === 'settings') setSide(null);
+  }, [view]);
+
   useEffect(() => {
     setErr('');
     setMsgs({ messages: [], more: false, loaded: false });
-    // A thread opened by a jump into this channel stays (`keep`); other threads and pins belong to the old one.
-    setSide((s) => (s?.keep ? { ...s, keep: false } : s?.kind === 'thread' || s?.kind === 'pins' ? null : s));
+    // A thread opened by a jump into this channel stays (`keep`); other threads, pins and agent/channel info belong to the old one.
+    setSide((s) =>
+      s?.keep
+        ? { ...s, keep: false }
+        : ['thread', 'pins', 'files', 'notes', 'agent', 'info'].includes(s?.kind)
+          ? null
+          : s
+    );
     setUnread((u) => ({ ...u, [channel]: 0 }));
     startReads().then(() => setNewAfter(readMarks(id)[channel] ?? 0));
     api(`${base}/channels/${enc(channel)}/messages?limit=50`).then((r) =>
@@ -3715,7 +3891,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
       const r = await api('api/me/reminders', { method: 'POST', body: { ws: id, channel: m.channel, id: m.id, due } });
       toast(
         r.ok
-          ? `I'll remind you ${new Date(due).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })} (in Activity)`
+          ? `I'll remind you ${new Date(due).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit', ...clockOpts() })} (in Activity)`
           : errorText(r, 'Could not set the reminder.')
       );
     },
@@ -3771,8 +3947,13 @@ export function ChatPage({ id, channel, me, shell, view }) {
       );
       return ag ? [ag, a[2].trim()] : null;
     };
-    const done = (t) => (toast(t), { ok: true });
-    if (cmd === 'help') return done(SLASH_HELP.map(([k, v]) => `${k}: ${v}`).join(' · '));
+    const done = (t) => {
+      const ts = Date.now();
+      const author = { kind: 'system', id: 'conclave', name: 'Conclave' };
+      setEphemeral((e) => [...e, { id: 'eph-' + ts, ts, channel, author, text: t, ephemeral: true }]);
+      return { ok: true };
+    };
+    if (cmd === 'help') return done(SLASH_HELP.map(([k, v]) => `**${k}** ${v}`).join('\n'));
     if (cmd === 'meeting') return (setMeetOpen(true), { ok: true });
     if (cmd === 'search') {
       setQuery(rest);
@@ -3814,7 +3995,12 @@ export function ChatPage({ id, channel, me, shell, view }) {
   const ch = lists.channels.find((x) => x.id === channel);
   const chName = (x) => lists.channels.find((y) => y.id === x)?.name ?? x;
   const title = dm ? dm.name : `#${chName(channel)}`;
-  const go = (x) => link(`/w/${enc(id)}/c/${enc(x)}`);
+  // A channel click leaves a full view (Threads, All files, Drafts, Scheduled, Saved), even onto the same channel.
+  const go = (x) => (e) => {
+    if (!(e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0))
+      setSide((s) => (s && FULL_VIEWS.has(s.kind) ? null : s));
+    return link(`/w/${enc(id)}/c/${enc(x)}`)(e);
+  };
   channelPath = (n) => (lists.channels.some((x) => x.id === n) ? `/w/${enc(id)}/c/${enc(n)}` : null);
   const href = (x) => `${BASE}w/${enc(id)}/c/${enc(x)}`;
   const isUnread = (x) => x !== channel && (lists.lastTs?.[x] ?? 0) > (reads[x] ?? 0);
@@ -4108,8 +4294,8 @@ export function ChatPage({ id, channel, me, shell, view }) {
       <${TeamBar} id=${id} />
       <div
         class=${'chat' +
-        (side ? ' with-thread' : '') +
-        (side && threadWide ? ' thread-wide' : '') +
+        (side && !CH_VIEWS.has(side.kind) ? ' with-thread' : '') +
+        (side && (threadWide || FULL_VIEWS.has(side.kind)) ? ' thread-wide' : '') +
         (menu ? ' menu-open' : '')}
         style=${gridVars}
       >
@@ -4129,16 +4315,6 @@ export function ChatPage({ id, channel, me, shell, view }) {
               </button>
               ${wsMenu &&
               html`<div class="pop menu-pop ws-menu-pop" role="menu" aria-label="Workspace menu">
-                <a
-                  role="menuitem"
-                  href=${`${BASE}w/${enc(id)}/settings`}
-                  onClick=${(e) => {
-                    setWsMenu(false);
-                    link(`/w/${enc(id)}/settings`)(e);
-                  }}
-                >
-                  Workspace settings
-                </a>
                 <button
                   type="button"
                   role="menuitem"
@@ -4183,16 +4359,26 @@ export function ChatPage({ id, channel, me, shell, view }) {
               </div>`}
             </div>
             <span class="side-head-btns">
+              <a
+                class="icon-btn"
+                href=${`${BASE}w/${enc(id)}/settings`}
+                onClick=${link(`/w/${enc(id)}/settings`)}
+                aria-current=${view === 'settings' ? 'page' : undefined}
+                title="Workspace settings"
+                aria-label="Workspace settings"
+              >
+                <${Icon} d=${NAV.find(([p]) => p === '/settings')[2]} size=${16} />
+              </a>
               <span class="new-wrap" ref=${newMenuRef}>
                 <button
                   class="icon-btn new-msg"
                   aria-haspopup="menu"
                   aria-expanded=${newMenu}
                   onClick=${() => setNewMenu(!newMenu)}
-                  title="New message"
-                  aria-label="New message"
+                  title="Browse or create channels"
+                  aria-label="Browse or create channels"
                 >
-                  ✎
+                  <${Icon} d=${CICON.plus} size=${16} />
                 </button>
                 ${newMenu &&
                 html`<div class="pop menu-pop new-pop" role="menu">
@@ -4232,11 +4418,6 @@ export function ChatPage({ id, channel, me, shell, view }) {
                 </div>`}
               </span>
             </span>
-            <span class="side-ws-sub"
-              >${ws.host === 'local' ? 'This computer' : ws.host}${ws.lead
-                ? ` · Lead: ${agents.get(ws.lead)?.name ?? ws.lead}`
-                : ''}</span
-            >
           </div>
           <div class="side-find">
             <label class="sr-only" for="side-find">Find a channel or agent</label>
@@ -4296,6 +4477,9 @@ export function ChatPage({ id, channel, me, shell, view }) {
                 drop=${dropOn(g.key)}
                 menu=${html`<${SectionMenu}
                   sort=${sb.sort}
+                  onMarkRead=${g.ids.some(sideApi.unread)
+                    ? () => g.ids.filter(sideApi.unread).forEach(sideApi.markRead)
+                    : undefined}
                   onSort=${(v) => putSb({ sort: v })}
                   onNewCategory=${() => newCategory()}
                   cat=${g.cat}
@@ -4379,11 +4563,16 @@ export function ChatPage({ id, channel, me, shell, view }) {
             </button>`}
           <//>`}
         </nav>
+        ${menu &&
+        html`<button
+          type="button"
+          class="drawer-scrim"
+          aria-label="Close channels"
+          onClick=${() => setMenu(false)}
+        ></button>`}
         <${Resizer}
           prop="--side-w"
           from="left"
-          min=${180}
-          maxShare=${0.4}
           label="Resize the sidebar"
           onSet=${(w) => setWidths((x) => ({ ...x, side: w }))}
         />
@@ -4534,13 +4723,47 @@ export function ChatPage({ id, channel, me, shell, view }) {
                       >
                     </div>`
                 )}
-              <${PinBar} key=${channel} pins=${pins} onJump=${c.jump} onList=${openPins} />
+              ${CH_VIEWS.has(side?.kind)
+                ? html`<div
+                    class="ch-view"
+                    role="region"
+                    aria-label=${side.kind === 'pins'
+                      ? 'Pinned messages'
+                      : side.kind === 'files'
+                        ? 'Files and links'
+                        : 'Meeting notes'}
+                  >
+                    ${side.kind === 'pins' &&
+                    html`<${ResultList}
+                      items=${results}
+                      c=${c}
+                      lists=${lists}
+                      empty="Nothing pinned yet. Use a message's ⋯ menu to pin it."
+                    />`}
+                    ${side.kind === 'files' &&
+                    html`<${FileLinks}
+                      items=${[...msgs.messages].reverse()}
+                      c=${c}
+                      lists=${lists}
+                      channel=${channel}
+                      empty="No files or links in this channel yet."
+                    />`}
+                    ${side.kind === 'notes' &&
+                    html`<${MeetingNotes}
+                      meetings=${meetings.filter(
+                        (mt) => mt.channel === channel && mt.state === 'ended' && (mt.summary || mt.decisions?.length)
+                      )}
+                      wsId=${id}
+                    />`}
+                  </div>`
+                : html`<${PinBar} key=${channel} pins=${pins} onJump=${c.jump} onList=${openPins} />`}
               ${err &&
               html`<div class="error chat-err" role="alert">
                 <span>${err}</span>
                 <button type="button" class="icon-btn" aria-label="Dismiss error" onClick=${() => setErr('')}>×</button>
               </div>`}
-              ${!msgs.loaded && !err
+              ${!CH_VIEWS.has(side?.kind) &&
+              html`${!msgs.loaded && !err
                 ? html`<p class="hint chat-loading">Loading messages…</p>`
                 : msgs.loaded && msgs.messages.length === 0
                   ? html`<div class="ch-intro">
@@ -4596,7 +4819,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
                       </button>`}
                     </div>`
                   : html`<${MessageList}
-                      messages=${msgs.messages}
+                      messages=${withEphemeral(msgs.messages, ephemeral, channel)}
                       c=${{ ...c, flash, active: thread }}
                       label=${'Messages in ' + title}
                       newIndex=${newIndex}
@@ -4641,7 +4864,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
                     channels=${lists.channels.map((x) => x.id)}
                     slash=${true}
                     onSend=${(text, files, o) => send({ text, ...(files.length ? { files } : {}), ...o })}
-                  />`}
+                  />`}`}
             </main>`}
         ${ask && html`<${AskText} ...${ask} onClose=${() => setAsk(null)} />`}
         ${notifyCh &&
@@ -4798,42 +5021,8 @@ export function ChatPage({ id, channel, me, shell, view }) {
                 empty="No messages match. Try fewer words, a word* prefix, or from: in: on: before: after:."
               />`}
         <//>`}
-        ${side?.kind === 'pins' &&
-        html`<${SidePanel} title=${'Pinned in ' + title} onClose=${() => setSide(null)}>
-          <${ResultList}
-            items=${results}
-            c=${c}
-            lists=${lists}
-            empty="Nothing pinned yet. Use a message's ⋯ menu to pin it."
-          />
-        <//>`}
-        ${side?.kind === 'files' &&
-        html`<${SidePanel} title="Files and links" sub=${title} onClose=${() => setSide(null)}>
-          <${FileLinks}
-            items=${[...msgs.messages].reverse()}
-            c=${c}
-            lists=${lists}
-            channel=${channel}
-            empty="No files or links in this channel yet."
-          />
-        <//>`}
-        ${side?.kind === 'notes' &&
-        html`<${SidePanel} title="Meeting notes" sub=${title} onClose=${() => setSide(null)}>
-          <${MeetingNotes}
-            meetings=${meetings.filter(
-              (mt) => mt.channel === channel && mt.state === 'ended' && (mt.summary || mt.decisions?.length)
-            )}
-            wsId=${id}
-          />
-        <//>`}
         ${side?.kind === 'threads' &&
-        html`<${SidePanel}
-          title="Threads"
-          sub=${ws.name}
-          onClose=${() => setSide(null)}
-          wide=${threadWide}
-          onWide=${() => setThreadWide(!threadWide)}
-        >
+        html`<${SidePanel} title="Threads" sub=${ws.name} onClose=${() => setSide(null)}>
           <${ThreadList}
             items=${results}
             c=${{ ...c, openThread: (t) => c.jump({ ...t.root, thread: t.root.id }) }}
@@ -4879,6 +5068,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
                             weekday: 'short',
                             hour: '2-digit',
                             minute: '2-digit',
+                            ...clockOpts(),
                           })}</span
                         >
                         <span class="result-text">${p.text.slice(0, 240)}</span>
@@ -4930,8 +5120,6 @@ export function ChatPage({ id, channel, me, shell, view }) {
         html`<${Resizer}
           prop="--thread-w"
           from="right"
-          min=${280}
-          maxShare=${0.55}
           label="Resize the side panel"
           onSet=${(w) => setWidths((x) => ({ ...x, thread: w }))}
         />`}

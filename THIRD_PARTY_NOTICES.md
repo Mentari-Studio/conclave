@@ -120,12 +120,24 @@ The chat renders LaTeX with KaTeX 0.16.47 (MIT, https://github.com/KaTeX/KaTeX),
 a29d2961d3146de5949d78ac7c1a9d93ae54955bad22a6db4fbe836e88e8bf48, `katex.min.css` and the `.woff2` fonts
 only) with its license next to it.
 
+## Open Props
+
+The design tokens (`src/web/public/ui/tokens.css`) import the easing scale of Open Props 1.7.23
+(MIT, https://github.com/argyleink/open-props), vendored unchanged as `src/web/public/ui/vendor/open-props/`
+(`easings.min.css`) with its license next to it.
+
 ## Mattermost (design reference for the chat UI)
 
 The workspace chat page (`src/web/public/conclave/`) was designed by studying Mattermost's web app: the
 global header, workspace bar, channel sidebar with categories, channel header and right-hand panel. No code,
-icons, images or other assets were copied: the layout and interaction ideas were reimplemented from scratch in
+icons, images or other assets were copied: the layout, sizes and interaction ideas were reimplemented in
 Conclave's own code and colours. It is credited here because its work shaped the design.
+
+## Open Sans and Metropolis
+
+The chat UI's text fonts, vendored as `src/web/public/ui/vendor/fonts/` with their licenses next to them:
+Open Sans (variable, latin and latin-ext subsets; SIL Open Font License 1.1; from `@fontsource-variable/open-sans`
+5.3.1) and Metropolis SemiBold (Unlicense, by Chris Simpson; from `@fontsource/metropolis` 5.3.1).
 
 Source: https://github.com/mattermost/mattermost (the web app, `webapp/`, is licensed under the Apache License 2.0).
 "Mattermost" is a trademark of Mattermost, Inc. Conclave is not affiliated with or endorsed by Mattermost, Inc.,
@@ -164,7 +176,6 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
-
 
 ## Android fonts
 
@@ -346,4 +357,7 @@ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
+
+```
+
 ```

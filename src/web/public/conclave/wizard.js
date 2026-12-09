@@ -430,16 +430,15 @@ export function AgentsStep() {
     ${clis?.length === 0 &&
     html`<p class="pg-none">No coding agents found. Install one on this computer, then check again.</p>`}
     ${clis &&
-    html`<ul class="list grid2">
-      ${clis.map(
+    html`<ul class="engine-list" aria-label="Coding agents">
+      ${[...clis.filter((c) => c.installed), ...clis.filter((c) => !c.installed)].map(
         (c) =>
-          html`<li key=${c.id} class="panel">
+          html`<li key=${c.id}>
             <span class="name">${c.label}</span>
             ${c.installed
-              ? html`<div><span class="badge good">Installed</span></div>`
-              : html`<span class="meta"
-                  >Not installed${c.installCommand ? html`<br /><code>${c.installCommand}</code>` : ''}</span
-                >`}
+              ? html`<span class="badge good">Installed</span>`
+              : html`<span class="badge">Not installed</span>`}
+            ${!c.installed && c.installCommand && html`<${InstallCommand} cmd=${c.installCommand} />`}
           </li>`
       )}
     </ul>`}
@@ -477,6 +476,8 @@ function EndpointForm({ idPrefix, title, badge, badgeWarn, intro, fields, onSave
       setPhase('');
     }
   }
+  // Only the card being filled in carries the page's main button; the rest stay quiet.
+  const edited = fields.some((f) => (vals[f.key] || '') !== (f.value || ''));
   return html`<form class="panel" onSubmit=${submit}>
     <div class="row-head">
       <h3>${title}</h3>
@@ -504,34 +505,52 @@ function EndpointForm({ idPrefix, title, badge, badgeWarn, intro, fields, onSave
     <${Msg} err=${msg.err} ok=${phase || msg.ok} />
     ${tier && msg.count > 0 && html`<p class="hint model-next">${modelNextStep(tier, inWizard)}</p>`}
     <div class="pg-actions">
-      <button class="btn primary" disabled=${!!phase}>${phase || 'Save and find models'}</button>
+      <button class=${'btn' + (edited ? ' primary' : '')} disabled=${!!phase}>
+        ${phase || 'Save and find models'}
+      </button>
     </div>
   </form>`;
 }
 
-function OpenCodeZenCard({ provider, zen, onRefresh, action, inWizard }) {
+/** An install command with a Copy button beside it. */
+function InstallCommand({ cmd }) {
+  const [done, setDone] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(cmd);
+      setDone(true);
+      setTimeout(() => setDone(false), 1500);
+    } catch {
+      /* clipboard blocked: the command stays selectable */
+    }
+  };
+  return html`<div class="engine-cmd">
+    <code>${cmd}</code>
+    <button type="button" class="linkish small" onClick=${copy} aria-label="Copy install command">
+      ${done ? 'Copied' : 'Copy'}
+    </button>
+  </div>`;
+}
+
+function OpenCodeZenCard({ provider, zen, onRefresh, action }) {
   return html`<div class="panel">
     <div class="row-head">
       <h3>${provider.label}</h3>
       <span class="badge warn">${provider.tierBadge}</span>
     </div>
     <p class="hint">${provider.intro}</p>
-    ${zen === null
-      ? html`<p class="hint">Checking OpenCode Zen models…</p>`
-      : !zen.installed
-        ? html`<p class="hint">OpenCode CLI is not installed on this computer.</p>`
-        : zen.models.length === 0
-          ? html`<p class="hint">No <code>-free</code> models reported by <code>opencode models opencode</code>.</p>`
-          : html`<ul class="list compact">
-              ${zen.models.map((m) => html`<li key=${m} class="row"><code>${m}</code></li>`)}
-            </ul>`}
-    <${ActionStatus} action=${action} />
-    ${zen?.models.length > 0 && html`<p class="hint">${modelNextStep('Free', inWizard)}</p>`}
-    <div class="pg-actions">
-      <button type="button" class="btn" disabled=${!!action.busy} onClick=${onRefresh}>
-        ${action.busy || 'Find models'}
-      </button>
+    <div class="zen-status">
+      ${zen === null || action.busy
+        ? html`<span class="meta">Checking OpenCode Zen models…</span>`
+        : !zen.installed
+          ? html`<span class="meta">OpenCode CLI is not installed on this computer.</span>`
+          : zen.models.length === 0
+            ? html`<span class="meta">No <code>-free</code> models found.</span>`
+            : html`<span class="dot on" aria-hidden="true"></span><strong>Working</strong>
+                <span class="meta">· ${zen.models.length} free model${zen.models.length === 1 ? '' : 's'}</span>`}
+      <button type="button" class="linkish small" disabled=${!!action.busy} onClick=${onRefresh}>Check again</button>
     </div>
+    ${action.result.error && html`<p class="error" role="alert">${action.result.error}</p>`}
   </div>`;
 }
 
@@ -555,10 +574,8 @@ export function ModelsStep({ inWizard = false }) {
       const info = r.json.data ?? { installed: false, models: [] };
       setZen(info);
       if (!info.installed) return 'Install OpenCode CLI on this computer, then try again.';
-      const count = info.models.length;
-      return count > 0
-        ? `${count} free model${count === 1 ? '' : 's'} found.`
-        : 'No eligible models found. Check which models the provider makes available.';
+      // The card's status line says it; no second message under it.
+      return '';
     });
   useEffect(() => {
     void load();
@@ -628,7 +645,6 @@ export function ModelsStep({ inWizard = false }) {
             zen=${zen}
             onRefresh=${loadZen}
             action=${zenAction}
-            inWizard=${inWizard}
           />`;
         }
         const existing = byId.get(p.id);

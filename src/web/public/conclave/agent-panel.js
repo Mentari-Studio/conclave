@@ -191,20 +191,28 @@ export function AgentPanel({ wsId, ws, agentId, agents, onClose }) {
   const Body = { About, Terminal, Tasks, Memory, Skills }[tab];
   return html`<aside class="chat-thread agent-panel" aria-labelledby="ap-title">
     <header class="chat-head ap-head">
-      <img class="av" src=${agentAvatar(agent)} alt="" width="36" height="36" />
-      <div class="grow">
-        <h2 id="ap-title">${agent.name}</h2>
-        ${agent.role && html`<span class="meta">${agent.role}</span>`}
-      </div>
+      <img class="av" src=${agentAvatar(agent)} alt="" width="24" height="24" />
+      <h2 id="ap-title">${agent.name}</h2>
+      ${agent.role && html`<span class="meta side-sub" title=${agent.role}>${agent.role.split(':')[0]}</span>`}
+      <span class="spacer"></span>
       <a
-        class="btn small"
+        class="icon-btn"
         href=${`${BASE}agents/${enc(agent.id)}`}
         onClick=${link(`/agents/${enc(agent.id)}`)}
         aria-label=${`Edit ${agent.name}`}
+        title="Edit agent"
       >
-        Edit
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+          <path
+            d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linejoin="round"
+          />
+        </svg>
       </a>
-      <button class="btn" onClick=${onClose} aria-label="Close agent panel">Close</button>
+      <button class="icon-btn" onClick=${onClose} aria-label="Close agent panel" title="Close">×</button>
     </header>
     <div class="tabs" role="tablist" aria-label=${`${agent.name} details`}>
       ${TABS.map(

@@ -78,3 +78,17 @@ export function shortcodeQuery(text, caret) {
   const m = /(^|\s):([a-z0-9_+-]{2,40})$/i.exec(text.slice(0, caret));
   return m ? { start: caret - m[2].length - 1, query: m[2].toLowerCase() } : null;
 }
+
+/** Skin tones offered by the picker: none (yellow), then light to dark (Fitzpatrick modifiers). */
+export const SKIN_TONES = ['', '🏻', '🏼', '🏽', '🏾', '🏿'];
+
+/**
+ * Pure: the emoji in the given skin tone, when it takes one (a hand, a person); others come back unchanged.
+ * The tone goes after the first character, replacing an emoji presentation selector there.
+ */
+export function withTone(emoji, tone) {
+  if (!tone) return emoji;
+  const [first, ...rest] = [...emoji];
+  if (!/\p{Emoji_Modifier_Base}/u.test(first) || /\p{Emoji_Modifier}/u.test(rest[0] ?? '')) return emoji;
+  return first + tone + (rest[0] === '️' ? rest.slice(1) : rest).join('');
+}

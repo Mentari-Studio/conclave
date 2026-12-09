@@ -189,6 +189,45 @@ export function SafetyNetPage() {
         </section>
 
         <section class="safety-section">
+          <h2 class="safety-heading">Active protection layers</h2>
+          <div class="safety-grid">
+            ${(data.protections ?? []).map(
+              (p) =>
+                html`<article class="pg-box safety-item" key=${p.id}>
+                  <div class="safety-item-head">
+                    <strong>${p.label}</strong>
+                    <span class=${`badge ${p.active ? 'good' : 'warn'}`}>${p.active ? 'Active' : 'Check'}</span>
+                  </div>
+                  <p class="meta">${p.detail}</p>
+                </article>`
+            )}
+          </div>
+        </section>
+
+        <section class="safety-section">
+          <h2 class="safety-heading">Doctor & audit findings (${data.audit?.deep ? 'Deep scan' : 'Standard'})</h2>
+          ${findings.length === 0
+            ? html`<div class="pg-box safety-ok">
+                <strong>All checks passed.</strong> No critical, high, or medium findings detected.
+              </div>`
+            : html`<div class="stack">
+                ${findings.map(
+                  (f) =>
+                    html`<div class="pg-box safety-finding" key=${`${f.id}:${f.message}`}>
+                      <div class="safety-item-head">
+                        <strong>${f.id}</strong>
+                        <span class=${`badge ${f.severity === 'critical' || f.severity === 'high' ? 'bad' : 'warn'}`}>
+                          ${f.severity}
+                        </span>
+                      </div>
+                      <p class="meta">${f.message}</p>
+                      ${f.remediation && html`<p class="meta"><strong>Fix:</strong> ${f.remediation}</p>`}
+                    </div>`
+                )}
+              </div>`}
+        </section>
+
+        <section class="safety-section">
           <h2 class="safety-heading">Custom blocked commands (all CLI agents)</h2>
           <form class="pg-box safety-rule-form" onSubmit=${addRule}>
             <div class="safety-rule-fields">
@@ -250,45 +289,6 @@ export function SafetyNetPage() {
                 </div>`
             )}
           </div>`}
-        </section>
-
-        <section class="safety-section">
-          <h2 class="safety-heading">Active protection layers</h2>
-          <div class="safety-grid">
-            ${(data.protections ?? []).map(
-              (p) =>
-                html`<article class="pg-box safety-item" key=${p.id}>
-                  <div class="safety-item-head">
-                    <strong>${p.label}</strong>
-                    <span class=${`badge ${p.active ? 'good' : 'warn'}`}>${p.active ? 'Active' : 'Check'}</span>
-                  </div>
-                  <p class="meta">${p.detail}</p>
-                </article>`
-            )}
-          </div>
-        </section>
-
-        <section class="safety-section">
-          <h2 class="safety-heading">Doctor & audit findings (${data.audit?.deep ? 'Deep scan' : 'Standard'})</h2>
-          ${findings.length === 0
-            ? html`<div class="pg-box safety-ok">
-                <strong>All checks passed.</strong> No critical, high, or medium findings detected.
-              </div>`
-            : html`<div class="stack">
-                ${findings.map(
-                  (f) =>
-                    html`<div class="pg-box safety-finding" key=${`${f.id}:${f.message}`}>
-                      <div class="safety-item-head">
-                        <strong>${f.id}</strong>
-                        <span class=${`badge ${f.severity === 'critical' || f.severity === 'high' ? 'bad' : 'warn'}`}>
-                          ${f.severity}
-                        </span>
-                      </div>
-                      <p class="meta">${f.message}</p>
-                      ${f.remediation && html`<p class="meta"><strong>Fix:</strong> ${f.remediation}</p>`}
-                    </div>`
-                )}
-              </div>`}
         </section>
       </div>`
     }

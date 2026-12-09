@@ -77,7 +77,9 @@ function AgentPicker({ agents, picked, lead, onChange, idPrefix }) {
                 onChange(e.currentTarget.checked ? [...picked, a.id] : picked.filter((x) => x !== a.id))}
             />
             <img class="av" src=${agentAvatar(a)} alt="" width="32" height="32" />
-            <span><span class="name">${a.name}</span><span class="meta"> · ${a.role || a.preferredCli}</span></span>
+            <span class="name">${a.name}</span>
+            <span class="meta">${a.role ? a.role.split(':')[0].trim() : a.preferredCli}</span>
+            ${a.id === lead && html`<span class="badge">Lead</span>`}
           </label>`
       )}
     </div>

@@ -85,6 +85,21 @@ describe('static asset Cache-Control headers', () => {
     }
   });
 
+  it('makes the workspace UI revalidate, since its imports cannot carry ?v=', async () => {
+    // conclave/app.js imports chat.js and ui/tokens.css @imports Open Props under stable names,
+    // so pinning any of them for a year kept browsers on the last release's chat UI.
+    for (const file of [
+      'conclave/chat.js',
+      'conclave/style.css',
+      'ui/tokens.css',
+      'ui/vendor/open-props/easings.min.css',
+    ]) {
+      const res = await get(`${baseUrl}/${file}`);
+      expect(res.status, file).toBe(200);
+      expect(res.headers.get('cache-control'), file).toBe('no-cache');
+    }
+  });
+
   it('serves the rendered index with no-cache too, via its own route', async () => {
     // Different code path from the above, same contract: index.html is generated per
     // request (cacheBustAssets stamps ?v= onto every asset ref), so caching it would

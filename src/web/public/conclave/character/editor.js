@@ -104,7 +104,7 @@ export function CharacterEditor({ agent, quality, onSaved }) {
     api(path)
       .then((r) => {
         if (!active) return;
-        if (!r.ok) throw new Error(errorText(r, 'Could not load the character.'));
+        if (!r.ok) throw new Error(errorText(r, 'Could not load the 3D avatar.'));
         setSaved(r.json.data);
         setRecipe(r.json.data?.recipe ?? recipeForId(agent.id));
       })
@@ -207,7 +207,7 @@ export function CharacterEditor({ agent, quality, onSaved }) {
           body: { avatar: `character:${saved.assets.still}` },
         });
       }
-      if (!result.ok) throw new Error(errorText(result, 'Could not update the character.'));
+      if (!result.ok) throw new Error(errorText(result, 'Could not update the 3D avatar.'));
       if (action !== 'select') {
         const next = result.json.data ?? null;
         setSaved(next);
@@ -215,20 +215,20 @@ export function CharacterEditor({ agent, quality, onSaved }) {
         setBaked(null);
         setHistory([]);
       }
-      setStatus({ save: 'Saved.', remove: 'Removed.', select: 'Avatar updated.' }[action]);
+      setStatus({ save: 'Saved.', remove: 'Removed.', select: 'Profile picture updated.' }[action]);
       onSaved();
     } catch (err) {
-      setStatus(err.message || 'Could not update the character.');
+      setStatus(err.message || 'Could not update the 3D avatar.');
     } finally {
       setBusy(false);
     }
   };
 
   if (loadError) return html`<p class="error" role="alert">${loadError}</p>`;
-  if (!recipe) return html`<p class="hint" role="status">Loading character…</p>`;
+  if (!recipe) return html`<p class="hint" role="status">Loading 3D avatar…</p>`;
 
   return html`<div class="pg-detail pg-character">
-    <aside class="pg-detail-side pg-box" aria-label="Character preview">
+    <aside class="pg-detail-side pg-box" aria-label="3D avatar preview">
       <h2>Preview</h2>
       <canvas
         class="pg-character-preview"
@@ -236,7 +236,7 @@ export function CharacterEditor({ agent, quality, onSaved }) {
         width=${SIZE}
         height=${SIZE}
         role="img"
-        aria-label=${`${agent.name}'s character`}
+        aria-label=${`${agent.name}'s 3D avatar`}
       ></canvas>
       <p class="meta" role="status">${status || (needsBake && !draft && !bakeError ? 'Making preview…' : '')}</p>
       ${(bakeError || previewError) && html`<p class="error" role="alert">${bakeError || previewError}</p>`}
@@ -248,13 +248,15 @@ export function CharacterEditor({ agent, quality, onSaved }) {
         <button type="button" class="btn primary" disabled=${busy || !draft} onClick=${() => act('save')}>Save</button>
         ${saved &&
         agent.avatar !== `character:${saved.assets.still}` &&
-        html` <button type="button" class="btn" disabled=${busy} onClick=${() => act('select')}>Use as avatar</button>`}
+        html` <button type="button" class="btn" disabled=${busy} onClick=${() => act('select')}>
+          Use as profile picture
+        </button>`}
         ${saved &&
         html`<button
           type="button"
           class="btn"
           disabled=${busy}
-          onClick=${() => confirm('Remove this character?') && act('remove')}
+          onClick=${() => confirm('Remove this 3D avatar?') && act('remove')}
         >
           Remove
         </button>`}
@@ -268,16 +270,25 @@ export function CharacterEditor({ agent, quality, onSaved }) {
             <div class="pg-character-fields">
               ${parts.map(
                 ([key, label]) =>
-                  html`<label key=${key}
-                    >${label}
-                    <select value=${recipe[key]} onChange=${(e) => change({ ...recipe, [key]: e.currentTarget.value })}>
+                  html`<div key=${key} class="pg-character-part">
+                    <span class="pg-character-label" id=${`cp-${key}`}>${label}</span>
+                    <div class="pick-row pg-character-picks" role="radiogroup" aria-labelledby=${`cp-${key}`}>
                       ${PRESETS[key].map((value, i) =>
                         key.startsWith('d') && ['d1', 'd2', 'd3'].some((slot) => slot !== key && recipe[slot] === value)
                           ? null
-                          : html`<option key=${value} value=${value}>${labels[key][i]}</option>`
+                          : html`<button
+                              key=${value}
+                              type="button"
+                              role="radio"
+                              aria-checked=${recipe[key] === value}
+                              class=${'pick pick-chip' + (recipe[key] === value ? ' on' : '')}
+                              onClick=${() => recipe[key] !== value && change({ ...recipe, [key]: value })}
+                            >
+                              ${labels[key][i]}
+                            </button>`
                       )}
-                    </select>
-                  </label>`
+                    </div>
+                  </div>`
               )}
             </div>
           </fieldset>`

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   continues,
   firstNewIndex,
+  highlight,
   isJumbo,
   mdBlocks,
   mentionQuery,
@@ -169,5 +170,32 @@ describe('notifications (C10)', () => {
     ).toBe('mention');
     expect(notifyReason(msg({ text: '@boss' }), { ...base, here: true })).toBeNull();
     expect(notifyReason(msg({ author: { kind: 'human', id: 'boss', name: 'b' }, channel: 'dm-x' }), base)).toBeNull();
+  });
+});
+
+describe('code highlighting', () => {
+  const kinds = (code: string, lang?: string) =>
+    (highlight(code, lang) as [string, string][]).filter(([k]) => k).map(([k, t]) => `${k}:${t}`);
+  it('colours keywords, strings, numbers and comments', () => {
+    expect(kinds('const a = "x // y"; // note\nreturn 0x1f;', 'js')).toEqual([
+      'kw:const',
+      'str:"x // y"',
+      'com:// note',
+      'kw:return',
+      'num:0x1f',
+    ]);
+  });
+  it('uses the comment syntax of the language family', () => {
+    expect(kinds("x = '#no'  # yes", 'python')).toEqual(["str:'#no'", 'com:# yes']);
+    expect(kinds('select 1 -- why', 'SQL')).toEqual(['kw:select', 'num:1', 'com:-- why']);
+    expect(kinds('a // b', 'python')).toEqual([]);
+  });
+  it('keeps every character, in order', () => {
+    const code = 'if (x) {\n  /* open comment\n  y = `t${1}`\n';
+    expect((highlight(code, 'ts') as [string, string][]).map(([, t]) => t).join('')).toBe(code);
+  });
+  it('leaves code with no language, or a plain one, uncoloured', () => {
+    expect(highlight('const a = 1', undefined)).toEqual([['', 'const a = 1']]);
+    expect(highlight('const a = 1', 'text')).toEqual([['', 'const a = 1']]);
   });
 });

@@ -13,4 +13,4 @@ Quick pointers:
 ## Community Edition & Design Rules
 
 - **Single-Owner AGPL-3.0 Only:** This public repo is **Conclave Community Edition** (`maxUsers() === 1`, `isMultiUserMode() === false`). Never add Pro/commercial features here (multi-user RBAC, SSO/OAuth2, S3/R2 backups, audit export, FCM push relay, Zero-VPN TLS relay, or Pro license activation) — those belong in private `conclave-pro/`.
-- **UI Palette:** Keep `src/web/public/conclave/style.css` tokens (`--bg: #ffffff`, `--chrome: #0e2a30`, `--accent: #0b7480`, `--brand: #f0b44c`) aligned with `Mentari-Studio` / Conclave Cloud.
+- **UI Palette & components:** Every colour, spacing, radius, shadow and font of the workspace UI is a token in `src/web/public/ui/tokens.css` (`--ui-*`; Open Props supplies the shadow/easing scales). Shared controls (`.btn`, `.icon-btn`, `.field`, `.panel`, `.badge`, `.tag`, `.chip`, `.pop`, `.menu-pop`) are defined once in `src/web/public/ui/components.css`; page CSS places them but never restyles the base. `npm run check:css-tokens` (CI + pre-push) refuses a raw hex colour anywhere else. Keep the tokens aligned with `Mentari-Studio` / Conclave Cloud (`docs/DESIGN.md`).

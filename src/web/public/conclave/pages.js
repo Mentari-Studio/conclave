@@ -6,7 +6,7 @@
  */
 import { html, useEffect, useState } from './vendor/htm-preact-standalone-3.1.1.js';
 import { api, errorText } from './api.js';
-import { ActionStatus, actionRequest, Empty, PageHead, usePageAction } from './page-controls.js';
+import { ActionStatus, actionRequest, Empty, PageHead, RowMenu, usePageAction } from './page-controls.js';
 import { BASE, link, markSaved, navigate } from './router.js';
 import { subscribe } from './events.js';
 import { NOTIFY0, refreshNotifyPrefs } from './notify.js';
@@ -317,7 +317,12 @@ export function ActivityPage() {
                   >${r.due <= now
                     ? '⏰ Reminder'
                     : '⏰ ' +
-                      new Date(r.due).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}:
+                      new Date(r.due).toLocaleString([], {
+                        weekday: 'short',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        ...clockOpts(),
+                      })}:
                   ${r.author.name}</span
                 >
                 <span class="meta">${(r.text || '').slice(0, 160)}</span>
@@ -869,7 +874,11 @@ function RolePack({ a, onSaved }) {
       <dd>${role.skills.join(', ')}</dd>
     </dl>`}
     <div class="pg-actions">
-      <button class="btn primary small" disabled=${!cur || !!action.busy} onClick=${apply}>
+      <button
+        class=${'btn small' + (pick !== null ? ' primary' : '')}
+        disabled=${!cur || !!action.busy}
+        onClick=${apply}
+      >
         ${action.busy || 'Apply role'}
       </button>
       <${ActionStatus} action=${action} />
@@ -911,10 +920,10 @@ function AgentAppearance({ a, onSaved }) {
   const reduced = useReducedMotion();
   const quality = reduced ? 'avatar' : appearance().characterQuality;
   return html` <fieldset class="bare pg-avatar-kind">
-      <legend>Avatar type</legend>
+      <legend>Look</legend>
       ${[
-        ['dicebear', 'DiceBear'],
-        ['character', 'Character'],
+        ['dicebear', 'Avatar'],
+        ['character', '3D avatar'],
       ].map(
         ([value, label]) =>
           html` <label class="radio" key=${value}>
@@ -1058,7 +1067,9 @@ function AgentPersonality({ a }) {
     <p class="meta">Instructions for how ${a.name} talks and works. Read at the start of every session.</p>
     <textarea rows="12" aria-label="Personality" value=${cur} onInput=${(e) => setText(e.target.value)}></textarea>
     <div class="pg-actions">
-      <button class="btn primary small" disabled=${!!action.busy} onClick=${save}>${action.busy || 'Save'}</button>
+      <button class=${'btn small' + (text !== null ? ' primary' : '')} disabled=${!!action.busy} onClick=${save}>
+        ${action.busy || 'Save'}
+      </button>
     </div>
     <${ActionStatus} action=${action} />
   </div>`;
@@ -1463,69 +1474,80 @@ function WaitingCard({ s, reload, action }) {
 function SkillTable({ skills, reload, action, uses = {}, emptyText = 'No skills here.' }) {
   const [open, setOpen] = useState(null);
   if (!skills.length) return html`<p class="hint">${emptyText}</p>`;
-  return html`${open && html`<${SkillView} s=${open} onClose=${() => setOpen(null)} />`}
-    <div class="pg-table-scroll" role="region" aria-label="Skill library table" tabindex="0">
-      <table class="pg-table">
-        <thead>
-          <tr>
-            <th>Skill</th>
-            <th>Agent</th>
-            <th>Used</th>
-            <th>Version</th>
-            <th><span class="sr-only">Actions</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          ${skills.map((s) => {
-            const { state, revert } = skillActions(s, reload, action);
-            return html`<tr key=${s.agent.id + s.name}>
+  const keyOf = (s) => s.agent.id + s.name;
+  return html`<div class="pg-table-scroll">
+    <table class="pg-table" aria-label="Skill library">
+      <thead>
+        <tr>
+          <th>Skill</th>
+          <th class="opt">Agent</th>
+          <th class="num">Times used</th>
+          <th class="num opt">Version</th>
+          <th><span class="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        ${skills.map((s) => {
+          const { state, revert } = skillActions(s, reload, action);
+          const isOpen = open === keyOf(s);
+          // The skill opens in a row right under the one clicked, so it reads as that row's detail.
+          return html`<tr key=${keyOf(s)} class=${isOpen ? 'open' : ''}>
               <td>
-                <button class="linkish" onClick=${() => setOpen(s)}>${s.name}</button>
+                <button class="linkish" aria-expanded=${isOpen} onClick=${() => setOpen(isOpen ? null : keyOf(s))}>
+                  ${s.name}
+                </button>
                 ${s.pinned && html` <span class="tag pin">pinned</span>`}
                 ${s.status !== 'active' &&
                 html` <span class="tag">${s.status === 'draft' ? 'waiting' : s.status}</span>`}
                 <span class="meta block">${s.description}</span>
               </td>
-              <td>${s.shared ? 'shared' : s.agent.name}</td>
-              <td>${uses[s.name] ?? 0} times</td>
-              <td>v${s.version}</td>
-              <td>
-                <div class="pg-actions">
-                  ${s.status === 'draft' &&
-                  html`<button
-                    class="btn small primary"
-                    disabled=${!!action.busy}
-                    onClick=${() => state({ status: 'active' })}
-                  >
-                    Approve
-                  </button>`}
-                  <button class="btn small" disabled=${!!action.busy} onClick=${() => state({ pinned: !s.pinned })}>
-                    ${s.pinned ? 'Unpin' : 'Pin'}
+              <td class="opt">${s.shared ? 'shared' : s.agent.name}</td>
+              <td class="num">${uses[s.name] ?? 0}</td>
+              <td class="num opt">v${s.version}</td>
+              <td class="row-end">
+                ${s.status === 'draft' &&
+                html`<button
+                  class="btn small primary"
+                  disabled=${!!action.busy}
+                  onClick=${() => state({ status: 'active' })}
+                >
+                  Approve
+                </button>`}
+                <${RowMenu} label=${'Options for ' + s.name}>
+                  <button role="menuitem" disabled=${!!action.busy} onClick=${() => state({ pinned: !s.pinned })}>
+                    ${s.pinned ? 'Unpin' : 'Pin to the top'}
                   </button>
                   ${s.version > 1 &&
-                  html`<button class="btn small" disabled=${!!action.busy} onClick=${revert}>Revert</button>`}
+                  html`<button role="menuitem" disabled=${!!action.busy} onClick=${revert}>
+                    Revert to v${s.version - 1}
+                  </button>`}
                   ${s.status !== 'archived'
                     ? html`<button
-                        class="btn small"
+                        role="menuitem"
+                        class="danger"
                         disabled=${!!action.busy}
                         onClick=${() => state({ status: 'archived' })}
                       >
                         ${s.status === 'draft' ? 'Reject' : 'Archive'}
                       </button>`
                     : html`<button
-                        class="btn small"
+                        role="menuitem"
                         disabled=${!!action.busy}
                         onClick=${() => state({ status: 'active' })}
                       >
                         Restore
                       </button>`}
-                </div>
+                <//>
               </td>
-            </tr>`;
-          })}
-        </tbody>
-      </table>
-    </div>`;
+            </tr>
+            ${isOpen &&
+            html`<tr key=${keyOf(s) + ':detail'} class="skill-detail-row">
+              <td colspan="5"><${SkillView} s=${s} onClose=${() => setOpen(null)} /></td>
+            </tr>`}`;
+        })}
+      </tbody>
+    </table>
+  </div>`;
 }
 
 const SKILL_FILTERS = {
@@ -1704,7 +1726,7 @@ function Graph({ agent }) {
         .filter((x) => x.other)
     : [];
   return html`<div class="stack">
-    <svg class="pg-graph" viewBox="0 0 400 360" role="img" aria-label=${`Knowledge of ${agent.name}`}>
+    <svg class="pg-graph" viewBox="-70 -10 540 380" role="img" aria-label=${`Knowledge of ${agent.name}`}>
       ${g.edges.map((e, i) => {
         const [a, b] = [pos.get(e.from), pos.get(e.to)];
         return (
@@ -1729,7 +1751,16 @@ function Graph({ agent }) {
           onKeyDown=${(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setPicked(on ? null : n.id))}
         >
           <circle cx=${x} cy=${y} r=${on ? 10 : 7} class=${n.kind}><title>${n.label}</title></circle>
-          <text x=${x} y=${y + 20} text-anchor="middle">${n.label.slice(0, 18)}</text>
+          ${(() => {
+            // The label sits outside the ring, away from the centre, so it never lies across the lines.
+            const dx = x - 200;
+            const dy = y - 180;
+            const d = Math.hypot(dx, dy) || 1;
+            const anchor = dx > 20 ? 'start' : dx < -20 ? 'end' : 'middle';
+            return html`<text x=${x + (dx / d) * 14} y=${y + (dy / d) * 14 + 3} text-anchor=${anchor}
+              >${n.label.slice(0, 24)}</text
+            >`;
+          })()}
         </g>`;
       })}
     </svg>
@@ -1973,7 +2004,7 @@ function LimitCard({ u }) {
     ></span>
     <span class="meta"
       >${pct === null ? 'No reading' : `${pct}% left`}${u.resetsAt
-        ? ` · resets ${new Date(u.resetsAt).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`
+        ? ` · resets ${new Date(u.resetsAt).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit', ...clockOpts() })}`
         : ''}${u.note ? ` · ${u.note}` : ''}</span
     >
   </li>`;
@@ -2058,36 +2089,40 @@ export function UsagePage() {
           : html`<p class="pg-none">No work was moved to another coding agent.</p>`}
       </section>
     </div>
-    ${credits &&
-    !credits.error &&
-    html`<section class="pg-box" aria-labelledby="us-cred">
-      <div class="row-head">
-        <h2 id="us-cred">Conclave Credits (Unified Gateway)</h2>
-        ${credits.configured &&
-        credits.reachable &&
-        credits.balanceUsd !== null &&
-        html`<span class="pg-big">$${credits.balanceUsd.toFixed(2)}</span>`}
-        <span class="spacer"></span>
-        ${credits.topUpUrl &&
-        html`<a class="btn small primary" href=${credits.topUpUrl} target="_blank" rel="noopener">Top up</a>`}
-        <a class="btn small" href=${BASE + 'settings?tab=Models'} onClick=${link('/settings?tab=Models')}>
-          ${credits.configured ? 'Manage key' : 'Set up gateway'}
-        </a>
-      </div>
-      ${!credits.configured
-        ? html`<p class="hint">
-            Optional: add one Conclave Credits key in Settings → Models to use Claude, GPT, Gemini, and DeepSeek without
-            separate provider keys.
-          </p>`
-        : credits.reachable
-          ? html`<p class="meta">
-              ${credits.plan ? `${credits.plan} · ` : ''}${credits.limitUsd !== null
-                ? `Spend cap $${credits.limitUsd.toFixed(2)} · `
-                : ''}${credits.baseUrl}
+    <div class="pg-cols">
+      ${credits &&
+      !credits.error &&
+      html`<section class="pg-box" aria-labelledby="us-cred">
+        <div class="row-head">
+          <h2 id="us-cred">Conclave Credits (Unified Gateway)</h2>
+          ${credits.configured &&
+          credits.reachable &&
+          credits.balanceUsd !== null &&
+          html`<span class="pg-big">$${credits.balanceUsd.toFixed(2)}</span>`}
+          <span class="spacer"></span>
+          ${credits.topUpUrl &&
+          html`<a class="btn small primary" href=${credits.topUpUrl} target="_blank" rel="noopener">Top up</a>`}
+          <a class="btn small" href=${BASE + 'settings?tab=Models'} onClick=${link('/settings?tab=Models')}>
+            ${credits.configured ? 'Manage key' : 'Set up gateway'}
+          </a>
+        </div>
+        ${!credits.configured
+          ? html`<p class="hint">
+              Optional: add one Conclave Credits key in Settings → Models to use Claude, GPT, Gemini, and DeepSeek
+              without separate provider keys.
             </p>`
-          : html`<p class="hint">Gateway configured (${credits.baseUrl}), currently unreachable: ${credits.error}.</p>`}
-    </section>`}
-    <${QuotaFloors} usage=${Array.isArray(usage) ? usage : []} />
+          : credits.reachable
+            ? html`<p class="meta">
+                ${credits.plan ? `${credits.plan} · ` : ''}${credits.limitUsd !== null
+                  ? `Spend cap $${credits.limitUsd.toFixed(2)} · `
+                  : ''}${credits.baseUrl}
+              </p>`
+            : html`<p class="hint">
+                Gateway configured (${credits.baseUrl}), currently unreachable: ${credits.error}.
+              </p>`}
+      </section>`}
+      <${QuotaFloors} usage=${Array.isArray(usage) ? usage : []} />
+    </div>
   </main>`;
 }
 
@@ -2254,7 +2289,7 @@ function ConvertToMember({ installedClis, localCases, onDone, onCancel }) {
     if (
       removeOldData &&
       !confirm(
-        'Sync all workspaces, agents, meetings, and chat history to the new hub, convert this computer into a member, and remove old local hub data?'
+        'Sync all workspaces, agents, meetings, and chat history to the new hub, convert this computer into a member, and remove the copied hub data here once the new hub confirms it? Uploaded files, session transcripts and 3D avatar files stay on this computer.'
       )
     ) {
       return;
@@ -2290,7 +2325,8 @@ function ConvertToMember({ installedClis, localCases, onDone, onCancel }) {
     <h3>Convert this hub to a member</h3>
     <p class="pg-note">
       Syncs your local agents, workspaces, messages, meetings, and tasks to a new hub (such as Managed Cloud), pairs
-      this computer as a member, and removes the old local hub data after verified sync.
+      this computer as a member. Nothing changes here until the new hub confirms it has every item. Uploaded files,
+      session transcripts and 3D avatar files stay on this computer.
     </p>
     <div class="field">
       <label for="ctm-url">New hub IP, hostname, or URL</label>
@@ -2328,7 +2364,7 @@ function ConvertToMember({ installedClis, localCases, onDone, onCancel }) {
     </div>
     <label class="pg-check">
       <input type="checkbox" checked=${removeOldData} onChange=${(e) => setRemoveOldData(e.target.checked)} />
-      <span>Remove old local hub data after verified sync</span>
+      <span>Remove the copied data here after the new hub confirms it</span>
     </label>
     ${msg && html`<p class=${ok ? 'ok' : 'error'} role="status">${msg}</p>`}
     <div class="pg-actions">
@@ -2347,6 +2383,12 @@ export function ComputersPage() {
   const [wss, reloadWss] = useApi('api/workspaces');
   const [clis] = useApi('api/clis');
   const [sessions] = useApi('api/sessions');
+  const [license] = useApi('api/license');
+  // Moving a hub into another hub is a Conclave Pro feature.
+  const canTransfer =
+    !!license &&
+    !license.error &&
+    (!license.enforced || (license.active && license.features?.some((f) => f === '*' || f === 'hub-transfer')));
   const [adding, setAdding] = useState(false);
   const [converting, setConverting] = useState(false);
   const ws = Array.isArray(wss) ? wss : [];
@@ -2379,6 +2421,18 @@ export function ComputersPage() {
       >
         Add a computer
       </button>
+      ${!member?.configured &&
+      canTransfer &&
+      html`<button
+        class="btn"
+        aria-expanded=${converting}
+        onClick=${() => {
+          setConverting(!converting);
+          setAdding(false);
+        }}
+      >
+        Convert to member
+      </button>`}
     <//>
     ${member?.configured &&
     html`<p class="pg-note">
@@ -2388,19 +2442,6 @@ export function ComputersPage() {
       A member keeps working when the hub is offline; its sessions rejoin the hub when it comes back. Members connect
       over an encrypted outbound connection.
     </p>
-    ${!member?.configured &&
-    html`<div class="pg-actions">
-      <button
-        class="btn"
-        aria-expanded=${converting}
-        onClick=${() => {
-          setConverting(!converting);
-          setAdding(false);
-        }}
-      >
-        Convert to member
-      </button>
-    </div>`}
     ${converting &&
     html`<${ConvertToMember}
       installedClis=${installedClis}
@@ -2606,6 +2647,8 @@ export function appearance() {
     avatarStyle: AVATAR_STYLES[0],
     characterQuality: matchMedia('(max-width: 560px)').matches ? 'medium' : 'high',
     meetingSound: meetingSound(),
+    clock: 'auto',
+    messageDisplay: 'standard',
   };
   try {
     const value = { ...defaults, ...JSON.parse(localStorage.getItem(APPEARANCE_KEY) || '{}') };
@@ -2615,6 +2658,12 @@ export function appearance() {
   } catch {
     return defaults;
   }
+}
+
+/** Time options for the chosen clock (Settings → Appearance): {} follows the language, else 12- or 24-hour. */
+export function clockOpts() {
+  const c = appearance().clock;
+  return c === '12' ? { hour: 'numeric', hourCycle: 'h12' } : c === '24' ? { hour: '2-digit', hourCycle: 'h23' } : {};
 }
 
 export function saveAppearance(changes) {
@@ -2644,6 +2693,7 @@ export function useReducedMotion() {
 
 const applyAppearance = (value = appearance()) => {
   document.body.style.zoom = String(value.zoom);
+  document.body.classList.toggle('msg-compact', value.messageDisplay === 'compact');
 };
 applyAppearance();
 
@@ -2677,6 +2727,41 @@ function Appearance() {
         )}
       </fieldset>
       <fieldset class="panel">
+        <legend>Message display</legend>
+        ${[
+          ['standard', 'Standard'],
+          ['compact', 'Compact'],
+        ].map(
+          ([d, l]) =>
+            html`<label class="radio" key=${d}
+              ><input
+                type="radio"
+                name="message-display"
+                checked=${v.messageDisplay === d}
+                onChange=${() => set({ messageDisplay: d })}
+              />${l}</label
+            >`
+        )}
+      </fieldset>
+      <fieldset class="panel">
+        <legend>Clock</legend>
+        ${[
+          ['auto', 'Automatic (your language)'],
+          ['12', '12-hour (4:00 PM)'],
+          ['24', '24-hour (16:00)'],
+        ].map(
+          ([c, l]) =>
+            html`<label class="radio" key=${c}
+              ><input
+                type="radio"
+                name="clock"
+                checked=${v.clock === c}
+                onChange=${() => set({ clock: c })}
+              />${l}</label
+            >`
+        )}
+      </fieldset>
+      <fieldset class="panel">
         <legend>Messages</legend>
         ${[
           ['conclave-link-previews', 'Show link previews', '0', true],
@@ -2698,13 +2783,13 @@ function Appearance() {
         )}
       </fieldset>
       <fieldset class="panel" disabled=${reduced}>
-        <legend>Character quality</legend>
+        <legend>3D avatar quality</legend>
         ${[
           ['ultra', 'Ultra (60 fps)'],
           ['high', 'High (30 fps)'],
           ['medium', 'Medium (15 fps)'],
           ['low', 'Low (5 fps)'],
-          ['avatar', 'Avatar only'],
+          ['avatar', 'Still picture (no motion)'],
         ].map(
           ([quality, label]) =>
             html` <label class="radio" key=${quality}>
@@ -3110,7 +3195,7 @@ export function SettingsPage({ me, multiUser }) {
         </div>`;
       })}
     <//>
-    <main class=${'pg-main pg-settings' + (tab === 'Models' ? ' pg-settings-models' : '')}>
+    <main class="pg-main pg-settings">
       <div class="field pg-section-picker">
         <label for="settings-picker">Settings section</label>
         <select id="settings-picker" value=${tab} onChange=${(e) => setTab(e.currentTarget.value)}>
@@ -3267,7 +3352,8 @@ export function SessionsPage() {
       await reload();
       return 'Restart requested. Check the terminal.';
     });
-  return html`<div class="pg-two pg-sessions">
+  // No list column until there is something to list: an empty column was wasted width.
+  return html`<div class=${'pg-two pg-sessions' + (sessions.length ? '' : ' no-side')}>
     <${SideNav} label="Sessions" title="Sessions">
       <ul class="pg-nav-list">
         ${sessions.map(
@@ -3291,7 +3377,7 @@ export function SessionsPage() {
     <main class="pg-main pg-term-main">
       <header class="pg-term-head">
         <div class="pg-term-title">
-          <h2>${open ? open.name || open.id : 'Sessions'}</h2>
+          <h2 class=${open ? 'pg-term-name' : undefined}>${open ? open.name || open.id : 'Sessions'}</h2>
           ${open && html`<span class="meta">${open.mode} · ${open.workingDir} · ${sessionState(open)}</span>`}
         </div>
         <div class="pg-actions" role="group" aria-label="Session controls">

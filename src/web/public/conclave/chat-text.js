@@ -16,6 +16,71 @@ export const continues = (prev, m) =>
   m.ts - prev.ts < GROUP_MS &&
   day(prev.ts) === day(m.ts);
 
+const PLAIN_LANGS = new Set(['', 'code', 'text', 'txt', 'plain', 'plaintext', 'output', 'log']);
+const HASH_LANGS = new Set(
+  'py python sh bash zsh shell console yaml yml rb ruby toml r perl pl dockerfile make makefile ini conf nix'.split(' ')
+);
+const DASH_LANGS = new Set(['sql', 'lua', 'haskell', 'hs']);
+const KEYWORDS = new Set(
+  `if else elif for while do return function func fn def lambda const let var val class struct enum interface type
+  impl trait new delete import export from as package use mod try catch except finally raise throw throws with yield
+  async await break continue switch case default match when typeof instanceof in of is not and or pass go defer
+  chan select range extends implements static public private protected readonly abstract final override pub mut
+  ref self this super null nil none None undefined void true false True False then fi done esac echo local end begin`.split(
+    /\s+/
+  )
+);
+const SQL_KEYWORDS = new Set(
+  `select from where insert into update delete create drop alter table index view join left right inner outer
+  on group by order having limit offset and or not null is as values set distinct union all exists in like
+  between case when then else end primary key foreign references default returning with`.split(/\s+/)
+);
+const HL_MAX = 20_000; // shortcut: longer code stays plain, a regex pass per render is cheap below this
+
+/**
+ * Pure: code as `[kind, text]` runs for colouring; kind is '' (plain), 'kw', 'str', 'num' or 'com'.
+ * A small tokenizer, not a parser: comments by language family (`#`, `--`, else `//` and `/* *\/`),
+ * quoted strings, numbers and a shared keyword list. No language, or a plain one, gives one plain run.
+ */
+export function highlight(code, lang) {
+  const l = (lang ?? '').toLowerCase();
+  if (PLAIN_LANGS.has(l) || code.length > HL_MAX) return [['', code]];
+  const com = HASH_LANGS.has(l)
+    ? String.raw`#.*`
+    : DASH_LANGS.has(l)
+      ? String.raw`--.*`
+      : String.raw`\/\/.*|\/\*[\s\S]*?(?:\*\/|$)`;
+  const str =
+    String.raw`"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|` + '`' + String.raw`(?:\\.|[^\\` + '`' + String.raw`])*` + '`';
+  const num = String.raw`\b(?:0[xX][\da-fA-F]+|\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?)\b`;
+  const re = new RegExp(`(${com})|(${str})|(${num})|([A-Za-z_$][\\w$]*)`, 'g');
+  const sql = l === 'sql';
+  const out = [];
+  let last = 0;
+  const push = (kind, text) => {
+    const prev = out[out.length - 1];
+    if (prev && prev[0] === kind) prev[1] += text;
+    else out.push([kind, text]);
+  };
+  for (let m; (m = re.exec(code)); ) {
+    if (m.index > last) push('', code.slice(last, m.index));
+    const word = m[4];
+    const kind = m[1]
+      ? 'com'
+      : m[2]
+        ? 'str'
+        : m[3]
+          ? 'num'
+          : (sql ? SQL_KEYWORDS.has(word.toLowerCase()) : KEYWORDS.has(word))
+            ? 'kw'
+            : '';
+    push(kind, m[0]);
+    last = re.lastIndex;
+  }
+  if (last < code.length) push('', code.slice(last));
+  return out;
+}
+
 /** The reactions offered; the server accepts exactly these (chat-store REACTIONS). */
 export const REACTIONS = ['👍', '❤️', '😄', '🎉', '👀', '🙏', '✅', '🚀'];
 

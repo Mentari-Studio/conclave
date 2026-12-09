@@ -27,7 +27,13 @@ import {
   parseSearchQuery,
 } from '../src/agents/chat-store.js';
 import { cancelScheduled, schedulePost, scheduledFor, takeDue } from '../src/agents/scheduled-posts.js';
-import { isOneEmoji, replaceShortcodes, shortcodeQuery } from '../src/web/public/conclave/emoji.js';
+import {
+  SKIN_TONES,
+  isOneEmoji,
+  replaceShortcodes,
+  shortcodeQuery,
+  withTone,
+} from '../src/web/public/conclave/emoji.js';
 // @ts-expect-error plain browser module
 import { REACTIONS as PAGE_REACTIONS } from '../src/web/public/conclave/chat-text.js';
 import { resetConclaveDbForTests } from '../src/agents/conclave-db.js';
@@ -379,5 +385,20 @@ describe('search filters (C7)', () => {
       (await searchMessages(ws.id, '', 50, { from: [], in: ['general'], after: t + 3_600_000 })).map((m) => m.text)
     ).toContain('deploy again');
     expect(await searchMessages(ws.id, 'deploy', 50, { from: [], in: ['tasks'] })).toEqual([]);
+  });
+});
+
+describe('emoji skin tones', () => {
+  it('tones hands and people, leaves other emoji alone', () => {
+    expect(withTone('👍', '🏾')).toBe('👍🏾');
+    expect(withTone('✌️', '🏻')).toBe('✌🏻'); // the presentation selector gives way to the tone
+    expect(withTone('🧑‍💻', '🏽')).toBe('🧑🏽‍💻');
+    expect(withTone('😀', '🏾')).toBe('😀');
+    expect(withTone('👍🏽', '🏾')).toBe('👍🏽'); // already toned
+    expect(withTone('👍', '')).toBe('👍');
+  });
+  it('every toned reaction is still one emoji to the server', () => {
+    for (const t of SKIN_TONES)
+      for (const e of ['👍', '👋', '🙏', '✌️']) expect(ONE_EMOJI.test(withTone(e, t))).toBe(true);
   });
 });

@@ -6,6 +6,7 @@
  * `x-conclave-login: 1`, which stops the server's Basic challenge from opening the browser's
  * own login dialog over ours. Server text is rendered as text (htm escapes), never as HTML.
  */
+import './tooltip.js';
 import { html, render, useEffect, useState } from './vendor/htm-preact-standalone-3.1.1.js';
 import { api, basic, errorText } from './api.js';
 import { avatarUrl, ProfileStep, Wizard } from './wizard.js';

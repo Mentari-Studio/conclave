@@ -1,0 +1,121 @@
+/*
+ * Conclave design tokens: the one place a colour, size, radius, shadow or font is written down.
+ * Every other stylesheet reads these (`var(--ui-…)`); `npm run check:css-tokens` refuses a raw hex
+ * colour anywhere else. Values come from docs/DESIGN.md (palette) and docs/LAYOUT_RULES.md (spacing).
+ *
+ * Open Props (MIT, vendor/open-props) supplies the easing scale (--ease-*, --ease-out-*).
+ * Elevation, radius and borders follow Mattermost's scale, so the chat matches it 1:1.
+ */
+@import url('vendor/open-props/easings.min.css');
+@import url('vendor/fonts/fonts.css');
+
+:root {
+  /* ---- Brand anchors ---- */
+  --ui-chrome: #0e2a30;
+  --ui-side: #15393f;
+  --ui-teal: #0b7480;
+  --ui-teal-hover: #095f69;
+  --ui-teal-soft: #e6f4f5;
+  --ui-cobalt: #1e6ad4;
+  --ui-amber: #f0b44c;
+  --ui-amber-ink: #9a6307;
+  --ui-violet: #8b5cf6;
+
+  /* ---- Neutrals ---- */
+  --ui-white: #ffffff;
+  --ui-black: #000000;
+  --ui-gray-50: #f6f8f9;
+  --ui-gray-100: #eff4f5;
+  --ui-gray-200: #dfe6e9;
+  --ui-gray-300: #c6d3d8;
+  --ui-gray-400: #94a3b8;
+  --ui-gray-500: #6b7280;
+  --ui-gray-600: #4b5b62;
+  --ui-gray-800: #1f2937;
+
+  /* ---- Surfaces and text (light-first) ---- */
+  --ui-bg: var(--ui-white);
+  --ui-surface: var(--ui-white);
+  --ui-surface-2: var(--ui-gray-50);
+  --ui-surface-3: var(--ui-gray-100);
+  --ui-hover: rgba(14, 42, 48, 0.06);
+  --ui-border: var(--ui-gray-200);
+  --ui-border-strong: var(--ui-gray-300);
+  --ui-border-hover: var(--ui-gray-400);
+  --ui-text: var(--ui-gray-800);
+  --ui-text-2: var(--ui-gray-600);
+  --ui-muted: var(--ui-gray-500);
+  --ui-accent: var(--ui-teal);
+  --ui-accent-hover: var(--ui-teal-hover);
+  --ui-accent-ink: var(--ui-white);
+  --ui-accent-soft: var(--ui-teal-soft);
+  --ui-side-text: rgba(255, 255, 255, 0.64);
+
+  /* ---- Status: a strong colour for dots and fills, -text for words, -bg/-border for tinted boxes ---- */
+  --ui-ok: #1f8a5b;
+  --ui-ok-text: #126c46;
+  --ui-ok-bg: #e3f4ee;
+  --ui-ok-border: #9fd8c3;
+  --ui-online: #3db887;
+  --ui-info: var(--ui-cobalt);
+  --ui-working: #2f80c0;
+  --ui-working-text: #21689b;
+  --ui-info-text: #1d5f99;
+  --ui-info-bg: #e8f1fb;
+  --ui-warn: var(--ui-amber);
+  --ui-warn-text: #8a5a00;
+  --ui-warn-bg: #fff6e0;
+  --ui-warn-border: #f2d38a;
+  --ui-highlight: #fff3c4;
+  --ui-mentioned-bg: #fffbe8;
+  --ui-error: #d24b4e;
+  --ui-error-strong: #b83b3e;
+  --ui-error-text: #ad3336;
+  --ui-error-bg: #fde8ec;
+  --ui-error-border: #f5b5c4;
+  --ui-error-on-dark: #ffb4b6;
+  --ui-code-ink: #c0144c;
+  /* Code block syntax colours (GitHub light, as Mattermost's default code theme) */
+  --ui-code-kw: #cf222e;
+  --ui-code-str: #0a3069;
+  --ui-code-num: #0550ae;
+  --ui-code-com: #6e7781;
+
+  /* ---- Spacing: one scale (LAYOUT_RULES.md) ---- */
+  --ui-space-1: 4px;
+  --ui-space-2: 8px;
+  --ui-space-3: 12px;
+  --ui-space-4: 16px;
+  --ui-space-5: 24px;
+  --ui-space-6: 32px;
+  --ui-space-7: 48px;
+
+  /* ---- Radius ---- */
+  --ui-radius-sm: 4px;
+  --ui-radius-md: 6px;
+  --ui-radius-lg: 8px;
+  --ui-radius-xl: 12px;
+  --ui-radius-pill: 999px;
+
+  /* ---- Control sizes ---- */
+  --ui-control-h: 40px;
+  --ui-control-h-sm: 32px;
+  --ui-icon-btn: 32px;
+
+  /* ---- Type ---- */
+  /* Mattermost's pairing, vendored in vendor/fonts: Open Sans for text, Metropolis for headings. */
+  --ui-font-sans: 'Open Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --ui-font-display: Metropolis, var(--ui-font-sans);
+  --ui-font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  /* ---- Elevation: Mattermost's six levels ---- */
+  --ui-elevation-1: 0 2px 3px 0 rgba(0, 0, 0, 0.08);
+  --ui-elevation-2: 0 4px 6px 0 rgba(0, 0, 0, 0.12);
+  --ui-elevation-3: 0 6px 14px 0 rgba(0, 0, 0, 0.12);
+  --ui-elevation-4: 0 8px 24px 0 rgba(0, 0, 0, 0.12);
+  --ui-elevation-5: 0 12px 32px 0 rgba(0, 0, 0, 0.12);
+  --ui-elevation-6: 0 20px 32px 0 rgba(0, 0, 0, 0.12);
+  --ui-shadow-pop: var(--ui-elevation-4);
+  --ui-shadow-card: var(--ui-elevation-1);
+  --ui-ease: var(--ease-3);
+}

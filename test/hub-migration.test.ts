@@ -5,7 +5,6 @@ import { createAgent } from '../src/agents/agent-store.js';
 import { db, putDoc, resetConclaveDbForTests } from '../src/agents/conclave-db.js';
 import { createMember, resetHubForTests } from '../src/agents/hub-members.js';
 import { buildHubCandidates, discoverHub } from '../src/agents/hub-discovery.js';
-import { exportHubMigrationBundle, importHubMigrationBundle, purgeOldHubData } from '../src/agents/hub-migration.js';
 import { readMemberConfig } from '../src/agents/member-client.js';
 import { registerHubRoutes } from '../src/web/routes/hub-routes.js';
 
@@ -71,110 +70,31 @@ beforeEach(() => {
 });
 
 describe('hub-to-member migration', () => {
-  it('exports hub state, imports with local workspaces rewritten to memberId, and purges old hub safely', async () => {
+  it('refuses both sides of a hub transfer in Community Edition and leaves local data alone', async () => {
     await seedOldHub();
-    const { bundle, localCaseNames } = await exportHubMigrationBundle();
-    expect(localCaseNames).toEqual(['shop-app']);
-    expect(bundle.tables.workspaces).toHaveLength(1);
-    expect(bundle.tables.messages).toHaveLength(1);
-
-    // Simulate importing into a fresh target hub
-    resetConclaveDbForTests();
-    const { member } = createMember('home-pc');
-    const imported = await importHubMigrationBundle(bundle, member.id);
-    expect(imported.workspaces).toBe(1);
-    expect(imported.messages).toBe(1);
-    expect(imported.meetings).toBe(1);
-    expect(imported.tasks).toBe(1);
-    expect(imported.docs).toBe(1);
-    expect(imported.agentsWritten).toBeGreaterThanOrEqual(1);
-
-    const wsRow = db().prepare('SELECT host, doc FROM workspaces WHERE id = ?').get('ws-shop');
-    expect(wsRow?.host).toBe(member.id);
-    expect(JSON.parse(String(wsRow?.doc)).host).toBe(member.id);
-
-    // Purging old hub removes hub rows while keeping member-config intact
-    putDoc('member-config', 'global', {
-      hubUrl: 'https://cloud.example',
-      token: 'amm_test',
-      clis: ['claude'],
-      cases: ['shop-app'],
-    });
-    const purged = await purgeOldHubData();
-    expect(purged.workspaces).toBe(1);
-    expect(purged.messages).toBe(1);
-    expect(db().prepare('SELECT COUNT(*) AS n FROM workspaces').get()?.n).toBe(0);
-    expect((await readMemberConfig())?.hubUrl).toBe('https://cloud.example');
-  });
-
-  it('converts hub to member over HTTP only after verified ACK and aborts safely on auth failure', async () => {
-    await seedOldHub();
-
-    // Mock new Cloud Hub receiving /api/hub/m/migrate on an ephemeral port
-    let receivedPayload: unknown = null;
-    const remoteHub = http.createServer((req, res) => {
-      const chunks: Buffer[] = [];
-      req.on('data', (c: Buffer) => chunks.push(c));
-      req.on('end', () => {
-        if (req.url === '/api/hub/m/migrate' && req.method === 'POST') {
-          if (req.headers.authorization !== 'Bearer amm_valid_token') {
-            res.writeHead(401, { 'content-type': 'application/json' });
-            res.end(JSON.stringify({ success: false, error: 'Member token refused' }));
-            return;
-          }
-          receivedPayload = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-          res.writeHead(200, { 'content-type': 'application/json' });
-          res.end(
-            JSON.stringify({
-              success: true,
-              data: { memberId: 'mem-cloud-1', imported: { workspaces: 1, messages: 1, agentsWritten: 2 } },
-            })
-          );
-          return;
-        }
-        res.writeHead(404);
-        res.end();
-      });
-    });
-    await new Promise<void>((resolve) => remoteHub.listen(0, '127.0.0.1', resolve));
-    const port = (remoteHub.address() as { port: number }).port;
-    const remoteUrl = `http://127.0.0.1:${port}`;
-
     const app = Fastify();
     registerHubRoutes(app);
-
     try {
-      // 1. Wrong token -> fails safely, local hub data remains untouched
-      const badRes = await app.inject({
+      const send = await app.inject({
         method: 'POST',
         url: '/api/member/convert-from-hub',
-        payload: { hubUrl: remoteUrl, token: 'amm_wrong', removeOldData: true },
+        payload: { hubUrl: 'http://127.0.0.1:9', token: 'amm_x', removeOldData: true },
       });
-      expect(badRes.statusCode).toBe(403);
+      expect(send.statusCode).toBe(403);
+      expect(send.json().error).toMatch(/Conclave Pro/);
       expect(db().prepare('SELECT COUNT(*) AS n FROM workspaces').get()?.n).toBe(1);
       expect(await readMemberConfig()).toBeUndefined();
 
-      // 2. Valid token -> syncs, configures member mode with auto-detected local cases, and purges old hub data
-      const okRes = await app.inject({
+      const { token } = createMember('home-pc');
+      const receive = await app.inject({
         method: 'POST',
-        url: '/api/member/convert-from-hub',
-        payload: { hubUrl: remoteUrl, token: 'amm_valid_token', clis: ['claude'], removeOldData: true },
+        url: '/api/hub/m/migrate',
+        headers: { authorization: `Bearer ${token}` },
+        payload: { version: 2 },
       });
-      expect(okRes.statusCode).toBe(200);
-      const body = okRes.json();
-      expect(body.success).toBe(true);
-      expect(body.data.memberId).toBe('mem-cloud-1');
-      expect(body.data.removedOldData).toBe(true);
-      expect(receivedPayload).toBeTruthy();
-
-      const cfg = await readMemberConfig();
-      expect(cfg?.hubUrl).toBe(remoteUrl);
-      expect(cfg?.cases).toEqual(['shop-app']);
-      expect(db().prepare('SELECT COUNT(*) AS n FROM workspaces').get()?.n).toBe(0);
-      expect(db().prepare('SELECT COUNT(*) AS n FROM messages').get()?.n).toBe(0);
+      expect(receive.statusCode).toBe(403);
     } finally {
       await app.close();
-      await new Promise<void>((resolve) => remoteHub.close(() => resolve()));
     }
   });
 

@@ -49,7 +49,7 @@ import {
 } from '../../agents/hub-members.js';
 import { parseMacList, sendWakePackets } from '../../remote-wake.js';
 import { discoverHub } from '../../agents/hub-discovery.js';
-import { exportHubMigrationBundle, importHubMigrationBundle, purgeOldHubData } from '../../agents/hub-migration.js';
+import { importHubMigrationBundle, purgeOldHubData, pushHubMigration } from '../../agents/hub-migration.js';
 import {
   cachedAgents,
   isForwardedAgentPath,
@@ -405,7 +405,7 @@ export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): 
     }
   });
 
-  // Converts this local Hub into a Member of a new Hub: syncs data -> verifies ACK -> pairs -> removes old hub data.
+  // Converts this local Hub into a Member of a new Hub: syncs data -> new hub verifies every item -> pairs -> removes only what was sent (Pro).
   app.post('/api/member/convert-from-hub', async (req, reply) => {
     if (!agentGate(req, reply)) return;
     try {
@@ -419,38 +419,8 @@ export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): 
         }
         baseUrl = discovered.hubUrl.replace(/\/+$/, '');
       }
-      const { bundle, localCaseNames } = await exportHubMigrationBundle();
-
-      let syncRes: Response;
-      try {
-        syncRes = await fetch(`${baseUrl}/api/hub/m/migrate`, {
-          method: 'POST',
-          headers: {
-            'content-type': 'application/json',
-            authorization: `Bearer ${b.token}`,
-          },
-          body: JSON.stringify(bundle),
-          signal: AbortSignal.timeout(60_000),
-        });
-      } catch (err) {
-        throw new AgentStoreError(
-          `Could not reach new hub at ${baseUrl}: ${err instanceof Error ? err.message : 'network error'}`,
-          'refused'
-        );
-      }
-
-      const syncJson = (await syncRes.json().catch(() => null)) as {
-        success?: boolean;
-        error?: string;
-        data?: { memberId?: string; imported?: Record<string, number> };
-      } | null;
-
-      if (!syncRes.ok || !syncJson?.success) {
-        throw new AgentStoreError(
-          syncJson?.error || `New hub rejected migration (HTTP ${syncRes.status})`,
-          syncRes.status === 401 || syncRes.status === 403 ? 'forbidden' : 'refused'
-        );
-      }
+      // Pro: exports, pushes, and returns only once the new hub confirms every item; CE refuses.
+      const { bundle, localCaseNames, memberId, imported } = await pushHubMigration(baseUrl, b.token);
 
       const mergedCases = b.cases && b.cases.length > 0 ? b.cases : localCaseNames;
       const cfg = await writeMemberConfig({
@@ -460,7 +430,7 @@ export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): 
         cases: mergedCases,
       });
 
-      const purged = b.removeOldData ? await purgeOldHubData() : undefined;
+      const purged = b.removeOldData ? await purgeOldHubData(bundle) : undefined;
       void member?.round().catch(() => {});
 
       return {
@@ -468,8 +438,8 @@ export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): 
         data: {
           configured: !!cfg,
           hubUrl: baseUrl,
-          memberId: syncJson.data?.memberId,
-          imported: syncJson.data?.imported,
+          memberId,
+          imported,
           removedOldData: b.removeOldData,
           purged,
         },

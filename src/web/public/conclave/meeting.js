@@ -1907,11 +1907,11 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
         <button
           class=${'mbtn mbtn-desk-only' + (avatarMode === '3d' ? ' on' : '')}
           aria-pressed=${avatarMode === '3d'}
-          title="Switch between 3D and 2D avatars"
+          title="Switch between 3D avatars and avatars"
           onClick=${toggleAvatarMode}
         >
           <span class="mbtn-ic"><${Icon} d=${avatarMode === '3d' ? ICON.cube : ICON.avatar2d} size=${18} /></span>
-          <span class="mbtn-l">${avatarMode === '3d' ? '3D' : '2D'}</span>
+          <span class="mbtn-l">${avatarMode === '3d' ? '3D avatar' : 'Avatar'}</span>
         </button>
         ${pop(
           ICON.more,
@@ -1939,7 +1939,7 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
                 }}
               >
                 <${Icon} d=${avatarMode === '3d' ? ICON.cube : ICON.avatar2d} size=${14} /><span
-                  >${avatarMode === '3d' ? 'Use 2D avatars' : 'Use 3D avatars'}</span
+                  >${avatarMode === '3d' ? 'Use avatars' : 'Use 3D avatars'}</span
                 >
               </button>
               ${liveStage &&

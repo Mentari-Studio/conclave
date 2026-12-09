@@ -1,0 +1,448 @@
+/*
+ * Conclave base components: the one definition of each shared control. Page stylesheets may place
+ * and size these in context (`.composer-bar .icon-btn`), but never redefine the base look.
+ * Reads tokens.css only; no raw colours here (npm run check:css-tokens).
+ */
+
+/* ---- Buttons ---- */
+.btn {
+  height: var(--ui-control-h);
+  padding: 0 var(--ui-space-4);
+  border-radius: var(--ui-radius-sm);
+  border: 1px solid var(--ui-border-strong);
+  background: transparent;
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ui-space-2);
+  text-decoration: none;
+  transition:
+    background-color 0.12s var(--ui-ease),
+    border-color 0.12s var(--ui-ease),
+    color 0.12s var(--ui-ease);
+}
+.btn.ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ui-muted);
+}
+.btn.ghost:hover {
+  color: var(--ui-text);
+}
+.btn:hover {
+  background: var(--ui-surface-2);
+}
+.btn.primary {
+  background: var(--ui-accent);
+  border-color: var(--ui-accent);
+  color: var(--ui-accent-ink);
+}
+.btn.primary:hover {
+  background: var(--ui-accent-hover);
+  border-color: var(--ui-accent-hover);
+}
+.btn.danger {
+  border-color: var(--ui-error);
+  color: var(--ui-error-text);
+}
+.btn.danger-btn {
+  background: var(--ui-error-strong);
+  border-color: var(--ui-error-strong);
+  color: var(--ui-white);
+}
+.btn.danger-btn:hover {
+  background: var(--ui-error-text);
+  border-color: var(--ui-error-text);
+}
+.btn.small {
+  height: var(--ui-control-h-sm);
+  padding: 0 var(--ui-space-3);
+  font-size: 13px;
+}
+.btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.btn.primary:disabled:hover {
+  background: var(--ui-accent);
+  border-color: var(--ui-accent);
+}
+
+/* A button that reads as a link. */
+.linkish {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ui-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.linkish.small {
+  align-self: flex-start;
+  font-size: 12px;
+}
+
+/* Square icon button; toolbars size it down in context. `.on` = pressed. */
+.icon-btn {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--ui-radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ui-muted);
+  font: inherit;
+  font-size: 18px;
+  cursor: pointer;
+}
+/* Mattermost's IconButton: borderless, a light wash on hover, the accent while pressed. */
+.icon-btn:hover:not(:disabled) {
+  color: var(--ui-text);
+  background: var(--ui-hover);
+}
+.icon-btn:active:not(:disabled),
+.icon-btn[aria-expanded='true'] {
+  color: var(--ui-accent);
+  background: var(--ui-accent-soft);
+}
+.icon-btn.remove {
+  border-color: transparent;
+  font-size: 22px;
+}
+.icon-btn.remove:hover {
+  color: var(--ui-error);
+  border-color: transparent;
+}
+
+/* ---- Form fields ---- */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+}
+.field input {
+  height: var(--ui-control-h);
+  padding: 0 var(--ui-space-3);
+  border-radius: var(--ui-radius-sm);
+  border: 1px solid var(--ui-border-strong);
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 15px;
+}
+.field select,
+.field textarea {
+  min-height: 44px;
+  padding: var(--ui-space-2) var(--ui-space-3);
+  border-radius: var(--ui-radius-sm);
+  border: 1px solid var(--ui-border-strong);
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 15px;
+}
+.field textarea {
+  resize: vertical;
+  line-height: 1.5;
+}
+.hint {
+  font-size: 13px;
+  color: var(--ui-muted);
+}
+
+/* ---- Notices ---- */
+.error,
+.ok {
+  margin: 0;
+  padding: 10px var(--ui-space-3);
+  border-radius: var(--ui-radius-sm);
+  font-size: 14px;
+}
+.error {
+  background: var(--ui-error-bg);
+  border: 1px solid var(--ui-error-border);
+  color: var(--ui-error-text);
+}
+.ok {
+  background: var(--ui-ok-bg);
+  border: 1px solid var(--ui-ok-border);
+  color: var(--ui-ok-text);
+}
+
+/* ---- Panel (the one card style, LAYOUT_RULES.md) ---- */
+.panel {
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-lg);
+  padding: var(--ui-space-4) 20px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-3);
+  margin: 0;
+  min-width: 0;
+}
+.panel.choice {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--ui-space-3);
+  cursor: pointer;
+}
+.panel.choice.on {
+  border-color: var(--ui-accent);
+}
+.panel.choice input {
+  margin-top: 4px;
+}
+.panel h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.panel.danger {
+  border-color: var(--ui-error-border);
+}
+
+/* ---- Badges and tags ---- */
+.badge {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: var(--ui-radius-pill);
+  background: var(--ui-surface-3);
+  color: var(--ui-text);
+}
+.badge.good {
+  background: var(--ui-ok-bg);
+  color: var(--ui-ok-text);
+}
+.badge.warn {
+  background: var(--ui-warn-bg);
+  color: var(--ui-warn-text);
+}
+.badge.state-done {
+  color: var(--ui-ok-text);
+}
+.badge.state-running {
+  color: var(--ui-working-text);
+}
+.badge.state-failed,
+.badge.state-cancelled {
+  color: var(--ui-error-text);
+}
+.badge.human-badge {
+  background: rgba(11, 116, 128, 0.92);
+  color: var(--ui-white);
+}
+.tag {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 1px 5px;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface-3);
+  color: var(--ui-text-2);
+  align-self: center;
+}
+.tag.pin {
+  background: var(--ui-warn-bg);
+  color: var(--ui-warn-text);
+}
+.tag.blue {
+  background: var(--ui-info-bg);
+  color: var(--ui-info-text);
+}
+
+/* ---- Chips (attachments, filters) ---- */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border-strong);
+  border-radius: var(--ui-radius-lg);
+  padding: 2px 4px 2px 10px;
+  font-size: 13px;
+}
+.chip.bad {
+  border-color: var(--ui-error);
+  color: var(--ui-error-text);
+}
+button.chip {
+  padding: 6px var(--ui-space-3);
+  color: var(--ui-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+button.chip:hover,
+button.chip.on {
+  color: var(--ui-text);
+  border-color: var(--ui-accent);
+}
+.chip button {
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  font-size: 16px;
+  padding: 0 6px;
+}
+
+/* ---- Popovers and menus ---- */
+.pop {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  box-shadow: var(--ui-shadow-pop);
+  animation: ui-pop-in 0.12s var(--ui-ease);
+}
+@keyframes ui-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pop {
+    animation: none;
+  }
+}
+/* Mattermost's menu: 8px top and bottom, full-width 36px rows with 20px sides, 18px icons. */
+.menu-pop {
+  display: flex;
+  flex-direction: column;
+  min-width: 200px;
+  padding: 8px 0;
+}
+.menu-pop button,
+.menu-pop a[role='menuitem'] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 20px;
+  text-decoration: none;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.menu-pop button:hover,
+.menu-pop button:focus-visible,
+.menu-pop a[role='menuitem']:hover,
+.menu-pop a[role='menuitem']:focus-visible {
+  background: var(--ui-hover);
+  color: var(--ui-text);
+}
+.menu-pop button.danger {
+  color: var(--ui-error-text);
+}
+.menu-pop button.danger:hover {
+  background: var(--ui-error);
+  color: var(--ui-white);
+}
+
+/* ---- Base type, Mattermost's (_typography.scss): Open Sans text, Metropolis headings, bold at
+   630 (the variable font's real bold reads heavier than Mattermost's). ---- */
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+b,
+strong {
+  font-weight: 630;
+}
+h1,
+h2,
+h3 {
+  font-family: var(--ui-font-display);
+}
+label {
+  font-weight: 600;
+}
+
+/* ---- Tooltip (conclave/tooltip.js), Mattermost's: near-black, 12px semibold, 4px radius. ---- */
+.ui-tooltip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 10050;
+  max-width: 220px;
+  padding: 4px 8px;
+  border-radius: var(--ui-radius-sm);
+  background: rgba(0, 0, 0, 0.9);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.12);
+  color: var(--ui-white);
+  font: 600 12px/18px var(--ui-font-sans);
+  text-align: center;
+  overflow-wrap: break-word;
+  pointer-events: none;
+}
+.ui-tooltip[hidden] {
+  display: none;
+}
+
+/* ---- Dialogs, Mattermost's modal: 12px radius, no border, the deepest elevation, a dark scrim,
+   22px Metropolis title. Page rules set the width and inner layout. ---- */
+:where(dialog) {
+  border: 0;
+  border-radius: var(--ui-radius-xl);
+  padding: 24px 32px;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  box-shadow: var(--ui-elevation-6);
+}
+:where(dialog)::backdrop {
+  background: rgba(0, 0, 0, 0.64);
+}
+:where(dialog) > :where(form, div) > h2:first-child,
+:where(dialog) > h2:first-child {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 28px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :where(dialog[open]) {
+    animation: ui-dialog-in 0.16s var(--ui-ease);
+  }
+}
+@keyframes ui-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+/* Mattermost's text inputs inside dialogs: 40px, 4px radius, a 2px accent ring while focused. */
+:where(dialog) :where(input:not([type='checkbox'], [type='radio'], [type='file']), select, textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--ui-border-strong);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 14px;
+}
+:where(dialog) :where(input, select, textarea):focus-visible {
+  outline: none;
+  border-color: var(--ui-accent);
+  box-shadow: inset 0 0 0 1px var(--ui-accent);
+}

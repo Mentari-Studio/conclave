@@ -1,4 +1,4 @@
-import { html, useRef, useState } from './vendor/htm-preact-standalone-3.1.1.js';
+import { html, useLayoutEffect, useRef, useState } from './vendor/htm-preact-standalone-3.1.1.js';
 import { api, errorText } from './api.js';
 import { markSaved } from './dirty.js';
 
@@ -64,4 +64,78 @@ export function ActionStatus({ action }) {
   if (action.busy || action.result.ok)
     return html`<p class="hint" role="status">${action.busy || action.result.ok}</p>`;
   return null;
+}
+
+/** Closes a popover on Escape or a press outside `ref`. */
+export function useDismiss(open, ref, close) {
+  useLayoutEffect(() => {
+    if (!open) return;
+    const down = (e) => ref.current && !ref.current.contains(e.target) && close();
+    const key = (e) => e.key === 'Escape' && (e.stopPropagation(), close());
+    document.addEventListener('pointerdown', down, true);
+    document.addEventListener('click', down, true);
+    document.addEventListener('keydown', key, true);
+    return () => {
+      document.removeEventListener('pointerdown', down, true);
+      document.removeEventListener('click', down, true);
+      document.removeEventListener('keydown', key, true);
+    };
+  }, [open]);
+}
+
+/**
+ * A menu button's popover: light dismiss (useDismiss), focus on the first item when it
+ * opens, Up/Down/Home/End between items, and focus back on the trigger when it closes.
+ * `ref` wraps BOTH the trigger and the menu, so a press on the trigger is not "outside".
+ */
+export function useMenu(open, ref, close) {
+  useDismiss(open, ref, close);
+  useLayoutEffect(() => {
+    const root = ref.current;
+    if (!open || !root) return;
+    const items = () => [...root.querySelectorAll('[role^="menuitem"]')];
+    items()[0]?.focus();
+    const nav = (e) => {
+      const list = items();
+      const i = list.indexOf(document.activeElement);
+      const to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: list.length - 1 }[e.key];
+      if (to === undefined || !list.length) return;
+      e.preventDefault();
+      list[(to + list.length) % list.length].focus();
+    };
+    root.addEventListener('keydown', nav);
+    return () => {
+      root.removeEventListener('keydown', nav);
+      const a = document.activeElement;
+      if (a === document.body || root.contains(a)) root.querySelector('[aria-haspopup="menu"]')?.focus();
+    };
+  }, [open]);
+}
+
+/** A row's ⋯ menu: one button per table row instead of a strip of buttons (docs/LAYOUT_RULES.md). */
+export function RowMenu({ label, children }) {
+  const [on, setOn] = useState(false);
+  const [up, setUp] = useState(false);
+  const ref = useRef(null);
+  useMenu(on, ref, () => setOn(false));
+  const toggle = (e) => {
+    // Near the bottom of the window the menu opens upward, or the scroll area cuts it off.
+    setUp(innerHeight - e.currentTarget.getBoundingClientRect().bottom < 180);
+    setOn(!on);
+  };
+  return html`<span class="row-menu-wrap table-menu" ref=${ref}>
+    <button
+      type="button"
+      class="row-menu-btn"
+      aria-label=${label}
+      title=${label}
+      aria-haspopup="menu"
+      aria-expanded=${on}
+      onClick=${toggle}
+    >
+      ⋯
+    </button>
+    ${on &&
+    html`<div class=${'pop menu-pop' + (up ? ' up' : '')} role="menu" onClick=${() => setOn(false)}>${children}</div>`}
+  </span>`;
 }

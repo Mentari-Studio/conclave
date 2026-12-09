@@ -38,7 +38,7 @@ import fastifyMultipart from '@fastify/multipart';
 import { pasteImageDirInUseByOtherSession, startPasteImageGc, uploadDirs } from './paste-image-gc.js';
 import { CLEAN_EXIT_CLOSE_REASON, shouldCloseCleanlyExitedSession } from '../pane-exit-sweep.js';
 import { findLiveWorktree, type OutsideWorktreeOptions } from '../live-worktree.js';
-import { join, dirname } from 'node:path';
+import { join, dirname, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync, mkdirSync, readFileSync, chmodSync, statSync } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -1389,6 +1389,15 @@ export class WebServer extends EventEmitter {
         // copy for a year, and the page's `fetch(..., { cache: 'no-cache' })` is the only thing
         // asking it not to; the response header is what every browser honours.
         if (filePath.endsWith('.json')) {
+          reply.header('Cache-Control', 'no-cache');
+          return;
+        }
+        // The workspace UI (conclave/, ui/) is native ES modules and CSS `@import`s under stable
+        // names: only its HTML shell could carry `?v=`, never the files those import, so an
+        // `immutable` copy of chat.js or style.css outlived every release. Revalidate instead
+        // (the ETag makes an unchanged file a 304).
+        const rel = relative(join(__dirname, 'public'), filePath).split(sep);
+        if (rel[0] === 'conclave' || rel[0] === 'ui') {
           reply.header('Cache-Control', 'no-cache');
           return;
         }

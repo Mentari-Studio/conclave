@@ -96,7 +96,7 @@ On the modern shell, inventory the **workspace rail** and workspace links, **Mor
 | Activity | Approvals → options, terminal-only approval and context disclosure. Reminders and Mentions and updates → empty and populated states. |
 | Task board | Workspace filter, task columns, task detail link, and Reject → reason form for a task awaiting review. |
 | Usage | Plan limits → refresh/status, tokens by agent, recent reroutes, gateway setup or balance, and quota floor/global and per-source fields. |
-| Computers | **Add a computer** → one-time token and connection status. Member card → **Details and log** → wake address and job log. Include offline/online, Wake when configured, Remove confirmation, and **Convert to member** form with hub discovery. |
+| Computers | **Add a computer** → one-time token and connection status. Member card → **Details and log** → wake address and job log. Include offline/online, Wake when configured, Remove confirmation, and **Convert to member** form with hub discovery (Pro only: hidden in Community Edition). |
 | Personal Assistant | No assistant → setup. Configured → assistant picker, workspace channel picker, desk chat and quick prompts; include the state with no assigned workspace. |
 | Support | New form → agent/CLI and quick template. Active request → terminal, review/check status, diff and check log, apply/discard states; earlier requests. |
 | Safety Net | Status and guard findings, custom block rule form → literal or regex, deep scan and repair feedback. |
