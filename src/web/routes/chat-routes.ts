@@ -75,6 +75,7 @@ import {
   listWorkspaceFiles,
   readChatFile,
   saveChatFile,
+  getChatFileMeta,
 } from '../../agents/chat-files.js';
 import {
   addCustomEmoji,
@@ -191,6 +192,21 @@ function visibleOnly<T>(req: FastifyRequest, wsId: string, list: T[], channelOf:
     const ch = channelOf(x);
     return !ch || (!ch.startsWith('dm-') && canSeeChannel(viewer, wsId, ch));
   });
+}
+
+/**
+ * May this caller read or attach chat file `name`? A member gets a file of this workspace that sits in a channel
+ * they see, or one they uploaded and have not posted yet; never a file of an agent DM or a private channel.
+ * Files from before the file table have no record and stay readable by name.
+ */
+function mayUseFile(req: FastifyRequest, wsId: string, name: string): boolean {
+  if (!isMultiUserMode() || isAdmin(req)) return true;
+  const meta = getChatFileMeta(name);
+  if (!meta) return true;
+  if (meta.ws !== wsId) return false;
+  const viewer = getAuthUser(req);
+  if (!meta.msgId) return meta.uploader === viewer.username;
+  return !meta.channel.startsWith('dm-') && canSeeChannel(viewer, wsId, meta.channel);
 }
 
 /** Channels of the workspace a member may not see: counted as muted so they add no badge. */
@@ -710,6 +726,7 @@ export function registerChatRoutes(
       const folder = await workspaceFolder(ws);
       const files = [];
       for (const n of body.files ?? []) {
+        if (!mayUseFile(req, ws.id, n)) throw new AgentStoreError(`File ${n} not found; upload it again`, 'not_found');
         const info = await chatFileInfo(folder, n);
         if (!info) throw new AgentStoreError(`File ${n} not found; upload it again`, 'not_found');
         files.push({
@@ -1057,6 +1074,7 @@ export function registerChatRoutes(
       try {
         const ws = await workspace(req.params.id);
         const wantThumb = req.query.thumb === '1';
+        if (!mayUseFile(req, ws.id, req.params.name)) throw new AgentStoreError('File not found', 'not_found');
         const data = await readChatFile(await workspaceFolder(ws), req.params.name, {
           thumb: wantThumb,
         });

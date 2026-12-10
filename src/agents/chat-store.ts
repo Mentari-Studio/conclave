@@ -29,6 +29,9 @@ export const ChatFileSchema = z
     path: z.string().max(1000),
     size: z.number().int().nonnegative(),
     mime: z.string().max(100),
+    /** Image size in pixels, so the page reserves its box before it loads. */
+    width: z.number().int().positive().optional(),
+    height: z.number().int().positive().optional(),
   })
   .strict();
 
