@@ -2,7 +2,7 @@
  * @fileoverview Hub-to-Member transfer stub (Conclave Pro feature).
  *
  * Moving a self-hosted hub into another hub lives in `conclave-pro/`. Community Edition refuses both
- * sides: sending (`/api/member/convert-from-hub`) and receiving (`/api/hub/m/migrate`).
+ * sides: sending (`/api/member/convert-from-hub`) and receiving (`/api/hub/m/migrate`, `/api/hub/m/migrate/file`).
  */
 import { AgentStoreError } from './agent-store.js';
 
@@ -36,6 +36,10 @@ export async function importHubMigrationBundle(
   _rawBundle: unknown,
   _memberId: string
 ): Promise<HubMigrationImportSummary> {
+  throw proRequired();
+}
+
+export async function importHubMigrationFile(_raw: unknown): Promise<{ sha256: string; written: boolean }> {
   throw proRequired();
 }
 

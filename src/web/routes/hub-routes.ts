@@ -49,7 +49,12 @@ import {
 } from '../../agents/hub-members.js';
 import { parseMacList, sendWakePackets } from '../../remote-wake.js';
 import { discoverHub } from '../../agents/hub-discovery.js';
-import { importHubMigrationBundle, purgeOldHubData, pushHubMigration } from '../../agents/hub-migration.js';
+import {
+  importHubMigrationBundle,
+  importHubMigrationFile,
+  purgeOldHubData,
+  pushHubMigration,
+} from '../../agents/hub-migration.js';
 import {
   cachedAgents,
   isForwardedAgentPath,
@@ -287,6 +292,18 @@ export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): 
     try {
       const imported = await importHubMigrationBundle(req.body, m.id);
       return { success: true, data: { memberId: m.id, imported } };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  // One binary file of that migration (a chat upload or a transcript), sent after the bundle is confirmed.
+  // 25 MB upload as base64 in JSON is about 34 MB.
+  app.post('/api/hub/m/migrate/file', { bodyLimit: 36 * 1024 * 1024 }, async (req, reply) => {
+    const m = memberAuth(req, reply);
+    if (!m) return;
+    try {
+      return { success: true, data: await importHubMigrationFile(req.body) };
     } catch (err) {
       return agentErrorReply(reply, err);
     }
