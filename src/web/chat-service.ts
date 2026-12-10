@@ -28,6 +28,7 @@ import {
   type ChatAuthor,
   type ChatMessage,
 } from '../agents/chat-store.js';
+import { onHumanMessage } from '../agents/chat-access.js';
 import { getTask, type Task } from '../agents/task-store.js';
 import { workspaceForCase, type Workspace } from '../agents/workspace-store.js';
 import { ORG_ROOT } from '../agents/org-store.js';
@@ -244,6 +245,8 @@ export function createChatService(deps: ChatDeps) {
     ): Promise<ChatMessage> {
       const draft = await appendMessage(ws, { ...input, author });
       deps.broadcast(ws, draft);
+      // Pro: outgoing webhooks. A bot's own message never triggers one (no loops).
+      if (!author.bot && !draft.channel.startsWith('dm-')) onHumanMessage(ws, draft);
       const { agents, worker } =
         opts.wake === false ? { agents: [] as string[], worker: undefined } : await recipients(ws, draft);
       if (worker?.workerSessionId) {

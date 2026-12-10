@@ -668,6 +668,92 @@ function IncomingWebhooks({ ws }) {
   </section>`;
 }
 
+/**
+ * Outgoing webhooks (Pro): a person's message in a channel (or one starting with a trigger word) is POSTed to a
+ * URL; a `{"text"}` answer comes back as a bot reply. Shows nothing in Community Edition.
+ */
+function OutgoingWebhooks({ ws }) {
+  const [hooks, setHooks] = useState(null);
+  const [f, setF] = useState({ name: '', channel: 'general', url: '', triggers: '' });
+  const [err, setErr] = useState('');
+  const url = `api/workspaces/${encodeURIComponent(ws.id)}/webhooks/outgoing`;
+  useEffect(() => {
+    api(url).then((r) => r.ok && setHooks(r.json.data));
+  }, [ws.id]);
+  if (!hooks) return null;
+  const set = (k) => (e) => setF({ ...f, [k]: e.currentTarget.value });
+  const add = async (e) => {
+    e.preventDefault();
+    setErr('');
+    const triggers = f.triggers.split(/[\s,]+/).filter(Boolean);
+    const r = await api(url, {
+      method: 'POST',
+      body: { name: f.name.trim(), channel: f.channel, url: f.url.trim(), triggers },
+    });
+    if (!r.ok) return setErr(errorText(r, 'Could not make it.'));
+    setHooks([...hooks, r.json.data]);
+    setF({ ...f, name: '', url: '', triggers: '' });
+  };
+  const del = async (h) => {
+    if (!confirm(`Delete the outgoing webhook "${h.name}"?`)) return;
+    const r = await api(`${url}/${encodeURIComponent(h.id)}`, { method: 'DELETE' });
+    if (!r.ok) return setErr(errorText(r, 'Could not delete it.'));
+    setHooks(r.json.data);
+  };
+  const last = (h) => {
+    if (!h.lastStatus) return 'not sent yet';
+    const [at, ...what] = h.lastStatus.split(' ');
+    return `last sent ${new Date(Number(at)).toLocaleString()}: ${what.join(' ')}`;
+  };
+  return html`<section class="panel stack" aria-labelledby="ws-hooks-out">
+    <h2 id="ws-hooks-out">Outgoing webhooks</h2>
+    <p class="hint">
+      When a person posts in the channel, Conclave sends the message as JSON to your URL (with the token below, so your
+      service can check it). With trigger words, only messages that start with one are sent. If your service answers
+      <code>{"text": "..."}</code>, that answer is posted in the thread, marked BOT. Agents' and bots' messages are
+      never sent.
+    </p>
+    ${hooks.length > 0 &&
+    html`<ul class="ch-members">
+      ${hooks.map(
+        (h) =>
+          html`<li key=${h.id}>
+            <span class="grow"
+              >${h.name}: #${h.channel}${h.triggers.length ? ' starting with ' + h.triggers.join(', ') : ''}
+              ${' → ' + h.url}<br /><span class="meta">token <code>${h.token}</code> · ${last(h)}</span></span
+            >
+            <button type="button" class="linkish small" onClick=${() => del(h)}>Delete</button>
+          </li>`
+      )}
+    </ul>`}
+    <form class="stack" onSubmit=${add}>
+      <div class="row-btns start">
+        <label class="sr-only" for="out-name">Name</label>
+        <input id="out-name" placeholder="Name, e.g. Deployer" maxlength="60" value=${f.name} onInput=${set('name')} />
+        <label class="sr-only" for="out-ch">Channel</label>
+        <select id="out-ch" value=${f.channel} onChange=${set('channel')}>
+          ${ws.channels.filter((c) => !c.archived).map((c) => html`<option value=${c.id}>#${c.name ?? c.id}</option>`)}
+        </select>
+        <label class="sr-only" for="out-trig">Trigger words</label>
+        <input id="out-trig" placeholder="Trigger words (optional)" value=${f.triggers} onInput=${set('triggers')} />
+      </div>
+      <div class="row-btns start">
+        <label class="sr-only" for="out-url">Callback URL</label>
+        <input
+          id="out-url"
+          class="grow"
+          type="url"
+          placeholder="https://example.com/hook"
+          value=${f.url}
+          onInput=${set('url')}
+        />
+        <button class="btn" disabled=${!f.name.trim() || !f.url.trim()}>Make webhook</button>
+      </div>
+    </form>
+    ${err && html`<p class="error" role="alert">${err}</p>`}
+  </section>`;
+}
+
 export function WorkspacePage({ id, onLogoChange }) {
   const { agents, cases, endpoints, ready } = useData();
   const [ws, setWs] = useState(null);
@@ -1098,6 +1184,7 @@ export function WorkspacePage({ id, onLogoChange }) {
     </section>
 
     <${IncomingWebhooks} ws=${ws} />
+    <${OutgoingWebhooks} ws=${ws} />
 
     <section class="panel danger" aria-labelledby="ws-del">
       <h2 id="ws-del">Delete workspace</h2>

@@ -9,6 +9,8 @@
 
 import type { FastifyInstance } from 'fastify';
 import type { ChatService } from '../web/chat-service.js';
+import type { ChatMessage } from './chat-store.js';
+import type { Workspace } from './workspace-store.js';
 
 export interface ChatViewer {
   username: string;
@@ -37,6 +39,12 @@ export function isWorkspaceGuest(_username: string, _wsId: string): boolean {
 export function groupsOf(_username: string): string[] {
   return [];
 }
+
+/**
+ * A person's message was just posted in a channel (never a DM, never a bot's). Pro hands it to the channel's
+ * outgoing webhooks; must not throw or wait.
+ */
+export function onHumanMessage(_ws: Workspace, _msg: ChatMessage): void {}
 
 /** May this non-admin member see channel `channel` (Pro: private channels)? Asked only in multi-user mode. */
 export function canSeeChannel(_viewer: ChatViewer, _wsId: string, _channel: string): boolean {
