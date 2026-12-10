@@ -1240,6 +1240,7 @@ export class WebServer extends EventEmitter {
       '/setup',
       '/setup/admin',
       '/setup/profile',
+      '/invite/:token',
       '/home',
       '/assistant',
       '/support',
@@ -1261,6 +1262,15 @@ export class WebServer extends EventEmitter {
     await this.app.register(fastifyStatic, {
       root: join(__dirname, 'public', 'conclave'),
       prefix: '/conclave/',
+      decorateReply: false,
+      cacheControl: false,
+      setHeaders: (res) => res.header('Cache-Control', 'no-cache'),
+    });
+    // The shared design tokens and components the shell links: public like /conclave/*, so the sign-in and
+    // invite pages are styled for a visitor who is not signed in yet. CSS only, no data.
+    await this.app.register(fastifyStatic, {
+      root: join(__dirname, 'public', 'ui'),
+      prefix: '/ui/',
       decorateReply: false,
       cacheControl: false,
       setHeaders: (res) => res.header('Cache-Control', 'no-cache'),

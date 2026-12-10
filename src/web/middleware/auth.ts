@@ -393,6 +393,7 @@ export const CONCLAVE_PUBLIC_ROUTES: ReadonlySet<string> = new Set([
   'GET /home',
   'GET /w/*',
   'GET /conclave/*',
+  'GET /ui/*',
   'GET /api/conclave/state',
   'POST /api/conclave/setup-admin',
   'GET /api/crypto/public-key',
@@ -404,6 +405,10 @@ export const CONCLAVE_PUBLIC_ROUTES: ReadonlySet<string> = new Set([
   // Pro: bot accounts. The route checks the bot's bearer token itself (no route here in Community Edition).
   'GET /api/bot/channels/:ch/messages',
   'POST /api/bot/channels/:ch/messages',
+  // Pro: invite by email. The token in the path is the credential; the route checks it.
+  'GET /invite/:token',
+  'GET /api/invites/:token',
+  'POST /api/invites/:token/accept',
 ]);
 
 export function isConclavePublic(req: FastifyRequest): boolean {

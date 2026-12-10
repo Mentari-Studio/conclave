@@ -135,6 +135,102 @@ function SetupAdmin({ onDone }) {
   </div>`;
 }
 
+/** Pro: an email invite's link. The token is the credential; the account is made with the workspace's seat. */
+function AcceptInvite({ token, onDone }) {
+  const [inv, setInv] = useState(null);
+  const [form, setForm] = useState({ username: '', password: '', confirm: '' });
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setForm({ ...form, [k]: e.currentTarget.value });
+  const url = 'api/invites/' + encodeURIComponent(token);
+  useEffect(() => {
+    api(url).then((r) => setInv(r.ok ? r.json.data : { error: errorText(r, 'This invite link does not work.') }));
+  }, [token]);
+
+  async function submit(e) {
+    e.preventDefault();
+    if (form.password !== form.confirm) return setErr('The two passwords are not the same.');
+    setBusy(true);
+    setErr('');
+    const r = await api(url + '/accept', {
+      method: 'POST',
+      body: { username: form.username, password: form.password },
+    });
+    if (!r.ok) {
+      setBusy(false);
+      return setErr(errorText(r, 'Could not make the account.'));
+    }
+    const login = await api('api/me', { headers: { Authorization: basic(r.json.data.user.username, form.password) } });
+    setBusy(false);
+    if (!login.ok) return navigate('/login?created=1', true);
+    onDone(login.json.data);
+  }
+
+  if (!inv) return html`<p class="boot">Loading…</p>`;
+  if (inv.error)
+    return html`<div class="center">
+      <div class="card auth-card">
+        <div class="auth-head">
+          <${Brand} />
+          <h1 class="auth-title">This invite link does not work</h1>
+          <p class="lead">${inv.error}. Ask whoever invited you for a new one.</p>
+        </div>
+        <a class="btn auth-submit" href=${BASE + 'login'}>Sign in</a>
+      </div>
+    </div>`;
+  return html`<div class="center">
+    <form class="card auth-card" onSubmit=${submit} aria-labelledby="iv-h">
+      <div class="auth-head">
+        <${Brand} />
+        <h1 id="iv-h" class="auth-title">Join ${inv.workspace}</h1>
+        <p class="lead">
+          ${inv.invitedBy} invited ${inv.email}${inv.guest ? ' as a guest' : ''}. Choose how you will sign in.
+        </p>
+      </div>
+      ${err && html`<p class="error" role="alert">${err}</p>`}
+      <div class="field">
+        <label for="iv-user">Username</label>
+        <input
+          id="iv-user"
+          value=${form.username}
+          onInput=${set('username')}
+          autocomplete="username"
+          autocapitalize="none"
+          aria-describedby="iv-user-hint"
+          required
+        />
+        <span id="iv-user-hint" class="hint">Lowercase letters, digits, - or _.</span>
+      </div>
+      <div class="field">
+        <label for="iv-pass">Password</label>
+        <input
+          id="iv-pass"
+          type="password"
+          value=${form.password}
+          onInput=${set('password')}
+          autocomplete="new-password"
+          minlength="10"
+          aria-describedby="iv-pass-hint"
+          required
+        />
+        <span id="iv-pass-hint" class="hint">At least 10 characters.</span>
+      </div>
+      <div class="field">
+        <label for="iv-confirm">Password again</label>
+        <input
+          id="iv-confirm"
+          type="password"
+          value=${form.confirm}
+          onInput=${set('confirm')}
+          autocomplete="new-password"
+          required
+        />
+      </div>
+      <button class="btn primary auth-submit" disabled=${busy}>${busy ? 'Creating…' : 'Create account'}</button>
+    </form>
+  </div>`;
+}
+
 function Login({ onDone }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -199,6 +295,8 @@ function Login({ onDone }) {
 /** Where the gate sends a visitor. Pure, so tests can pin it. */
 export function routeFor(path, { needsAdmin, me, setupDone, profile }) {
   if (needsAdmin) return path === '/setup/admin' ? null : '/setup/admin';
+  // An invite link opens without an account; signed in, it is spent on someone else, so go home.
+  if (path.startsWith('/invite/')) return me ? '/home' : null;
   if (!me) return path === '/login' ? null : '/login';
   const admin = me.role === 'admin';
   if (admin && !setupDone) return path === '/setup' ? null : '/setup';
@@ -286,6 +384,8 @@ function App() {
   };
   if (path === '/setup/admin') return html`<${SetupAdmin} onDone=${signedIn} />`;
   if (path === '/login') return html`<${Login} onDone=${signedIn} />`;
+  if (path.startsWith('/invite/'))
+    return html`<${AcceptInvite} token=${decodeURIComponent(path.slice(8))} onDone=${signedIn} />`;
 
   async function logout() {
     await api('api/conclave/logout', { method: 'POST', body: {} });

@@ -67,6 +67,7 @@ export function privateChannels(_wsId: string): string[] {
  */
 export function registerChatAccessRoutes(app: FastifyInstance, _chat?: ChatService): void {
   app.get('/api/groups', async () => ({ success: true, data: { groups: [], canManage: false } }));
+  app.get('/api/workspaces/:id/invites', async () => ({ success: true, data: { available: false } }));
   app.get('/api/mail/me', async () => ({ success: true, data: { available: false } }));
   app.get('/api/workspaces/:id/commands', async () => ({ success: true, data: { commands: [], canManage: false } }));
 }
