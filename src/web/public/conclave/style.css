@@ -1961,16 +1961,7 @@ h2.sub {
 }
 /* ---- meetings (step 7) ---- */
 .dialog {
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  padding: 20px 24px;
   width: min(560px, calc(100vw - 32px));
-  max-height: calc(100dvh - 48px);
-}
-.dialog::backdrop {
-  background: rgb(0 0 0 / 0.4);
 }
 .dialog form {
   display: flex;
@@ -4584,13 +4575,7 @@ button.g-icon {
   position: relative;
 }
 .shortcuts {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 0 0 12px;
-  min-width: min(480px, 92vw);
-}
-.shortcuts::backdrop {
-  background: rgb(0 0 0 / 0.35);
+  width: min(560px, 94vw);
 }
 .shortcuts table {
   width: 100%;
@@ -4598,8 +4583,17 @@ button.g-icon {
   font-size: 14px;
 }
 .shortcuts td {
-  padding: 6px 20px;
-  border-top: 1px solid var(--border);
+  height: 36px;
+  padding: 0 12px;
+}
+.shortcuts td:first-child {
+  border-radius: 4px 0 0 4px;
+}
+.shortcuts td:last-child {
+  border-radius: 0 4px 4px 0;
+}
+.shortcuts tr:hover td {
+  background: var(--ui-hover);
 }
 .shortcuts td:last-child {
   text-align: right;
@@ -4852,9 +4846,6 @@ dialog.forward form {
   flex-direction: column;
   gap: 6px;
 }
-dialog.forward h2 {
-  margin: 0 0 12px;
-}
 .fw-preview {
   margin: 4px 0;
   padding: 4px 10px;
@@ -5101,14 +5092,12 @@ a.chan-link {
 }
 dialog.browse,
 dialog.switcher {
-  padding: 0;
   width: min(560px, 94vw);
 }
 .browse-tools {
   display: flex;
-  gap: 12px;
+  gap: 8px;
   align-items: center;
-  padding: 8px 16px;
 }
 .browse-tools input[type='search'] {
   flex: 1;
@@ -5145,27 +5134,28 @@ dialog.switcher {
   stroke-width: 1.6;
   stroke-linejoin: round;
 }
+/* The switcher's rows: no rules between them, a light wash under the pointer. */
 .browse-list {
   list-style: none;
-  margin: 0;
-  padding: 0 8px 12px;
-  max-height: 60vh;
+  margin: 8px 0 0;
+  padding: 0;
+  max-height: 56vh;
   overflow-y: auto;
 }
 .browse-list li {
   display: flex;
   gap: 8px;
   align-items: center;
-  padding: 8px;
-  border-bottom: 1px solid var(--border);
+  min-height: 48px;
+  padding: 6px 12px;
+  border-radius: 4px;
+}
+.browse-list li:hover {
+  background: var(--ui-hover);
 }
 .browse-list .meta {
   display: block;
-}
-dialog.switcher {
-  padding: 12px;
-  align-self: start;
-  margin-top: 12vh;
+  font-size: 12px;
 }
 dialog.switcher input {
   width: 100%;

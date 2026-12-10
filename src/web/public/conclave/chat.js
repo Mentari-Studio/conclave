@@ -2620,11 +2620,10 @@ function ShortcutsDialog({ onClose }) {
     box.current?.showModal?.();
   }, []);
   return html`<dialog class="shortcuts" ref=${box} onClose=${onClose} onCancel=${onClose} aria-labelledby="sc-title">
-    <header class="chat-head">
+    <div class="dlg-head">
       <h2 id="sc-title">Keyboard shortcuts</h2>
-      <span class="spacer"></span>
       <button class="icon-btn" onClick=${onClose} aria-label="Close" title="Close">×</button>
-    </header>
+    </div>
     <table>
       <tbody>
         ${SHORTCUTS.map(
@@ -3443,11 +3442,10 @@ function BrowseChannels({ channels, left, current, onView, onJoin, onUnarchive, 
         (c.id + ' ' + (c.name ?? '') + ' ' + (c.topic ?? '')).toLowerCase().includes(q.trim().toLowerCase())
     );
   return html`<dialog class="browse" ref=${box} onClose=${onClose} onCancel=${onClose} aria-labelledby="br-title">
-    <header class="chat-head">
+    <div class="dlg-head">
       <h2 id="br-title">Browse channels</h2>
-      <span class="spacer"></span>
       <button class="icon-btn" onClick=${onClose} aria-label="Close" title="Close">×</button>
-    </header>
+    </div>
     <div class="browse-tools">
       <label class="sr-only" for="br-q">Search channels</label>
       <input

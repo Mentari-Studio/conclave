@@ -398,12 +398,15 @@ label {
   display: none;
 }
 
-/* ---- Dialogs, Mattermost's modal: 12px radius, no border, the deepest elevation, a dark scrim,
-   22px Metropolis title. Page rules set the width and inner layout. ---- */
+/* ---- Dialogs, one shell for all (the channel switcher's): 12px radius and padding, no border, the deepest
+   elevation, a dark scrim, set 12vh from the top so it never jumps as its content grows. Page rules set the
+   width and inner layout. ---- */
 :where(dialog) {
   border: 0;
   border-radius: var(--ui-radius-xl);
-  padding: 24px 32px;
+  padding: 12px;
+  margin: 12vh auto auto;
+  max-height: 76vh;
   background: var(--ui-surface);
   color: var(--ui-text);
   box-shadow: var(--ui-elevation-6);
@@ -412,10 +415,22 @@ label {
   background: rgba(0, 0, 0, 0.64);
 }
 :where(dialog) > :where(form, div) > h2:first-child,
-:where(dialog) > h2:first-child {
-  font-size: 22px;
+:where(dialog) > h2:first-child,
+:where(dialog) .dlg-head h2 {
+  margin: 0;
+  padding: 4px 4px 8px;
+  font-size: 18px;
   font-weight: 600;
-  line-height: 28px;
+  line-height: 24px;
+}
+/* A dialog's title row: the title and a close button, no rule under it. */
+.dlg-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dlg-head h2 {
+  flex: 1;
 }
 @media (prefers-reduced-motion: no-preference) {
   :where(dialog[open]) {
