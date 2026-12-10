@@ -80,26 +80,70 @@ function duration(ms) {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
 }
 
-export function ActivityTicker({ activity, visible, waiting, delegated, stalled }) {
+/** 1234 -> 1.2K, 1234567 -> 1.2M. */
+export function compactCount(n) {
+  if (!Number.isFinite(n)) return '';
+  if (n < 1000) return String(Math.round(n));
+  const [value, unit] = n < 1e6 ? [n / 1e3, 'K'] : [n / 1e6, 'M'];
+  return `${value < 10 ? Math.round(value * 10) / 10 : Math.round(value)}${unit}`;
+}
+
+/** claude-opus-5-5 -> Opus 5.5; anything else is shown as sent. */
+export function modelLabel(model) {
+  const id = String(model ?? '').replace(/^models\//, '');
+  const claude = /^claude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d{1,2}))?(?:-|$)/i.exec(id);
+  if (!claude) return id;
+  const [, family, major, minor] = claude;
+  return `${family[0].toUpperCase()}${family.slice(1).toLowerCase()} ${major}${minor ? '.' + minor : ''}`;
+}
+
+const capitalize = (text) => (text ? text[0].toUpperCase() + text.slice(1) : '');
+
+const TOOL_KINDS = [
+  [/(^|_)say$|^speak/, 'Speaking', 'talk'],
+  [/^(bash|shell|exec_command|run_command|terminal)$/, 'Terminal', 'term'],
+  [/^(read|view|cat|read_file|notebookread)$/, 'Reading', 'tool'],
+  [/^(edit|write|multiedit|apply_patch|str_replace\w*|notebookedit|write_file)$/, 'Editing', 'tool'],
+  [/^(grep|glob|search|find|ls|list\w*)$/, 'Searching', 'tool'],
+  [/web_?(fetch|search)|browser|navigate/, 'Browsing', 'tool'],
+  [/todo|plan/, 'Planning', 'tool'],
+  [/^(task|agent)$|delegate|assign/, 'Delegating', 'tool'],
+];
+
+/** A tool call in words: mcp__conclave__meeting_say -> Speaking, Bash -> Terminal. */
+export function toolLabel(call) {
+  const short = String(call?.name ?? '')
+    .split('__')
+    .at(-1)
+    .toLowerCase();
+  const [, label, icon] = TOOL_KINDS.find(([pattern]) => pattern.test(short)) ?? [
+    null,
+    capitalize(short.replace(/[_-]+/g, ' ').trim()),
+    'tool',
+  ];
+  return { label: (icon === 'term' && call?.step) || label, icon };
+}
+
+const ICONS = {
+  talk: 'M21 12a8 8 0 0 1-11.6 7.2L4 20l1-4.6A8 8 0 1 1 21 12z',
+  term: 'm4 17 6-6-6-6M12 19h8',
+  tool: 'M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z',
+};
+
+function useNow(since, visible) {
   const [now, setNow] = useState(Date.now);
-  const active = activity?.active;
-  const since = active?.at;
   useEffect(() => {
     if (since === undefined || !visible) return;
     setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [since, visible]);
-  if (!activity && !waiting && !delegated && !stalled) return null;
-  const last = active ?? activity?.calls?.at(-1);
-  const time = active
-    ? duration(now - active.at)
-    : last?.end === undefined || !last.running
-      ? ''
-      : duration(last.end - last.at);
-  const label = last && [last.step ?? last.name, last.detail].filter(Boolean).join(' · ');
-  const badges = [
-    activity?.long && 'Over 1 min',
+  return now;
+}
+
+function warnings(activity, waiting, delegated, stalled, long = true) {
+  return [
+    long && activity?.long && 'Over 1 min',
     activity?.quiet && 'Quiet 3 min',
     activity?.failed && 'Failed',
     activity?.repeated && 'Repeated',
@@ -108,9 +152,86 @@ export function ActivityTicker({ activity, visible, waiting, delegated, stalled 
     delegated && `Task with ${delegated}`,
     stalled && 'Stalled',
   ].filter(Boolean);
+}
+
+/**
+ * The badges over a meeting tile, kept out of the face: Plan / harness + model / tokens at the
+ * top left, where it runs and how long the current step has taken at the top right, and what
+ * the agent is doing centred along the top edge.
+ */
+export function TileActivity({ activity, harness, host, live, visible, talking, waiting, delegated, stalled }) {
+  const active = live ? activity?.active : undefined;
+  const now = useNow(active?.at, visible);
+  const doing = active ? toolLabel(active) : talking ? { label: 'Speaking', icon: 'talk' } : null;
+  const detail = active && doing.icon !== 'talk' ? active.detail : '';
+  const elapsed = active ? now - active.at : NaN;
+  const plan = activity?.planRemaining != null ? Math.round(activity.planRemaining) : null;
+  const flags = live ? warnings(activity, waiting, delegated, stalled, false) : [];
+  const model = activity?.model && modelLabel(activity.model);
+  return html`<span class="tile-hud">
+    <span class="hud-tl">
+      ${plan != null &&
+      html`<span class="hud-chip hud-plan" title="Plan left"
+        >Plan
+        <span class=${plan < 20 ? 'hud-bar low' : 'hud-bar'}><i style=${{ width: plan + '%' }}></i></span>${plan}%</span
+      >`}
+      ${(harness || model) &&
+      html`<span class="hud-row">
+        ${harness && html`<span class="hud-chip hud-harness">${capitalize(harness)}</span>`}
+        ${model && html`<span class="hud-chip hud-model" title=${activity.model}>${model}</span>`}
+      </span>`}
+      ${activity?.tokens != null &&
+      html`<span class="hud-chip hud-tokens">${compactCount(activity.tokens)} tokens</span>`}
+    </span>
+    <span class="hud-tr">
+      ${host && html`<span class="hud-chip">${host}</span>`}
+      ${active &&
+      html`<span
+        class=${'hud-chip hud-time ' + (elapsed < 10_000 ? 'ok' : elapsed < 60_000 ? 'slow' : 'late')}
+        title="Time on this step"
+        ><i></i>${duration(elapsed)}</span
+      >`}
+      ${live &&
+      activity?.test !== undefined &&
+      html`<span class=${'hud-chip ' + (activity.test ? 'hud-pass' : 'hud-warn')}
+        >${activity.test ? 'Tests passed' : 'Tests failed'}</span
+      >`}
+      ${flags.map((flag) => html`<span class="hud-chip hud-warn" key=${flag}>${flag}</span>`)}
+    </span>
+    ${doing &&
+    html`<span class="hud-doing"
+      ><span class="hud-chip hud-act" title=${detail || doing.label}
+        ><svg
+          width="13"
+          height="13"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          aria-hidden="true"
+        >
+          <path d=${ICONS[doing.icon]} /></svg
+        ><b>${doing.label}</b>${detail && html`<span class="hud-detail">${detail}</span>`}</span
+      ></span
+    >`}
+  </span>`;
+}
+
+export function ActivityTicker({ activity, visible, waiting, delegated, stalled }) {
+  const active = activity?.active;
+  const now = useNow(active?.at, visible);
+  if (!activity && !waiting && !delegated && !stalled) return null;
+  const last = active ?? activity?.calls?.at(-1);
+  const time = active
+    ? duration(now - active.at)
+    : last?.end === undefined || !last.running
+      ? ''
+      : duration(last.end - last.at);
+  const label = last && [toolLabel(last).label, last.detail].filter(Boolean).join(' · ');
+  const badges = warnings(activity, waiting, delegated, stalled);
   const usage = [
-    activity?.model,
-    activity?.tokens != null && `${activity.tokens.toLocaleString()} tokens`,
+    activity?.model && modelLabel(activity.model),
+    activity?.tokens != null && `${compactCount(activity.tokens)} tokens`,
     activity?.planRemaining != null && `Plan ${Math.round(activity.planRemaining)}% left`,
   ].filter(Boolean);
   if (!label && !badges.length && !usage.length && activity?.context == null && activity?.test === undefined)
@@ -156,14 +277,14 @@ export function ActivityDetails({ activity, name, visible, waiting, delegated, s
       <p class="pre">${activity.thought}</p>`}
     ${counts.length > 0 &&
     html`<h4>Tool counts</h4>
-      <p>${counts.map(([tool, count]) => `${tool} ×${count}`).join(' · ')}</p>`}
+      <p>${counts.map(([tool, count]) => `${toolLabel({ name: tool }).label} ×${count}`).join(' · ')}</p>`}
     ${activity?.calls?.length > 0 &&
     html`<h4>Recent calls</h4>
       <ol class="activity-calls">
         ${[...activity.calls].reverse().map(
           (c) =>
             html`<li key=${c.call}>
-              <strong>${c.name}</strong>
+              <strong title=${c.name}>${toolLabel(c).label}</strong>
               ${c.end !== undefined &&
               html`<span class="meta">
                 ${c.running ? duration(c.end - c.at) : ''}${c.ok === false ? ' · Failed' : ''}</span

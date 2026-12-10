@@ -28,7 +28,7 @@ import {
   tileState,
   urgencyOrder,
 } from './meeting-logic.js';
-import { ActivityDetails, ActivityTicker, DelegationTree, useMeetingActivity } from './meeting-activity.js';
+import { ActivityDetails, DelegationTree, TileActivity, useMeetingActivity } from './meeting-activity.js';
 import { CharacterTile, confetti, useTileVisibility } from './meeting-motion.js';
 import { SharedScreen, useSharedScreen } from './meeting-screen.js';
 import { createMeetingAudio } from './meeting-audio.js';
@@ -289,6 +289,16 @@ export function tileBackground(url) {
   return `linear-gradient(180deg, rgba(21,57,63,.25) 0%, rgba(21,57,63,.55) 55%, rgba(21,57,63,.92) 100%), url(${url})`;
 }
 
+/** One line of an agent's speech: **bold** kept as bold, other markdown marks dropped. */
+function inlineMarkdown(text) {
+  const line = String(text ?? '')
+    .replace(/^\s*(?:#{1,6}\s+|[-*+]\s+|>\s*)/gm, '')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return line.split(/\*\*(.+?)\*\*/g).map((part, i) => (i % 2 ? html`<b>${part}</b>` : part.replace(/\*/g, '')));
+}
+
 function Tile({
   a,
   agents,
@@ -356,6 +366,13 @@ function Tile({
     const timer = setTimeout(() => setShownThought(false), 2600);
     return () => clearTimeout(timer);
   }, [mood, visible, leaving, replaying]);
+  const moderatorStar =
+    !isHuman &&
+    m.moderator === a &&
+    html`<span class="mod-star" title="Moderator" role="img" aria-label="Moderator"
+      ><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path d="M12 2l3 7 7 .6-5.3 4.7 1.6 7.2L12 17.8 5.7 21.5l1.6-7.2L2 9.6 9 9z" /></svg
+    ></span>`;
   const bg = ag.background
     ? `backgrounds/${ag.background}.webp`
     : BACKGROUNDS[[...ag.id].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 0) % BACKGROUNDS.length];
@@ -379,12 +396,18 @@ function Tile({
     inert=${leaving || undefined}
   >
     ${!isHuman &&
-    !ag.still &&
-    html`<span class="tile-host"
-      >${[ag.preferredCli, !ag.host || ag.host === 'local' ? 'this computer' : ag.host]
-        .filter(Boolean)
-        .join(' · ')}</span
-    >`}
+    !leaving &&
+    html`<${TileActivity}
+      activity=${activity}
+      harness=${!ag.still && ag.preferredCli}
+      host=${!ag.still && (!ag.host || ag.host === 'local' ? 'this computer' : ag.host)}
+      live=${!replaying}
+      visible=${visible && pageVisible}
+      talking=${talking}
+      waiting=${waitingOn}
+      delegated=${delegatedTo}
+      stalled=${mood === 'stuck'}
+    />`}
     ${use3D
       ? html`<${CharacterTile}
           key=${ag.avatar || ag.id}
@@ -416,10 +439,8 @@ function Tile({
               : mood}
         />`}
     ${leaving
-      ? html`<span class="call-bubble">Goodbye</span><span class="call-particles" aria-hidden="true"></span>`
-      : talking
-        ? html`<span class="call-bubble" aria-hidden="true">${isHuman ? humanBubble || 'Talking…' : speech.text}</span>`
-        : ag.role && html`<span class="tile-doing">${ag.role}</span>`}
+      ? html`<span class="call-particles" aria-hidden="true"></span>`
+      : !talking && ag.role && html`<span class="tile-doing">${ag.role}</span>`}
     ${thought &&
     (shownThought || mood === 'waiting') &&
     visible &&
@@ -431,24 +452,19 @@ function Tile({
       >${thought}</span
     >`}
     <span class="tile-bar">
-      ${!isHuman &&
-      !replaying &&
-      !leaving &&
-      html`<${ActivityTicker}
-        activity=${activity}
-        visible=${visible && pageVisible}
-        waiting=${waitingOn}
-        delegated=${delegatedTo}
-        stalled=${mood === 'stuck'}
-      />`}
       ${replaying || isHuman
-        ? html`<strong class="name">${ag.name}</strong>`
+        ? html`<strong class="name">${moderatorStar}${ag.name}</strong>`
         : html`<button type="button" class="name" aria-label=${'Activity for ' + ag.name} onClick=${() => onDetail(a)}>
-            ${ag.name}
+            ${moderatorStar}${ag.name}
           </button>`}
       ${isHuman && ag.isSelf && html`<span class="badge human-badge">You</span>`}
       ${isHuman && !ag.isSelf && html`<span class="badge human-badge">Member</span>`}
-      ${!isHuman && m.moderator === a && html`<span class="badge">moderator</span>`}
+      ${leaving
+        ? html`<span class="call-bubble">Goodbye</span>`
+        : talking &&
+          html`<span class="call-bubble" aria-hidden="true"
+            >${isHuman ? humanBubble || 'Talking…' : inlineMarkdown(speech.text)}</span
+          >`}
       <span class="spacer"></span>
       <span class=${'tile-state st-' + mood} title=${leaving ? 'Leaving' : label}>
         ${leaving ? 'Leaving' : label === 'Waiting for a turn' ? 'Waiting' : label}
@@ -1532,7 +1548,7 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
           ${(inRoom || replaying) &&
           speech &&
           speech.phase !== 'breath' &&
-          html`<strong>${name(speech.by)}</strong> <span>${speech.text}</span>`}
+          html`<strong>${name(speech.by)}</strong> <span>${inlineMarkdown(speech.text)}</span>`}
         </div>
       </section>
 

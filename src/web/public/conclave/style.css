@@ -9738,3 +9738,177 @@ body.msg-compact .msg-text > :first-child {
   width: 32px;
   height: 32px;
 }
+
+/* Meeting tile badges (TileActivity), kept off the face: the top strip holds Plan, harness +
+   model and tokens on the left, where it runs and the step timer on the right, and what the
+   agent is doing centred along the top edge. The caption sits in the name bar. */
+.tile:has(.tile-hud) {
+  container-type: inline-size;
+}
+.tile-hud {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+.hud-tl,
+.hud-tr {
+  position: absolute;
+  top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 30%;
+}
+.hud-tl {
+  left: 12px;
+  align-items: flex-start;
+}
+.hud-tr {
+  right: 12px;
+  align-items: flex-end;
+}
+.hud-row {
+  display: flex;
+  gap: 4px;
+  max-width: 100%;
+}
+.hud-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 21px;
+  max-width: 100%;
+  padding: 0 7px;
+  border-radius: 999px;
+  box-sizing: border-box;
+  overflow: hidden;
+  background: rgb(0 0 0 / 0.72);
+  color: var(--ui-white);
+  font: 600 11px/1 var(--font-body, 'DM Sans', system-ui, sans-serif);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.hud-harness {
+  background: rgb(11 116 128 / 0.92);
+}
+.hud-model {
+  background: rgb(30 106 212 / 0.92);
+}
+.hud-warn {
+  background: rgb(200 53 43 / 0.88);
+}
+.hud-pass {
+  background: rgb(31 140 90 / 0.9);
+}
+.hud-bar {
+  flex: none;
+  width: 34px;
+  height: 5px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: rgb(255 255 255 / 0.22);
+}
+.hud-bar i {
+  display: block;
+  height: 100%;
+  background: #3ccf7e;
+}
+.hud-bar.low i {
+  background: #f0b44c;
+}
+.hud-time {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+.hud-time i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #3ccf7e;
+}
+.hud-time.slow i {
+  background: #f0b44c;
+}
+.hud-time.late i {
+  background: #ff6b5e;
+}
+.hud-doing {
+  position: absolute;
+  top: 10px;
+  left: 24%;
+  right: 24%;
+  display: flex;
+  justify-content: center;
+}
+.hud-act {
+  height: 24px;
+  font-weight: 500;
+}
+.hud-act svg {
+  flex: none;
+}
+.hud-act b {
+  font-weight: 600;
+}
+.hud-detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #c9d6d9;
+  font:
+    11px 'JetBrains Mono',
+    ui-monospace,
+    monospace;
+}
+@container (max-width: 520px) {
+  .hud-tokens,
+  .hud-tr .hud-chip:first-child {
+    display: none;
+  }
+  .hud-detail {
+    display: none;
+  }
+}
+.gallery.small .tile-hud,
+.gallery.call-focus .tile:not(.spotlight) .tile-hud {
+  display: none;
+}
+@media (max-width: 768px) {
+  .tile-hud {
+    display: none;
+  }
+}
+.mod-star {
+  display: inline-grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  margin-inline-end: 6px;
+  border-radius: 50%;
+  vertical-align: -2px;
+  background: #f0b44c;
+  color: #3a2600;
+}
+/* The caption lives in the name bar: one line between the name and the state, cut with an ellipsis. */
+.tile-bar .call-bubble,
+.tile:has(.tile-activity).speaking .tile-bar .call-bubble {
+  position: static;
+  inset: auto;
+  margin: 0;
+  flex: 0 1 auto;
+  min-width: 0;
+  width: auto;
+  max-width: none;
+  height: 27px;
+  line-height: 27px;
+  padding: 0 10px;
+  border-radius: 5px;
+  font-size: 12.5px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.2);
+}
+.tile-bar:has(.call-bubble) :is(.name, .badge) {
+  flex: none;
+  max-width: 40%;
+}
