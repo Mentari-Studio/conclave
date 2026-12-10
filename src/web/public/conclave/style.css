@@ -9758,7 +9758,7 @@ body.msg-compact .msg-text > :first-child {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  max-width: 30%;
+  max-width: 45%;
 }
 .hud-tl {
   left: 12px;
@@ -9875,9 +9875,26 @@ body.msg-compact .msg-text > :first-child {
 .gallery.call-focus .tile:not(.spotlight) .tile-hud {
   display: none;
 }
+/* Tablets always show the tile buttons: they move under the face, above the name bar. Phones keep
+   them at the top, where the badges are hidden. */
+@media (hover: none) and (min-width: 769px) {
+  .tile:has(.tile-hud) .tile-btns {
+    top: auto;
+    bottom: 50px;
+  }
+}
+/* Phones keep only what the agent is doing, above the name bar. */
 @media (max-width: 768px) {
-  .tile-hud {
+  .hud-tl,
+  .hud-tr,
+  .hud-detail {
     display: none;
+  }
+  .hud-doing {
+    top: auto;
+    bottom: 44px;
+    left: 6px;
+    right: 6px;
   }
 }
 .mod-star {
