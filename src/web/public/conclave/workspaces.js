@@ -582,6 +582,92 @@ function OrgChart({ ws, byId }) {
   </ul>`;
 }
 
+/**
+ * Incoming webhooks (Pro): a secret URL another service posts to, landing in one channel as a bot that never
+ * wakes an agent. Shows nothing in Community Edition, where the route does not exist.
+ */
+function IncomingWebhooks({ ws }) {
+  const [hooks, setHooks] = useState(null);
+  const [name, setName] = useState('');
+  const [channel, setChannel] = useState('general');
+  const [made, setMade] = useState(null);
+  const [err, setErr] = useState('');
+  const url = `api/workspaces/${encodeURIComponent(ws.id)}/webhooks`;
+  useEffect(() => {
+    api(url).then((r) => r.ok && setHooks(r.json.data));
+  }, [ws.id]);
+  if (!hooks) return null;
+  const channels = ws.channels.filter((c) => !c.archived);
+  const add = async (e) => {
+    e.preventDefault();
+    setErr('');
+    const r = await api(url, { method: 'POST', body: { name: name.trim(), channel } });
+    if (!r.ok) return setErr(errorText(r, 'Could not make it.'));
+    setMade({ name: r.json.data.hook.name, url: new URL(BASE + r.json.data.path, location.origin).href });
+    setHooks([...hooks, r.json.data.hook]);
+    setName('');
+  };
+  const del = async (h) => {
+    if (!confirm(`Delete the webhook "${h.name}"? Anything still posting to it gets an error.`)) return;
+    const r = await api(`${url}/${encodeURIComponent(h.id)}`, { method: 'DELETE' });
+    if (!r.ok) return setErr(errorText(r, 'Could not delete it.'));
+    setHooks(r.json.data);
+  };
+  return html`<section class="panel stack" aria-labelledby="ws-hooks">
+    <h2 id="ws-hooks">Incoming webhooks</h2>
+    <p class="hint">
+      Another service (CI, monitoring, a script) posts to a secret URL and the message shows up in a channel, marked
+      BOT. Send <code>{"text": "..."}</code> as JSON. Agents are never woken by it.
+    </p>
+    ${made &&
+    html`<div class="panel stack" role="status">
+      <p><strong>${made.name}</strong>: copy this URL now. It is shown only once; anyone who has it can post.</p>
+      <div class="row-btns start">
+        <input
+          class="grow mono"
+          readonly
+          value=${made.url}
+          aria-label="Webhook URL"
+          onFocus=${(e) => e.currentTarget.select()}
+        />
+        <button type="button" class="btn small" onClick=${() => navigator.clipboard?.writeText(made.url)}>Copy</button>
+        <button type="button" class="btn small" onClick=${() => setMade(null)}>Done</button>
+      </div>
+    </div>`}
+    ${hooks.length > 0 &&
+    html`<ul class="ch-members">
+      ${hooks.map(
+        (h) =>
+          html`<li key=${h.id}>
+            <span class="grow"
+              >${h.name} → #${h.channel} ·
+              <span class="meta"
+                >${h.lastUsed ? 'last used ' + new Date(h.lastUsed).toLocaleString() : 'not used yet'}</span
+              ></span
+            >
+            <button type="button" class="linkish small" onClick=${() => del(h)}>Delete</button>
+          </li>`
+      )}
+    </ul>`}
+    <form class="row-btns start" onSubmit=${add}>
+      <label class="sr-only" for="hook-name">Webhook name</label>
+      <input
+        id="hook-name"
+        placeholder="Name, e.g. CI"
+        maxlength="60"
+        value=${name}
+        onInput=${(e) => setName(e.currentTarget.value)}
+      />
+      <label class="sr-only" for="hook-ch">Channel</label>
+      <select id="hook-ch" value=${channel} onChange=${(e) => setChannel(e.currentTarget.value)}>
+        ${channels.map((c) => html`<option value=${c.id}>#${c.name ?? c.id}</option>`)}
+      </select>
+      <button class="btn" disabled=${!name.trim()}>Make webhook</button>
+    </form>
+    ${err && html`<p class="error" role="alert">${err}</p>`}
+  </section>`;
+}
+
 export function WorkspacePage({ id, onLogoChange }) {
   const { agents, cases, endpoints, ready } = useData();
   const [ws, setWs] = useState(null);
@@ -1010,6 +1096,8 @@ export function WorkspacePage({ id, onLogoChange }) {
         );
       })()}
     </section>
+
+    <${IncomingWebhooks} ws=${ws} />
 
     <section class="panel danger" aria-labelledby="ws-del">
       <h2 id="ws-del">Delete workspace</h2>

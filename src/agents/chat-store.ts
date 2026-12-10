@@ -43,7 +43,13 @@ export const MessageSchema = z
     channel: z.string().max(60),
     thread: z.string().regex(MESSAGE_ID_PATTERN).optional(),
     author: z
-      .object({ kind: z.enum(['human', 'agent', 'system']), id: z.string().max(64), name: z.string().max(60) })
+      .object({
+        kind: z.enum(['human', 'agent', 'system']),
+        id: z.string().max(64),
+        name: z.string().max(60),
+        /** Posted by an integration (Pro: incoming webhook), not a person signed in. */
+        bot: z.boolean().optional(),
+      })
       .strict(),
     text: z.string().max(MAX_MESSAGE_CHARS),
     /** Agent ids the message was delivered to (human messages only). */

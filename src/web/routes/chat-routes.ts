@@ -269,7 +269,7 @@ export function registerChatRoutes(
   broadcastRead: (e: { user: string; workspace: string; channel: string; ts: number }) => void = () => {}
 ): void {
   type P = { Params: { id: string; ch?: string }; Querystring: { before?: string; limit?: string; thread?: string } };
-  registerChatAccessRoutes(app);
+  registerChatAccessRoutes(app, chat);
 
   // Read marks follow the user across devices (human decision 2026-12-01).
   app.get('/api/reads', async (req, reply) => {

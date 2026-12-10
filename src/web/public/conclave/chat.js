@@ -832,8 +832,11 @@ function Message({ m, c, inThread, grouped, root }) {
       html`<div class="msg-head">
         ${m.author.kind === 'agent'
           ? html`<button class="msg-who link" onClick=${() => c.onAgent(m.author.id)}>${m.author.name}</button>`
-          : html`<${HumanName} author=${m.author} />`}
-        ${m.author.kind === 'agent' && html`<span class="tag">AI</span>`} ${stamp}
+          : m.author.bot
+            ? html`<span class="msg-who">${m.author.name}</span>`
+            : html`<${HumanName} author=${m.author} />`}
+        ${m.author.kind === 'agent' && html`<span class="tag">AI</span>`}
+        ${m.author.bot && html`<span class="tag" title="Posted by an integration">BOT</span>`} ${stamp}
         ${m.priority &&
         html`<span class=${'prio ' + m.priority}>${m.priority === 'urgent' ? 'Urgent' : 'Important'}</span>`}
       </div>`}

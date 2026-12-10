@@ -8,6 +8,7 @@
  */
 
 import type { FastifyInstance } from 'fastify';
+import type { ChatService } from '../web/chat-service.js';
 
 export interface ChatViewer {
   username: string;
@@ -53,6 +54,6 @@ export function privateChannels(_wsId: string): string[] {
 }
 
 /** Routes the Pro build adds (members, private channels, groups). Here only an empty group list for the page. */
-export function registerChatAccessRoutes(app: FastifyInstance): void {
+export function registerChatAccessRoutes(app: FastifyInstance, _chat?: ChatService): void {
   app.get('/api/groups', async () => ({ success: true, data: { groups: [], canManage: false } }));
 }
