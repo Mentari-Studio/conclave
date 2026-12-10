@@ -172,15 +172,22 @@ export function mdBlocks(text, sep = ' ') {
   return blocks;
 }
 
+/** User groups (Pro, `GET api/groups`): every group's name, and the ones I am in. Empty elsewhere. */
+export const userGroups = { all: [], mine: [] };
+export function setUserGroups(all, mine) {
+  userGroups.all = all;
+  userGroups.mine = mine;
+}
+
 /**
  * Pure: the message counts toward my mention badge (Mattermost's rule): someone else wrote it, and it is
- * in a direct message or names me (@me, any case).
+ * in a direct message or names me (@me, any case), an @group I am in, or @channel / @here / @all.
  */
 export function mentionsMe(m, me, channel = m.channel) {
   if (!me || (m.author.kind === 'human' && m.author.id === me)) return false;
   if (channel.startsWith('dm-') || hasBroadMention(m.text ?? '')) return true;
-  const esc = me.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(^|[^\\w@])@${esc}(?![\\w-])`, 'i').test(m.text ?? '');
+  const alt = [me, ...userGroups.mine].map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  return new RegExp(`(^|[^\\w@])@(?:${alt})(?![\\w-])`, 'i').test(m.text ?? '');
 }
 
 /** Pure: the text is one to four emoji and nothing else (shown large, like Mattermost). */

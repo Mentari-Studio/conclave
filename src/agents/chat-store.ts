@@ -14,6 +14,7 @@
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { AgentStoreError, serialized } from './agent-store.js';
+import { groupsOf } from './chat-access.js';
 import { db, tx } from './conclave-db.js';
 import { redactSecrets } from './text-safety.js';
 import type { Workspace } from './workspace-store.js';
@@ -570,28 +571,43 @@ export async function searchMessages(
   }
 }
 
+/** The `@` words that mention `user`: their name, the user groups they are in (Pro), and the broad ones. */
+function mentionWords(user: string): string[] {
+  return [user, ...groupsOf(user), ...BROAD_MENTIONS];
+}
+
+/** SQL prefilter: the message holds `@` + one of the words (the exact test is `mentionsUser`). */
+function mentionSql(words: string[]): { sql: string; args: string[] } {
+  return {
+    sql: '(' + words.map(() => 'instr(lower(doc), ?) > 0').join(' OR ') + ')',
+    args: words.map((w) => '@' + w.toLowerCase()),
+  };
+}
+
 /**
- * Mention of `user` in a top-level message: another author, and a DM, an `@user` in the text (any case), or
- * `@channel` / `@here` / `@all`.
+ * Mention of `user` in a top-level message: another author, and a DM, an `@user` in the text (any case), an
+ * `@group` they are in, or `@channel` / `@here` / `@all`.
  */
-export function mentionsUser(m: ChatMessage, user: string): boolean {
+export function mentionsUser(m: ChatMessage, user: string, words = mentionWords(user)): boolean {
   if (m.author.kind === 'human' && m.author.id === user) return false;
-  if (m.channel.startsWith('dm-') || hasBroadMention(m.text)) return true;
-  const esc = user.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(^|[^\\w@])@${esc}(?![\\w-])`, 'i').test(m.text);
+  if (m.channel.startsWith('dm-')) return true;
+  const alt = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  return new RegExp(`(^|[^\\w@])@(?:${alt})(?![\\w-])`, 'i').test(m.text);
 }
 
 /** Messages that mention `user` outside DMs, newest first (Recent mentions). */
 export async function mentionsOf(wsId: string, user: string, limit = 50): Promise<ChatMessage[]> {
+  const words = mentionWords(user);
+  const pre = mentionSql(words);
   return rowsToMessages(
     db()
       .prepare(
-        `SELECT doc FROM messages WHERE ws = ? AND channel NOT LIKE 'dm-%' AND instr(lower(doc), lower(?)) > 0
+        `SELECT doc FROM messages WHERE ws = ? AND channel NOT LIKE 'dm-%' AND ${pre.sql}
          ORDER BY ts DESC LIMIT 500`
       )
-      .all(wsId, '@' + user)
+      .all(wsId, ...pre.args)
   )
-    .filter((m) => mentionsUser(m, user))
+    .filter((m) => mentionsUser(m, user, words))
     .slice(0, Math.min(Math.max(limit, 1), 200));
 }
 
@@ -603,6 +619,8 @@ export async function mentionCount(
   muted: string[] = []
 ): Promise<number> {
   let n = 0;
+  const words = mentionWords(user);
+  const pre = mentionSql(words);
   for (const [channel, last] of Object.entries(await channelLastTs(wsId))) {
     if (muted.includes(channel)) continue;
     const since = marks[channel] ?? 0;
@@ -611,11 +629,11 @@ export async function mentionCount(
       db()
         .prepare(
           `SELECT doc FROM messages WHERE ws = ? AND channel = ? AND thread IS NULL AND ts > ?
-             AND (channel LIKE 'dm-%' OR instr(lower(doc), lower(?)) > 0) ORDER BY ts DESC LIMIT 100`
+             AND (channel LIKE 'dm-%' OR ${pre.sql}) ORDER BY ts DESC LIMIT 100`
         )
-        .all(wsId, channel, since, '@' + user)
+        .all(wsId, channel, since, ...pre.args)
     );
-    n += rows.filter((m) => mentionsUser(m, user)).length;
+    n += rows.filter((m) => mentionsUser(m, user, words)).length;
     if (n >= 99) return 99;
   }
   return n;

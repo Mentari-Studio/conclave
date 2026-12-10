@@ -29,6 +29,8 @@ import {
   mdBlocks,
   mentionQuery,
   mentionsMe,
+  setUserGroups,
+  userGroups,
   pendingRepliers,
   textBlocks,
 } from './chat-text.js';
@@ -182,8 +184,9 @@ function inline(text, agents, me) {
     if (p[0] === '*' || p[0] === '_') return html`<em>${p.slice(1, -1)}</em>`;
     if (p.startsWith('@')) {
       const t = p.slice(1).toLowerCase();
-      if ((me && t === me.toLowerCase()) || BROAD_MENTIONS.includes(t))
+      if ((me && t === me.toLowerCase()) || BROAD_MENTIONS.includes(t) || userGroups.mine.includes(t))
         return html`<span class="mention me">${p}</span>`;
+      if (userGroups.all.some((g) => g.name === t)) return html`<span class="mention">${p}</span>`;
       const hit = [...agents.values()].some((a) => a.id === t || a.name.toLowerCase() === t);
       return hit ? html`<span class="mention">${p}</span>` : p;
     }
@@ -1338,7 +1341,17 @@ function Composer({
         sub: w === 'here' ? 'Notifies people online here, not agents' : 'Notifies everyone here, not agents',
         insert: '@' + w + ' ',
       }));
-      return { start: m.start, items: [...items, ...broad] };
+      const groups = userGroups.all
+        .filter((g) => g.name.startsWith(m.query))
+        .slice(0, 4)
+        .map((g) => ({
+          key: '@' + g.name,
+          icon: '@',
+          label: '@' + g.name,
+          sub: `Group · ${g.size} ${g.size === 1 ? 'person' : 'people'}, not agents`,
+          insert: '@' + g.name + ' ',
+        }));
+      return { start: m.start, items: [...items, ...groups, ...broad] };
     }
     const e = shortcodeQuery(text, caret);
     if (e)
@@ -3663,6 +3676,19 @@ export function ChatPage({ id, channel, me, shell, view }) {
   const meName = me?.username ?? '';
   const amAdmin = me?.role === 'admin'; // a member in a multi-user (Pro) build only uses the chat
   const guest = !!lists.guest; // Pro: a guest only reads and posts in the channels they are added to
+  const [, setGroupsLoaded] = useState(false);
+  useEffect(() => {
+    // User groups (Pro): @group mentions. The route is not there in Community Edition.
+    api('api/groups').then((r) => {
+      if (!r.ok) return;
+      const g = r.json.data.groups;
+      setUserGroups(
+        g,
+        g.filter((x) => x.mine).map((x) => x.name)
+      );
+      setGroupsLoaded(true);
+    });
+  }, []);
 
   const toast = (t) => {
     setNote(t);

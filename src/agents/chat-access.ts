@@ -32,6 +32,11 @@ export function isWorkspaceGuest(_username: string, _wsId: string): boolean {
   return false;
 }
 
+/** The user groups (Pro) `username` is in, by name without `@`: an `@group` mention notifies them. */
+export function groupsOf(_username: string): string[] {
+  return [];
+}
+
 /** May this non-admin member see channel `channel` (Pro: private channels)? Asked only in multi-user mode. */
 export function canSeeChannel(_viewer: ChatViewer, _wsId: string, _channel: string): boolean {
   return true;
@@ -47,5 +52,7 @@ export function privateChannels(_wsId: string): string[] {
   return [];
 }
 
-/** Routes the Pro build adds (members, invites). None in Community Edition. */
-export function registerChatAccessRoutes(_app: FastifyInstance): void {}
+/** Routes the Pro build adds (members, private channels, groups). Here only an empty group list for the page. */
+export function registerChatAccessRoutes(app: FastifyInstance): void {
+  app.get('/api/groups', async () => ({ success: true, data: { groups: [], canManage: false } }));
+}

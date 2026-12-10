@@ -329,6 +329,14 @@ describe('composer (C3)', () => {
 });
 
 describe('sidebar (C4)', () => {
+  it('counts @here, @channel and @all as mentions, not only @name', async () => {
+    const t0 = Date.now();
+    await appendMessage(ws, { channel: 'general', author: mira, text: '@here standup' }, t0);
+    await appendMessage(ws, { channel: 'general', author: mira, text: 'ping @ALL' }, t0 + 1);
+    expect(await mentionCount(ws.id, 'boss', {})).toBe(2);
+    expect((await mentionsOf(ws.id, 'boss')).map((m) => m.text)).toEqual(['ping @ALL', '@here standup']);
+  });
+
   it('refuses posts to an archived channel and skips muted channels in the mention count', async () => {
     const t0 = Date.now();
     await appendMessage(ws, { channel: 'general', author: mira, text: 'hey @boss' }, t0);

@@ -2490,6 +2490,7 @@ const SETTINGS = [
   'Announcement',
   'Notifications',
   'Custom emoji',
+  'Groups',
   'License',
   'Audit log',
   'Setup',
@@ -2984,6 +2985,108 @@ function CustomEmojiSettings() {
     </section>`;
 }
 
+/** User groups (Pro): `@name` notifies every member of the group, never an agent. */
+function GroupsSettings() {
+  const [data, setData] = useState(null);
+  const [group, setGroup] = useState('');
+  const [person, setPerson] = useState('');
+  const action = usePageAction();
+  useEffect(() => {
+    api('api/groups').then((r) => r.ok && setData(r.json.data));
+  }, []);
+  const call = (path, method, done) =>
+    action.run('Saving…', async () => {
+      const r = await actionRequest(path, { method }, 'Try again.');
+      setData(r.json.data);
+      return done;
+    });
+  const g = group.trim().toLowerCase().replace(/^@/, '');
+  const add = (e) => {
+    e.preventDefault();
+    if (!g || !person.trim()) return;
+    call(
+      `api/groups/${encodeURIComponent(g)}/members/${encodeURIComponent(person.trim())}`,
+      'PUT',
+      `Added ${person.trim()} to @${g}.`
+    ).then(() => setPerson(''));
+  };
+  return html`<p class="meta">
+      A group is a name for several people, like @design. Writing @design in any workspace notifies everyone in it who
+      can see that channel. Agents are never woken by a group.
+    </p>
+    <form class="panel stack" onSubmit=${add}>
+      <h2>Add someone to a group</h2>
+      <div class="field">
+        <label for="grp-name">Group</label>
+        <input
+          id="grp-name"
+          maxlength="33"
+          placeholder="design"
+          list="grp-names"
+          value=${group}
+          onInput=${(e) => setGroup(e.currentTarget.value)}
+        />
+        <datalist id="grp-names">${(data?.groups ?? []).map((x) => html`<option value=${x.name} />`)}</datalist>
+        <p class="hint">A new name makes a new group: 2 to 32 lowercase letters, digits, - or _.</p>
+      </div>
+      <div class="field">
+        <label for="grp-person">Username</label>
+        <input id="grp-person" placeholder="ana" value=${person} onInput=${(e) => setPerson(e.currentTarget.value)} />
+      </div>
+      <div class="pg-actions">
+        <button class="btn primary" disabled=${!!action.busy || !g || !person.trim()}>Add</button>
+      </div>
+      <${ActionStatus} action=${action} />
+    </form>
+    <section class="panel">
+      <h2>Groups${data?.groups.length ? ` (${data.groups.length})` : ''}</h2>
+      ${!data
+        ? html`<p class="hint">Loading…</p>`
+        : !data.groups.length
+          ? html`<p class="hint">No groups yet.</p>`
+          : data.groups.map(
+              (x) =>
+                html`<div class="stack" key=${x.name}>
+                  <div class="row-btns">
+                    <strong class="grow">@${x.name}</strong>
+                    <button
+                      type="button"
+                      class="btn small danger"
+                      disabled=${!!action.busy}
+                      onClick=${() =>
+                        confirm(`Delete @${x.name}? Its members stay; the name stops notifying them.`) &&
+                        call(`api/groups/${encodeURIComponent(x.name)}`, 'DELETE', `Deleted @${x.name}.`)}
+                    >
+                      Delete group
+                    </button>
+                  </div>
+                  <ul class="ch-members">
+                    ${(x.members ?? []).map(
+                      (u) =>
+                        html`<li key=${u}>
+                          <span class="grow">${u}</span>
+                          <button
+                            type="button"
+                            class="linkish small"
+                            aria-label=${`Remove ${u} from @${x.name}`}
+                            disabled=${!!action.busy}
+                            onClick=${() =>
+                              call(
+                                `api/groups/${encodeURIComponent(x.name)}/members/${encodeURIComponent(u)}`,
+                                'DELETE',
+                                `Removed ${u} from @${x.name}.`
+                              )}
+                          >
+                            Remove
+                          </button>
+                        </li>`
+                    )}
+                  </ul>
+                </div>`
+            )}
+    </section>`;
+}
+
 function NotifySettings() {
   const [p] = useApi('api/me/prefs');
   const [v, setV] = useState(null);
@@ -3296,14 +3399,14 @@ function AuditLogSettings() {
 const SETTINGS_GROUPS = [
   ['You', ['Your profile', 'Appearance', 'Notifications', 'Custom emoji']],
   ['AI & Agents', ['AI Engines', 'Models', 'Meetings', 'Computers']],
-  ['Workspace & Admin', ['Safety', 'Remote access', 'Backups', 'Announcement', 'License', 'Audit log']],
+  ['Workspace & Admin', ['Safety', 'Remote access', 'Backups', 'Announcement', 'Groups', 'License', 'Audit log']],
   ['System', ['Setup']],
 ];
 
 export function SettingsPage({ me, multiUser }) {
   // A non-admin (multi-user, Pro) only has their own settings; the rest are admin routes.
   const visible = SETTINGS.filter((t) =>
-    t === 'Audit log'
+    t === 'Audit log' || t === 'Groups'
       ? multiUser && me.role === 'admin'
       : me.role === 'admin' || ['Your profile', 'Appearance', 'Notifications'].includes(t)
   );
@@ -3369,7 +3472,7 @@ export function SettingsPage({ me, multiUser }) {
       ${tab === 'Announcement' && html`<${AnnouncementSettings} me=${me} />`}
       ${tab === 'Notifications' && html`<${NotifySettings} />`} ${tab === 'License' && html`<${LicenseSettings} />`}
       ${tab === 'Audit log' && html`<${AuditLogSettings} />`}
-      ${tab === 'Custom emoji' && html`<${CustomEmojiSettings} />`}
+      ${tab === 'Custom emoji' && html`<${CustomEmojiSettings} />`} ${tab === 'Groups' && html`<${GroupsSettings} />`}
       ${tab === 'Setup' && me.role !== 'admin' && html`<p class="hint">Only an admin can open setup.</p>`}
     </main>
   </div>`;
