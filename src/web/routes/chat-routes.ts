@@ -91,6 +91,7 @@ import { resolveCasePath } from './case-routes.js';
 import { getProfile } from '../conclave-profile.js';
 import { getAuthUser, isAdmin, requireAdmin } from '../route-helpers.js';
 import { isMultiUserMode } from '../../config/multiuser.js';
+import { findUser } from '../../user-store.js';
 import { isWorkspaceMember, registerChatAccessRoutes } from '../../agents/chat-access.js';
 import {
   SavedRefSchema,
@@ -165,13 +166,38 @@ const NewChannelSchema = z
 function chatGate(req: FastifyRequest, reply: FastifyReply): boolean {
   if (!isMultiUserMode() || isAdmin(req)) return true;
   const id = (req.params as { id?: string }).id;
+  // An agent DM is the admin's own conversation: a member never opens one (see `withoutDms`).
+  const ch = (req.params as { ch?: string }).ch ?? (req.query as { channel?: string }).channel;
+  if (ch?.startsWith('dm-')) return agentGate(req, reply);
   if (req.authUser && id && isWorkspaceMember(req.authUser, id)) return true;
   return agentGate(req, reply);
+}
+
+/** What a member gets from a list: everything but agent DMs, which are the admin's. Admins get it all. */
+function withoutDms<T>(req: FastifyRequest, list: T[], channelOf: (x: T) => string | undefined): T[] {
+  if (!isMultiUserMode() || isAdmin(req)) return list;
+  return list.filter((x) => !channelOf(x)?.startsWith('dm-'));
 }
 
 /** The caller's own state (`/api/me/*`, read marks, mentions, emoji to look at): any signed-in user. */
 function userGate(req: FastifyRequest, reply: FastifyReply): boolean {
   return !isMultiUserMode() || !!req.authUser || agentGate(req, reply);
+}
+
+/**
+ * The workspace's own folder, the one its agents work in (server.ts resolves it the same way). Never the
+ * caller's: in multi-user mode that is their own case space, so a member's upload would miss the workspace.
+ * The caller is already checked by chatGate; `caseName` is set by an admin, never by a member.
+ */
+const workspaceFolder = (ws: Workspace) => resolveCasePath(ws.caseName);
+
+/**
+ * Agents run on the admin's machine and AI accounts, so in multi-user mode only an admin's message wakes them,
+ * unless an admin allowed members for this workspace (`membersWakeAgents`, owner decision 2026-12-10).
+ */
+async function mayWakeAgents(ws: Workspace, username: string, admin?: boolean): Promise<boolean> {
+  if (!isMultiUserMode() || ws.membersWakeAgents) return true;
+  return admin ?? (await findUser(username))?.role === 'admin';
 }
 
 async function workspace(id: string): Promise<Workspace> {
@@ -275,7 +301,8 @@ export function registerChatRoutes(
     try {
       const ws = await workspace(req.params.id);
       const limit = req.query.limit ? z.coerce.number().int().min(1).max(200).parse(req.query.limit) : 50;
-      return { success: true, data: await mentionsOf(ws.id, getAuthUser(req).username, limit) };
+      const list = await mentionsOf(ws.id, getAuthUser(req).username, limit);
+      return { success: true, data: withoutDms(req, list, (m) => m.channel) };
     } catch (err) {
       return agentErrorReply(reply, err);
     }
@@ -369,7 +396,7 @@ export function registerChatRoutes(
   const tick = setInterval(() => {
     for (const p of takeDue())
       void getWorkspace(p.ws)
-        .then((ws) =>
+        .then(async (ws) =>
           ws && p.author.kind === 'agent'
             ? chat.postAgent(ws, p.author, { channel: p.channel, text: p.text })
             : ws
@@ -383,7 +410,8 @@ export function registerChatRoutes(
                     ...(p.priority && { priority: p.priority }),
                     ...(p.requestAck && { requestAck: true }),
                   },
-                  p.author
+                  p.author,
+                  { wake: await mayWakeAgents(ws, p.author.id) }
                 )
               : undefined
         )
@@ -473,7 +501,8 @@ export function registerChatRoutes(
       const ws = await workspace(req.params.id);
       const limit = req.query.limit ? z.coerce.number().int().min(1).max(100).parse(req.query.limit) : 30;
       const user = getAuthUser(req).username;
-      return { success: true, data: await repliesForUser(ws.id, user, limit, prefsOf(user).follows?.[ws.id]) };
+      const list = await repliesForUser(ws.id, user, limit, prefsOf(user).follows?.[ws.id]);
+      return { success: true, data: withoutDms(req, list, (m) => m.channel) };
     } catch (err) {
       return agentErrorReply(reply, err);
     }
@@ -504,7 +533,11 @@ export function registerChatRoutes(
       const limit = req.query.limit ? z.coerce.number().int().min(1).max(200).parse(req.query.limit) : 50;
       return {
         success: true,
-        data: await threadsForUser(ws.id, user, prefsOf(user).follows?.[ws.id], threadMarksOf(user, ws.id), limit),
+        data: withoutDms(
+          req,
+          await threadsForUser(ws.id, user, prefsOf(user).follows?.[ws.id], threadMarksOf(user, ws.id), limit),
+          (t) => t.root.channel
+        ),
       };
     } catch (err) {
       return agentErrorReply(reply, err);
@@ -537,7 +570,12 @@ export function registerChatRoutes(
           return { id: `dm-${a}`, agentId: a, name: agent?.name ?? a, avatar: agent?.avatar };
         })
       );
-      return { success: true, data: { channels: ws.channels, dms, lastTs: await channelLastTs(ws.id) } };
+      const lastTs = await channelLastTs(ws.id);
+      if (isMultiUserMode() && !isAdmin(req)) {
+        for (const k of Object.keys(lastTs)) if (k.startsWith('dm-')) delete lastTs[k];
+        return { success: true, data: { channels: ws.channels, dms: [], lastTs } };
+      }
+      return { success: true, data: { channels: ws.channels, dms, lastTs } };
     } catch (err) {
       return agentErrorReply(reply, err);
     }
@@ -640,7 +678,7 @@ export function registerChatRoutes(
         }
       }
       const name = (await getProfile(user).catch(() => undefined))?.displayName ?? user;
-      const folder = await resolveCasePath(ws.caseName, getAuthUser(req));
+      const folder = await workspaceFolder(ws);
       const files = [];
       for (const n of body.files ?? []) {
         const info = await chatFileInfo(folder, n);
@@ -683,7 +721,9 @@ export function registerChatRoutes(
         reply.code(201);
         return { success: true, data: { scheduled: post } };
       }
-      const msg = await chat.postHuman(ws, { channel, text: body.text, thread: body.thread, ...extra }, author);
+      const msg = await chat.postHuman(ws, { channel, text: body.text, thread: body.thread, ...extra }, author, {
+        wake: await mayWakeAgents(ws, user, isAdmin(req)),
+      });
       if (body.files?.length) attachChatFiles(ws.id, channel, msg.id, body.files);
       if (dedupeKey) {
         if (recentClientMsgs.size >= 2000) recentClientMsgs.clear();
@@ -811,12 +851,16 @@ export function registerChatRoutes(
         });
         return {
           success: true,
-          data: await searchMessages(
-            ws.id,
-            p.words,
-            50,
-            { from: p.from, in: inIds, after: p.after, before: p.before },
-            { files: req.query.files === '1' }
+          data: withoutDms(
+            req,
+            await searchMessages(
+              ws.id,
+              p.words,
+              50,
+              { from: p.from, in: inIds, after: p.after, before: p.before },
+              { files: req.query.files === '1' }
+            ),
+            (m) => m.channel
           ),
         };
       } catch (err) {
@@ -889,7 +933,7 @@ export function registerChatRoutes(
       const data = await part.toBuffer().catch(() => {
         throw new AgentStoreError('That file is over 25 MB', 'invalid');
       });
-      const folder = await resolveCasePath(ws.caseName, getAuthUser(req));
+      const folder = await workspaceFolder(ws);
       if ((await probePathKind(folder, { pastCap: true })) !== 'directory')
         throw new AgentStoreError("The workspace's main folder cannot be reached", 'refused');
       const name = await saveChatFile(folder, part.filename || 'file', data, Date.now(), {
@@ -969,7 +1013,7 @@ export function registerChatRoutes(
         const ws = await workspace(req.params.id);
         const ch = req.query.channel ? channelParam.parse(req.query.channel) : undefined;
         const limit = req.query.limit ? z.coerce.number().int().min(1).max(200).parse(req.query.limit) : 100;
-        return { success: true, data: listWorkspaceFiles(ws.id, ch, limit) };
+        return { success: true, data: withoutDms(req, listWorkspaceFiles(ws.id, ch, limit), (f) => f.channel) };
       } catch (err) {
         return agentErrorReply(reply, err);
       }
@@ -983,7 +1027,7 @@ export function registerChatRoutes(
       try {
         const ws = await workspace(req.params.id);
         const wantThumb = req.query.thumb === '1';
-        const data = await readChatFile(await resolveCasePath(ws.caseName, getAuthUser(req)), req.params.name, {
+        const data = await readChatFile(await workspaceFolder(ws), req.params.name, {
           thumb: wantThumb,
         });
         if (!data) throw new AgentStoreError('File not found', 'not_found');

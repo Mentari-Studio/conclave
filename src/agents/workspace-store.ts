@@ -107,6 +107,8 @@ export const WorkspaceSchema = z
       .array(z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/))
       .max(50)
       .default([]),
+    /** Multi-user (Pro): members who are not admins may wake this workspace's agents. Off: only admins do. */
+    membersWakeAgents: z.boolean().optional(),
     org: OrgSchema.default(() => OrgSchema.parse({})),
     createdAt: z.number(),
     updatedAt: z.number(),

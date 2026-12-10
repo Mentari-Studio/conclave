@@ -428,7 +428,10 @@ export function EmojiPicker({ onPick, onClose, label = 'Pick an emoji' }) {
   const follow = () => {
     const s = scroll.current;
     let cur = '';
-    for (const h of s.querySelectorAll('[data-cat]')) if (h.offsetTop <= s.scrollTop + 8) cur = h.dataset.cat;
+    const heads = [...s.querySelectorAll('[data-cat]')];
+    for (const h of heads) if (h.offsetTop <= s.scrollTop + 8) cur = h.dataset.cat;
+    // At the bottom a short last section (Custom) can never reach the top: it is the one in view.
+    if (heads.length && s.scrollTop + s.clientHeight >= s.scrollHeight - 2) cur = heads[heads.length - 1].dataset.cat;
     setCat(cur);
   };
   const cell = (e) => {
@@ -2616,9 +2619,10 @@ export function GlobalHeader({ me, shell, children }) {
 
 /** Counts for the bar's global entries: approvals waiting (Activity), failed tasks (Task board), skills
  * waiting for OK (Skills). Approvals are polled; tasks follow their event; skills load once per mount. */
-function useNavBadges() {
+function useNavBadges(admin = true) {
   const [b, setB] = useState({});
   useEffect(() => {
+    if (!admin) return; // a member has none of these pages
     let live = true;
     const set = (k, v) => live && setB((x) => (x[k] === v ? x : { ...x, [k]: v }));
     // Activity: approvals waiting plus reminders that are due.
@@ -2751,7 +2755,7 @@ function rememberRail(list) {
 
 export function TeamBar({ id, path = '', admin = true }) {
   useReadMarks();
-  const badges = useNavBadges();
+  const badges = useNavBadges(admin);
   const prefs = usePrefs();
   const [list, setList] = useState(cachedRail);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -2957,7 +2961,7 @@ export function TeamBar({ id, path = '', admin = true }) {
           </ul>`
         : null;
     })()}
-    <${StopButton} />
+    ${admin && html`<${StopButton} />`}
   </nav>`;
 }
 
@@ -3655,6 +3659,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
   }, [awaiting, id]);
 
   useEffect(() => {
+    if (!amAdmin) return; // meetings are an admin's
     const load = () => api(`${base}/meetings`).then((r) => r.ok && setMeetings(r.json.data));
     load();
     return subscribe('agent:meeting', ({ meeting }) => meeting.workspace === id && load());
@@ -3782,7 +3787,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
   const rootTask = channel === 'tasks' ? threadMsgs[0]?.taskId : null;
   useEffect(() => {
     setTaskWorker('');
-    if (rootTask) api(`api/tasks/${enc(rootTask)}`).then((r) => r.ok && setTaskWorker(r.json.data.to ?? ''));
+    if (rootTask && amAdmin) api(`api/tasks/${enc(rootTask)}`).then((r) => r.ok && setTaskWorker(r.json.data.to ?? ''));
   }, [rootTask]);
 
   /** The last 100 messages of every channel and DM of this workspace, newest first (Threads, Files). */
@@ -4984,7 +4989,9 @@ export function ChatPage({ id, channel, me, shell, view }) {
                       ? `Message ${dm.name}`
                       : ch?.readOnly
                         ? `Announce in #${chName(channel)} (agents read, never reply)`
-                        : `Message #${chName(channel)}`}
+                        : !amAdmin && !ws.membersWakeAgents
+                          ? `Message #${chName(channel)} (agents answer only admins here)`
+                          : `Message #${chName(channel)}`}
                     wsId=${id}
                     agents=${agents}
                     key=${'c-' + channel}

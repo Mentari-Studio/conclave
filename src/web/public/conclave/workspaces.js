@@ -577,6 +577,11 @@ function OrgChart({ ws, byId }) {
 export function WorkspacePage({ id, onLogoChange }) {
   const { agents, cases, endpoints, ready } = useData();
   const [ws, setWs] = useState(null);
+  // Multi-user (Pro) only: whether members who are not admins may wake this workspace's agents.
+  const [multiUser, setMultiUser] = useState(false);
+  useEffect(() => {
+    api('api/me').then((r) => r.ok && setMultiUser(!!r.json?.data?.multiUser));
+  }, []);
   const [logoDraft, setLogoDraft] = useState(null);
   const [logoBusy, setLogoBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -871,6 +876,24 @@ export function WorkspacePage({ id, onLogoChange }) {
         Refuses all free cloud tiers (OpenRouter, Groq, Google Gemini, NVIDIA Build, OpenCode Zen -free) when starting
         sessions, running tasks or calling models here. Local and paid models still run.
       </p>
+      ${multiUser &&
+      html`<label class="check"
+          ><input
+            type="checkbox"
+            checked=${!!ws.membersWakeAgents}
+            aria-describedby="ws-wake-hint"
+            onChange=${(e) => {
+              const membersWakeAgents = e.currentTarget.checked;
+              setWs({ ...ws, membersWakeAgents });
+              save({ membersWakeAgents }, 'Saved.');
+            }}
+          />
+          Members can ask agents</label
+        >
+        <p id="ws-wake-hint" class="hint">
+          Off: only admins wake this workspace's agents; members' messages are seen but not answered. On: a member's
+          message or mention reaches agents like yours, on this computer's coding agents and AI accounts.
+        </p>`}
       ${(() => {
         const clis = [
           ...new Set(

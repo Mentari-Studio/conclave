@@ -80,6 +80,13 @@ describe('who gets a message', () => {
     expect((await chat.postHuman(ws, { channel: 'general', thread: root.id, text: '@all fyi' }, boss)).to).toEqual([]);
   });
 
+  it('wake: false stores and shows the message but wakes no agent (member without the right)', async () => {
+    const chat = service();
+    const m = await chat.postHuman(ws, { channel: 'general', text: '@coder look' }, boss, { wake: false });
+    expect(m.to).toEqual([]);
+    expect(m.text).toBe('@coder look');
+  });
+
   it('a read-only channel wakes no agent, even one named, and refuses agent posts', async () => {
     const chat = service();
     const ro = { ...ws, channels: [...ws.channels, { id: 'news', topic: '', readOnly: true }] };

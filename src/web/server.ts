@@ -3576,8 +3576,10 @@ export class WebServer extends EventEmitter {
     }
     // Chat: a read mark goes to its own user; a message to the workspace's members (Pro, `chat-access.ts`).
     if (event.startsWith('chat:')) {
-      const d = (data ?? {}) as { user?: unknown; workspace?: unknown };
+      const d = (data ?? {}) as { user?: unknown; workspace?: unknown; message?: { channel?: unknown } };
       if (event === SseEvent.ChatRead && typeof d.user === 'string') return { username: d.user };
+      // An agent DM is the admin's own conversation, never a member's.
+      if (typeof d.message?.channel === 'string' && d.message.channel.startsWith('dm-')) return { adminOnly: true };
       if (typeof d.workspace === 'string') return { users: workspaceAudience(d.workspace) };
       return { adminOnly: true };
     }

@@ -238,11 +238,14 @@ export function createChatService(deps: ChatDeps) {
         priority?: ChatMessage['priority'];
         requestAck?: boolean;
       },
-      author: ChatAuthor
+      author: ChatAuthor,
+      /** wake: false stores and shows the message but hands it to no agent (a member without that right). */
+      opts: { wake?: boolean } = {}
     ): Promise<ChatMessage> {
       const draft = await appendMessage(ws, { ...input, author });
       deps.broadcast(ws, draft);
-      const { agents, worker } = await recipients(ws, draft);
+      const { agents, worker } =
+        opts.wake === false ? { agents: [] as string[], worker: undefined } : await recipients(ws, draft);
       if (worker?.workerSessionId) {
         const rawP = `[Conclave] The user replied in the thread of your task "${worker.title}":\n\n${draft.text}\n\nKeep working on the task; answer in the thread with post_message (channel "tasks", thread "${draft.thread}") if a reply is needed.`;
         const freeWorker = await deps.isFreeTier?.(ws, worker.to, worker.workerSessionId);
