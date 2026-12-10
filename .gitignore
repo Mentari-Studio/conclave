@@ -144,3 +144,9 @@ deploy/android/build/
 deploy/android/app/build/
 deploy/android/local.properties
 *.apk
+
+# Scratch screenshots: never at the repo root or beside the workspace UI (only its own icons are tracked).
+/*.png
+src/web/public/conclave/*.png
+!src/web/public/conclave/favicon.png
+!src/web/public/conclave/logo.png
