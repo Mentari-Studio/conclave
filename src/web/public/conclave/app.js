@@ -364,7 +364,7 @@ function App() {
   else if (path === '/sessions') page = html`<${SessionsPage} />`;
   else if (path === '/computers') page = html`<${ComputersPage} />`;
   else if (path === '/settings') page = html`<${SettingsPage} me=${boot.me} multiUser=${boot.multiUser} />`;
-  else if (path === '/home') page = html`<${Home} />`;
+  else if (path === '/home') page = html`<${Home} admin=${boot.me?.role === 'admin'} />`;
   else page = html`<${MissingPage} />`;
   // Every other signed-in page sits in the same frame as the chat: global header, workspace bar (not while
   // setting up), and a white page that scrolls on its own.

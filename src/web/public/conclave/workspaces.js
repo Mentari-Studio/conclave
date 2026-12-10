@@ -43,9 +43,11 @@ export function caseSlug(name) {
 
 const list = (r) => (Array.isArray(r.json) ? r.json : (r.json?.data ?? []));
 
-function useData() {
+function useData(admin = true) {
   const [d, setD] = useState({ agents: [], cases: [], org: { nodes: {} }, endpoints: [], ready: false });
   useEffect(() => {
+    // A member (multi-user) has none of these: their home is the workspaces they are in.
+    if (!admin) return setD((x) => ({ ...x, ready: true }));
     Promise.all([api('api/agents'), api('api/cases'), api('api/org'), api('api/model-endpoints')]).then(
       ([a, c, o, e]) =>
         setD({
@@ -333,9 +335,9 @@ function NewWorkspace({ agents, cases, org, endpoints, onCancel }) {
 
 // ---------------------------------------------------------------- home
 
-export function Home() {
+export function Home({ admin = true }) {
   useReadMarks();
-  const { agents, cases, org, endpoints, ready } = useData();
+  const { agents, cases, org, endpoints, ready } = useData(admin);
   const [list_, setList] = useState(null);
   const [err, setErr] = useState('');
   const [creating, setCreating] = useState(false);
@@ -345,7 +347,7 @@ export function Home() {
   const [me, setMe] = useState(null);
   const [hideGuide, setHideGuide] = useState(() => localStorage.getItem('conclave-hide-guide') === '1');
   useEffect(() => {
-    api('api/member').then((r) => r.ok && setMember(r.json.data));
+    if (admin) api('api/member').then((r) => r.ok && setMember(r.json.data));
     api('api/conclave/profile').then((r) => r.ok && setMe(r.json.data.profile));
     api('api/workspaces').then((r) => {
       if (!r.ok) return setErr(errorText(r, 'Could not load workspaces.'));
@@ -357,7 +359,7 @@ export function Home() {
           const n = Object.entries(c.json.data.lastTs ?? {}).filter(([ch, ts]) => ts > (marks[ch] ?? 0)).length;
           setUnreadCount((x) => ({ ...x, [w.id]: n }));
         });
-      for (const w of r.json.data)
+      for (const w of admin ? r.json.data : [])
         api(`api/workspaces/${encodeURIComponent(w.id)}/meetings`).then(
           (m) =>
             m.ok &&
@@ -379,9 +381,11 @@ export function Home() {
         <a href=${member.hubUrl}>the hub's page</a> to use them. Keep Conclave running here so the hub can send it work.
       </p>
     </main>`;
-  const create = html`<button class="btn primary create-ws" disabled=${!ready} onClick=${() => setCreating(true)}>
-    + Create a new workspace
-  </button>`;
+  const create =
+    admin &&
+    html`<button class="btn primary create-ws" disabled=${!ready} onClick=${() => setCreating(true)}>
+      + Create a new workspace
+    </button>`;
   const liveCount = Object.values(live).filter(Boolean).length;
   const totalUnread = Object.values(unreadCount).reduce((sum, n) => sum + (n || 0), 0);
   const dismissGuide = () => {
@@ -391,7 +395,7 @@ export function Home() {
   return html`<main class="page home-page">
     <${PageHead}
       title=${`Welcome back${me?.displayName ? `, ${me.displayName}` : ''}`}
-      lead="Open a workspace, or make a new one for another project."
+      lead=${admin ? 'Open a workspace, or make a new one for another project.' : 'Open a workspace to chat.'}
       >${list_?.length > 0 && !creating && create}<//
     >
     ${err && html`<p class="error" role="alert">${err}</p>`}
@@ -408,7 +412,9 @@ export function Home() {
         />`
       : !list_.length &&
         html`<${Empty} title="No workspaces yet" action=${create}>
-          A workspace brings a project folder, agents and chat together.
+          ${admin
+            ? 'A workspace brings a project folder, agents and chat together.'
+            : 'An admin adds you to a workspace; it shows up here.'}
         <//>`)}
     ${list_ &&
     list_.length > 0 &&
@@ -454,7 +460,8 @@ export function Home() {
         })}
       </ul>
     </section>`}
-    ${ready &&
+    ${admin &&
+    ready &&
     list_ &&
     !creating &&
     html`<section class="home-stats" aria-label="Workspace overview">
@@ -483,6 +490,7 @@ export function Home() {
     list_ &&
     !creating &&
     !hideGuide &&
+    admin &&
     html`<section class="quick-guide" aria-label="Quick start guide">
       <div class="quick-guide-head">
         <strong>New to Conclave? Start here in 3 steps</strong>

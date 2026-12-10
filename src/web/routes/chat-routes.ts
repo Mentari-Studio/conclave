@@ -95,6 +95,7 @@ import { isMultiUserMode } from '../../config/multiuser.js';
 import { findUser } from '../../user-store.js';
 import {
   canSeeChannel,
+  isWorkspaceGuest,
   isWorkspaceMember,
   privateChannels,
   registerChatAccessRoutes,
@@ -199,6 +200,12 @@ function visibleOnly<T>(req: FastifyRequest, wsId: string, list: T[], channelOf:
  * they see, or one they uploaded and have not posted yet; never a file of an agent DM or a private channel.
  * Files from before the file table have no record and stay readable by name.
  */
+/** Guests (Pro) only read and post in their channels. */
+function noGuest(req: FastifyRequest, wsId: string, what: string): void {
+  if (isMultiUserMode() && !isAdmin(req) && isWorkspaceGuest(getAuthUser(req).username, wsId))
+    throw new AgentStoreError(`Guests cannot ${what}`, 'forbidden');
+}
+
 function mayUseFile(req: FastifyRequest, wsId: string, name: string): boolean {
   if (!isMultiUserMode() || isAdmin(req)) return true;
   const meta = getChatFileMeta(name);
@@ -233,7 +240,9 @@ const workspaceFolder = (ws: Workspace) => resolveCasePath(ws.caseName);
  * unless an admin allowed members for this workspace (`membersWakeAgents`, owner decision 2026-12-10).
  */
 async function mayWakeAgents(ws: Workspace, username: string, admin?: boolean): Promise<boolean> {
-  if (!isMultiUserMode() || ws.membersWakeAgents) return true;
+  if (!isMultiUserMode()) return true;
+  if (isWorkspaceGuest(username, ws.id)) return false;
+  if (ws.membersWakeAgents) return true;
   return admin ?? (await findUser(username))?.role === 'admin';
 }
 
@@ -618,7 +627,11 @@ export function registerChatRoutes(
         for (const k of Object.keys(lastTs)) if (k.startsWith('dm-')) delete lastTs[k];
         const hidden = new Set(hiddenChannels(req, ws));
         for (const k of hidden) delete lastTs[k];
-        return { success: true, data: { channels: channels.filter((c) => !hidden.has(c.id)), dms: [], lastTs } };
+        const guest = isWorkspaceGuest(getAuthUser(req).username, ws.id);
+        return {
+          success: true,
+          data: { channels: channels.filter((c) => !hidden.has(c.id)), dms: [], lastTs, ...(guest ? { guest } : {}) },
+        };
       }
       return { success: true, data: { channels, dms, lastTs } };
     } catch (err) {
@@ -631,6 +644,7 @@ export function registerChatRoutes(
     try {
       humanOnly(req, 'adds channels');
       const ws = await workspace(req.params.id);
+      noGuest(req, ws.id, 'add channels');
       const ch = NewChannelSchema.parse(req.body ?? {});
       if (ws.channels.some((c) => c.id === ch.id)) throw new AgentStoreError(`#${ch.id} already exists`, 'conflict');
       const next = await updateWorkspace(ws.id, { channels: [...ws.channels, ch] });
@@ -647,6 +661,7 @@ export function registerChatRoutes(
     try {
       humanOnly(req, 'changes channels');
       const ws = await workspace(req.params.id);
+      noGuest(req, ws.id, 'change channels');
       const id = channelParam.parse(req.params.ch);
       const b = z
         .object({

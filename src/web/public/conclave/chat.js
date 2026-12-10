@@ -2027,15 +2027,16 @@ function ChannelNotify({ wsId, ch, label, prefs, onClose }) {
 function WorkspacePeople({ wsId }) {
   const [data, setData] = useState(null);
   const [name, setName] = useState('');
+  const [asGuest, setAsGuest] = useState(false);
   const [err, setErr] = useState('');
   const url = `api/workspaces/${enc(wsId)}/members`;
   useEffect(() => {
     api(url).then((r) => r.ok && setData(r.json.data));
   }, [wsId]);
   if (!data) return null;
-  const change = async (method, who) => {
+  const change = async (method, who, guest) => {
     setErr('');
-    const r = await api(`${url}/${enc(who)}`, { method });
+    const r = await api(`${url}/${enc(who)}`, { method, ...(guest === undefined ? {} : { body: { guest } }) });
     if (!r.ok) return setErr(errorText(r, 'Could not change it.'));
     setData(r.json.data);
     if (method === 'PUT') setName('');
@@ -2046,7 +2047,14 @@ function WorkspacePeople({ wsId }) {
           ${data.members.map(
             (m) =>
               html`<li key=${m.username}>
-                <span class="grow">${m.username}</span>
+                <span class="grow"
+                  >${m.username}${m.guest &&
+                  html` <span class="tag" title="Sees only the channels they are added to">Guest</span>`}</span
+                >
+                ${data.canManage &&
+                html`<button type="button" class="linkish small" onClick=${() => change('PUT', m.username, !m.guest)}>
+                  ${m.guest ? 'Make member' : 'Make guest'}
+                </button>`}
                 ${data.canManage &&
                 html`<button
                   type="button"
@@ -2065,11 +2073,15 @@ function WorkspacePeople({ wsId }) {
       class="row-btns start"
       onSubmit=${(e) => {
         e.preventDefault();
-        if (name.trim()) change('PUT', name.trim());
+        if (name.trim()) change('PUT', name.trim(), asGuest);
       }}
     >
       <label class="sr-only" for="ws-add-person">Username to add</label>
       <input id="ws-add-person" placeholder="Username" value=${name} onInput=${(e) => setName(e.currentTarget.value)} />
+      <label class="check">
+        <input type="checkbox" checked=${asGuest} onChange=${(e) => setAsGuest(e.currentTarget.checked)} />
+        As guest
+      </label>
       <button class="btn small" disabled=${!name.trim()}>Add person</button>
     </form>`}
     ${err && html`<p class="error" role="alert">${err}</p>`}`;
@@ -2086,10 +2098,16 @@ function ChannelAccess({ wsId, ch, onChange }) {
   const url = `api/workspaces/${enc(wsId)}/channels/${enc(ch)}/access`;
   useEffect(() => {
     setData(null);
-    api(url).then((r) => r.ok && setData(r.json.data));
-    api(`api/workspaces/${enc(wsId)}/members`).then((r) => r.ok && setPeople(r.json.data.members));
+    api(url).then((r) => {
+      if (!r.ok) return;
+      setData(r.json.data);
+      if (r.json.data.canManage)
+        api(`api/workspaces/${enc(wsId)}/members`).then((m) => m.ok && setPeople(m.json.data.members));
+    });
   }, [wsId, ch]);
-  if (!data || (!data.private && !data.canManage) || ch === 'general' || ch === 'tasks') return null;
+  if (!data || (!data.private && !data.canManage)) return null;
+  const open = ch === 'general' || ch === 'tasks';
+  const guests = people.filter((m) => m.guest);
   const send = async (path, opts) => {
     setErr('');
     const r = await api(url + path, opts);
@@ -2098,6 +2116,31 @@ function ChannelAccess({ wsId, ch, onChange }) {
     onChange?.();
   };
   const inIt = new Set(data.members);
+  const seat = (m) =>
+    html`<li key=${m.username}>
+      <label class="check grow">
+        <input
+          type="checkbox"
+          checked=${inIt.has(m.username)}
+          onChange=${(e) => send('/' + enc(m.username), { method: e.currentTarget.checked ? 'PUT' : 'DELETE' })}
+        />
+        ${m.username}${m.guest && ' (guest)'}
+      </label>
+    </li>`;
+  // An open channel: every member sees it; the admin picks which guests do.
+  if (!data.private)
+    return html`${guests.length > 0 &&
+    html`<h4>Guests in this channel</h4>
+      <ul class="ch-members">
+        ${guests.map(seat)}
+      </ul>`}
+    ${!open && html`<h4>Private channel</h4>`}
+    ${!open &&
+    html`<label class="check">
+      <input type="checkbox" checked=${false} onChange=${() => send('', { method: 'PUT', body: { private: true } })} />
+      Only the people I pick (and admins) see it
+    </label>`}
+    ${err && html`<p class="error" role="alert">${err}</p>`}`;
   return html`<h4>Private channel</h4>
     ${data.canManage &&
     html`<label class="check">
@@ -2112,20 +2155,7 @@ function ChannelAccess({ wsId, ch, onChange }) {
     (data.canManage
       ? people.length
         ? html`<ul class="ch-members">
-            ${people.map(
-              (m) =>
-                html`<li key=${m.username}>
-                  <label class="check grow">
-                    <input
-                      type="checkbox"
-                      checked=${inIt.has(m.username)}
-                      onChange=${(e) =>
-                        send('/' + enc(m.username), { method: e.currentTarget.checked ? 'PUT' : 'DELETE' })}
-                    />
-                    ${m.username}
-                  </label>
-                </li>`
-            )}
+            ${people.map(seat)}
           </ul>`
         : html`<p class="meta">Add people to the workspace first.</p>`
       : html`<p class="meta">Only its members see it: ${data.members.join(', ')}.</p>`)}
@@ -2147,8 +2177,9 @@ function ChannelInfo({ ch, wsId, agents, wsAgents, status, c, onClose }) {
         : html`<p class="meta">No topic yet.</p>`}
       ${!ch.archived &&
       html`<div class="row-btns start">
-        <button type="button" class="btn small" onClick=${c.editTopic}>Edit topic</button>
-        <button type="button" class="btn small" onClick=${c.rename}>Rename</button>
+        ${!c.guest &&
+        html`<button type="button" class="btn small" onClick=${c.editTopic}>Edit topic</button>
+          <button type="button" class="btn small" onClick=${c.rename}>Rename</button>`}
         <button type="button" class="btn small" onClick=${c.toggleMute}>${c.muted ? 'Unmute' : 'Mute'}</button>
       </div>`}
       <h4>Members (${wsAgents.length} agents and you)</h4>
@@ -2169,7 +2200,7 @@ function ChannelInfo({ ch, wsId, agents, wsAgents, status, c, onClose }) {
       html`<a class="btn small" href=${`${BASE}w/${enc(wsId)}/settings`} onClick=${link(`/w/${enc(wsId)}/settings`)}
         >Add or remove agents</a
       >`}
-      <${WorkspacePeople} wsId=${wsId} />
+      ${!c.guest && html`<${WorkspacePeople} wsId=${wsId} />`}
       ${!ch.id.startsWith('dm-') && html`<${ChannelAccess} wsId=${wsId} ch=${ch.id} onChange=${c.reload} />`}
       <h4>In this channel</h4>
       <div class="row-btns start">
@@ -3631,6 +3662,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
   const thread = side?.kind === 'thread' ? side.id : null;
   const meName = me?.username ?? '';
   const amAdmin = me?.role === 'admin'; // a member in a multi-user (Pro) build only uses the chat
+  const guest = !!lists.guest; // Pro: a guest only reads and posts in the channels they are added to
 
   const toast = (t) => {
     setNote(t);
@@ -4676,8 +4708,8 @@ export function ChatPage({ id, channel, me, shell, view }) {
                     })}
                   onDelete=${() => putSb({ categories: sb.categories.filter((k) => k.id !== g.cat.id) })}
                 />`}
-                newLabel=${g.key === 'channels' ? 'Add channel' : undefined}
-                onNew=${g.key === 'channels' ? () => setAdding(true) : undefined}
+                newLabel=${g.key === 'channels' && !guest ? 'Add channel' : undefined}
+                onNew=${g.key === 'channels' && !guest ? () => setAdding(true) : undefined}
               >
                 <ul class="side-list">
                   ${g.ids.map((x) => render(x, g.key))}
@@ -4685,23 +4717,25 @@ export function ChatPage({ id, channel, me, shell, view }) {
                 </ul>
                 ${g.key === 'channels' &&
                 !unreadsOnly &&
-                html`${adding
-                    ? html`<form class="side-add" onSubmit=${addChannel}>
-                        <label class="sr-only" for="new-ch">New channel name</label>
-                        <input
-                          id="new-ch"
-                          value=${newCh}
-                          placeholder="design"
-                          pattern="[a-z0-9][a-z0-9\\-]{0,39}"
-                          title="Lowercase letters, digits and dashes"
-                          onInput=${(e) => setNewCh(e.currentTarget.value)}
-                          required
-                        />
-                        <button class="btn">Add</button>
-                      </form>`
-                    : html`<button class="side-btn" onClick=${() => setAdding(true)}>
-                        <span class="hash" aria-hidden="true">+</span>Add channel
-                      </button>`}
+                html`${guest
+                    ? null
+                    : adding
+                      ? html`<form class="side-add" onSubmit=${addChannel}>
+                          <label class="sr-only" for="new-ch">New channel name</label>
+                          <input
+                            id="new-ch"
+                            value=${newCh}
+                            placeholder="design"
+                            pattern="[a-z0-9][a-z0-9\\-]{0,39}"
+                            title="Lowercase letters, digits and dashes"
+                            onInput=${(e) => setNewCh(e.currentTarget.value)}
+                            required
+                          />
+                          <button class="btn">Add</button>
+                        </form>`
+                      : html`<button class="side-btn" onClick=${() => setAdding(true)}>
+                          <span class="hash" aria-hidden="true">+</span>Add channel
+                        </button>`}
                   <button class="side-btn" onClick=${() => setBrowse(true)}>
                     <span class="hash" aria-hidden="true">⌕</span>Browse channels
                   </button>`}
@@ -4793,6 +4827,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
                     </button>
                     ${ch &&
                     !ch.archived &&
+                    !guest &&
                     html`<button type="button" role="menuitem" onClick=${() => renameChannel(channel)}>
                         Rename channel…
                       </button>
@@ -4852,6 +4887,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
                       ? html`<span class="ch-topic">${inline(ch.topic, agents, meName)}</span>`
                       : ch &&
                         !ch.archived &&
+                        !guest &&
                         html`<button type="button" class="linkish small" onClick=${() => editTopic(channel)}>
                           Add a topic
                         </button>`}
@@ -4977,9 +5013,10 @@ export function ChatPage({ id, channel, me, shell, view }) {
                           onClick=${link(`/w/${enc(id)}/settings`)}
                           >Add agents</a
                         >`}
-                        <button type="button" class="btn small" onClick=${() => editTopic(channel)}>
+                        ${!guest &&
+                        html`<button type="button" class="btn small" onClick=${() => editTopic(channel)}>
                           ${ch?.topic ? 'Edit topic' : 'Set a topic'}
-                        </button>
+                        </button>`}
                       </div>`}
                       ${!dm &&
                       !ch?.archived &&
@@ -5048,7 +5085,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
                       ? `Message ${dm.name}`
                       : ch?.readOnly
                         ? `Announce in #${chName(channel)} (agents read, never reply)`
-                        : !amAdmin && !ws.membersWakeAgents
+                        : !amAdmin && (guest || !ws.membersWakeAgents)
                           ? `Message #${chName(channel)} (agents answer only admins here)`
                           : `Message #${chName(channel)}`}
                     wsId=${id}
@@ -5088,6 +5125,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
           c=${{
             me: meName,
             admin: amAdmin,
+            guest,
             muted: muted(channel),
             editTopic: () => editTopic(channel),
             rename: () => renameChannel(channel),

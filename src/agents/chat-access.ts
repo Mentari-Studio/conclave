@@ -24,6 +24,14 @@ export function workspaceAudience(_wsId: string): string[] {
   return [];
 }
 
+/**
+ * Is `username` a guest of workspace `wsId` (Pro)? A guest sees only the channels they are added to, never
+ * creates or changes channels and never wakes agents.
+ */
+export function isWorkspaceGuest(_username: string, _wsId: string): boolean {
+  return false;
+}
+
 /** May this non-admin member see channel `channel` (Pro: private channels)? Asked only in multi-user mode. */
 export function canSeeChannel(_viewer: ChatViewer, _wsId: string, _channel: string): boolean {
   return true;
