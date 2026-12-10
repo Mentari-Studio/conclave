@@ -2491,6 +2491,7 @@ const SETTINGS = [
   'Notifications',
   'Custom emoji',
   'Groups',
+  'Email server',
   'License',
   'Audit log',
   'Setup',
@@ -3087,6 +3088,167 @@ function GroupsSettings() {
     </section>`;
 }
 
+/** Pro: email for mentions while away. Shows nothing where the build has no email (Community Edition). */
+function MailMe() {
+  const [m] = useApi('api/mail/me');
+  const [v, setV] = useState(null);
+  const action = usePageAction();
+  if (!m || m.error || !m.available) return null;
+  const cur = v ?? { email: m.email, enabled: m.enabled };
+  const save = (e) => {
+    e.preventDefault();
+    action.run('Saving…', async () => {
+      const r = await actionRequest('api/mail/me', { method: 'PUT', body: cur }, 'Try saving again.');
+      setV({ email: r.json.data.email, enabled: r.json.data.enabled });
+      return cur.enabled ? 'Saved. Mentions you miss will be emailed.' : 'Saved.';
+    });
+  };
+  return html`<form class="panel stack" onSubmit=${save}>
+    <h2>Email</h2>
+    <p class="hint">
+      When Conclave is closed on all your devices, mentions you have not read after 10 minutes are emailed to you,
+      several at once in one email.
+    </p>
+    ${!m.ready && html`<p class="hint">An admin has not set up the email server yet, so nothing is sent.</p>`}
+    <div class="field">
+      <label for="mail-me">Your email address</label>
+      <input
+        id="mail-me"
+        type="email"
+        maxlength="320"
+        autocomplete="email"
+        value=${cur.email}
+        onInput=${(e) => setV({ ...cur, email: e.currentTarget.value })}
+      />
+    </div>
+    <label class="radio"
+      ><input
+        type="checkbox"
+        checked=${cur.enabled}
+        onChange=${(e) => setV({ ...cur, enabled: e.currentTarget.checked })}
+      />
+      Email me mentions while I'm away</label
+    >
+    <div class="pg-actions">
+      <button class="btn primary" disabled=${!!action.busy || (cur.enabled && !cur.email.trim())}>Save</button>
+    </div>
+    <${ActionStatus} action=${action} />
+  </form>`;
+}
+
+const SMTP0 = { host: '', port: 587, security: 'starttls', username: '', password: '', from: '', siteUrl: '' };
+
+/** Pro, admin: the SMTP server mention emails go out through. */
+function MailServerSettings() {
+  const [d] = useApi('api/mail/smtp');
+  const [v, setV] = useState(null);
+  const action = usePageAction();
+  if (!d || d.error) return loading(d) || failed(d);
+  const cur = v ?? { ...SMTP0, siteUrl: new URL(BASE, location.origin).href, ...(d ?? {}), password: '' };
+  const set = (k, num) => (e) => setV({ ...cur, [k]: num ? Number(e.currentTarget.value) : e.currentTarget.value });
+  const body = () => {
+    const { hasPassword, last, ...rest } = cur;
+    return rest;
+  };
+  const save = (e) => {
+    e.preventDefault();
+    action.run('Saving…', async () => {
+      await actionRequest('api/mail/smtp', { method: 'PUT', body: body() }, 'Try saving again.');
+      setV({ ...cur, password: '', hasPassword: cur.hasPassword || !!cur.password });
+      return 'Saved.';
+    });
+  };
+  const test = () =>
+    action.run('Sending…', async () => {
+      const r = await actionRequest('api/mail/test', { method: 'POST' }, 'Check the settings.');
+      return `Sent a test email to ${r.json.data.to}.`;
+    });
+  const last = d?.last;
+  const field = (id, label, input, hint) =>
+    html`<div class="field">
+      <label for=${id}>${label}</label>${input}${hint && html`<p class="hint">${hint}</p>`}
+    </div>`;
+  return html`<p class="meta">
+      People who turn it on in Notifications get mentions they missed by email, through this server.
+    </p>
+    <form class="panel stack" onSubmit=${save}>
+      <h2>Email server (SMTP)</h2>
+      ${field(
+        'smtp-host',
+        'Server',
+        html`<input id="smtp-host" placeholder="smtp.example.com" value=${cur.host} onInput=${set('host')} />`
+      )}
+      <div class="row-btns start">
+        ${field(
+          'smtp-sec',
+          'Security',
+          html`<select id="smtp-sec" value=${cur.security} onChange=${set('security')}>
+            <option value="starttls">STARTTLS (usually port 587)</option>
+            <option value="tls">TLS (usually port 465)</option>
+            <option value="none">None (only for a server on this machine)</option>
+          </select>`
+        )}
+        ${field(
+          'smtp-port',
+          'Port',
+          html`<input
+            id="smtp-port"
+            type="number"
+            min="1"
+            max="65535"
+            value=${cur.port}
+            onInput=${set('port', true)}
+          />`
+        )}
+      </div>
+      ${field(
+        'smtp-user',
+        'Username',
+        html`<input id="smtp-user" autocomplete="off" value=${cur.username} onInput=${set('username')} />`,
+        'Leave empty if the server needs no login.'
+      )}
+      ${field(
+        'smtp-pass',
+        'Password',
+        html`<input
+          id="smtp-pass"
+          type="password"
+          autocomplete="new-password"
+          placeholder=${cur.hasPassword ? 'Saved (type to replace)' : ''}
+          value=${cur.password}
+          onInput=${set('password')}
+        />`,
+        'Stored encrypted. Only sent over TLS or STARTTLS.'
+      )}
+      ${field(
+        'smtp-from',
+        'Send from',
+        html`<input
+          id="smtp-from"
+          type="email"
+          placeholder="conclave@example.com"
+          value=${cur.from}
+          onInput=${set('from')}
+        />`
+      )}
+      ${field(
+        'smtp-site',
+        'Conclave address',
+        html`<input id="smtp-site" type="url" value=${cur.siteUrl} onInput=${set('siteUrl')} />`,
+        'Links in emails open this address.'
+      )}
+      <div class="pg-actions">
+        <button class="btn primary" disabled=${!!action.busy || !cur.host.trim() || !cur.from.trim()}>Save</button>
+        <button type="button" class="btn" disabled=${!!action.busy || !d} onClick=${test}>Send a test email</button>
+      </div>
+      <${ActionStatus} action=${action} />
+      ${last &&
+      html`<p class="hint">
+        Last mention email ${new Date(last.at).toLocaleString()}: ${last.ok ? 'sent' : 'failed: ' + last.error}
+      </p>`}
+    </form>`;
+}
+
 function NotifySettings() {
   const [p] = useApi('api/me/prefs');
   const [v, setV] = useState(null);
@@ -3128,6 +3290,7 @@ function NotifySettings() {
                 Allow desktop notifications
               </button>`}
     </section>
+    <${MailMe} />
     <fieldset class="panel stack" disabled=${!!action.busy}>
       <legend>Notify me about</legend>
       ${Object.entries(levels).map(
@@ -3399,14 +3562,17 @@ function AuditLogSettings() {
 const SETTINGS_GROUPS = [
   ['You', ['Your profile', 'Appearance', 'Notifications', 'Custom emoji']],
   ['AI & Agents', ['AI Engines', 'Models', 'Meetings', 'Computers']],
-  ['Workspace & Admin', ['Safety', 'Remote access', 'Backups', 'Announcement', 'Groups', 'License', 'Audit log']],
+  [
+    'Workspace & Admin',
+    ['Safety', 'Remote access', 'Backups', 'Announcement', 'Groups', 'Email server', 'License', 'Audit log'],
+  ],
   ['System', ['Setup']],
 ];
 
 export function SettingsPage({ me, multiUser }) {
   // A non-admin (multi-user, Pro) only has their own settings; the rest are admin routes.
   const visible = SETTINGS.filter((t) =>
-    t === 'Audit log' || t === 'Groups'
+    t === 'Audit log' || t === 'Groups' || t === 'Email server'
       ? multiUser && me.role === 'admin'
       : me.role === 'admin' || ['Your profile', 'Appearance', 'Notifications'].includes(t)
   );
@@ -3473,6 +3639,7 @@ export function SettingsPage({ me, multiUser }) {
       ${tab === 'Notifications' && html`<${NotifySettings} />`} ${tab === 'License' && html`<${LicenseSettings} />`}
       ${tab === 'Audit log' && html`<${AuditLogSettings} />`}
       ${tab === 'Custom emoji' && html`<${CustomEmojiSettings} />`} ${tab === 'Groups' && html`<${GroupsSettings} />`}
+      ${tab === 'Email server' && html`<${MailServerSettings} />`}
       ${tab === 'Setup' && me.role !== 'admin' && html`<p class="hint">Only an admin can open setup.</p>`}
     </main>
   </div>`;

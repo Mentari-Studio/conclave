@@ -43,6 +43,8 @@ export interface ChatDeps {
   alive(sessionId: string): boolean;
   working(sessionId: string): boolean;
   broadcast(ws: Workspace, message: ChatMessage): void;
+  /** True while the person has the app open (Pro: mention emails go only to people who are away). */
+  online?(username: string): boolean;
   /** True when this agent/session runs on a free cloud tier (scrub secrets and sensitive attachments). */
   isFreeTier?(ws: Workspace, agentId: string, sessionId?: string): Promise<boolean>;
   now?(): number;
@@ -322,6 +324,9 @@ export function createChatService(deps: ChatDeps) {
 
     /** Wake any `waitIdle` waiter for `sessionId` immediately when it becomes idle. */
     notifyIdle,
+
+    /** Whether a person has the app open right now (false when the server cannot tell). */
+    online: (username: string) => deps.online?.(username) ?? false,
 
     /** For tests and the agent panel: the chat session of an agent in a workspace. */
     sessionOf: (wsId: string, agentId: string) => getSession(`${wsId}:${agentId}`)?.id,

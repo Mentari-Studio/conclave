@@ -1739,6 +1739,7 @@ export class WebServer extends EventEmitter {
         },
         working: (id) => !!this.sessions.get(id)?.isWorking,
         broadcast: (ws, message) => this.broadcast(SseEvent.ChatMessage, { workspace: ws.id, message }),
+        online: (username) => this.sse.isUserConnected(username),
       });
       const notify = rt.deps.notify;
       rt.deps.notify = (task, change) => {

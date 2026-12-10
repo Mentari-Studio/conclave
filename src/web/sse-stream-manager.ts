@@ -159,6 +159,12 @@ export class SseStreamManager {
     }
   }
 
+  /** True while this user has a live event stream open (multi-user; a single-user client carries no name). */
+  isUserConnected(username: string): boolean {
+    for (const id of this.sseClientIdentity.values()) if (id.username === username) return true;
+    return false;
+  }
+
   removeClient(reply: FastifyReply): void {
     this.sseClients.delete(reply);
     this.remoteSseClients.delete(reply);
