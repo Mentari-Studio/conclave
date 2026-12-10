@@ -24,5 +24,20 @@ export function workspaceAudience(_wsId: string): string[] {
   return [];
 }
 
+/** May this non-admin member see channel `channel` (Pro: private channels)? Asked only in multi-user mode. */
+export function canSeeChannel(_viewer: ChatViewer, _wsId: string, _channel: string): boolean {
+  return true;
+}
+
+/** The non-admin users who receive one channel's live events. */
+export function channelAudience(wsId: string, _channel: string): string[] {
+  return workspaceAudience(wsId);
+}
+
+/** The workspace's private channels (Pro), to mark them in the channel list. */
+export function privateChannels(_wsId: string): string[] {
+  return [];
+}
+
 /** Routes the Pro build adds (members, invites). None in Community Edition. */
 export function registerChatAccessRoutes(_app: FastifyInstance): void {}

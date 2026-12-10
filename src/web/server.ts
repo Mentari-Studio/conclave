@@ -27,7 +27,7 @@
  * @module web/server
  */
 
-import { workspaceAudience } from '../agents/chat-access.js';
+import { channelAudience, workspaceAudience } from '../agents/chat-access.js';
 import { createConclaveRuntime, internalAuthHeaders } from './delegation-deps.js';
 import { createMemberClient } from '../agents/member-client.js';
 import Fastify, { FastifyInstance, FastifyReply } from 'fastify';
@@ -3580,7 +3580,13 @@ export class WebServer extends EventEmitter {
       if (event === SseEvent.ChatRead && typeof d.user === 'string') return { username: d.user };
       // An agent DM is the admin's own conversation, never a member's.
       if (typeof d.message?.channel === 'string' && d.message.channel.startsWith('dm-')) return { adminOnly: true };
-      if (typeof d.workspace === 'string') return { users: workspaceAudience(d.workspace) };
+      if (typeof d.workspace === 'string')
+        return {
+          users:
+            typeof d.message?.channel === 'string'
+              ? channelAudience(d.workspace, d.message.channel)
+              : workspaceAudience(d.workspace),
+        };
       return { adminOnly: true };
     }
     // Layout payloads contain only trusted routing metadata. Route them to that

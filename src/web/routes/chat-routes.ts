@@ -92,7 +92,12 @@ import { getProfile } from '../conclave-profile.js';
 import { getAuthUser, isAdmin, requireAdmin } from '../route-helpers.js';
 import { isMultiUserMode } from '../../config/multiuser.js';
 import { findUser } from '../../user-store.js';
-import { isWorkspaceMember, registerChatAccessRoutes } from '../../agents/chat-access.js';
+import {
+  canSeeChannel,
+  isWorkspaceMember,
+  privateChannels,
+  registerChatAccessRoutes,
+} from '../../agents/chat-access.js';
 import {
   SavedRefSchema,
   UserStatusSchema,
@@ -166,17 +171,33 @@ const NewChannelSchema = z
 function chatGate(req: FastifyRequest, reply: FastifyReply): boolean {
   if (!isMultiUserMode() || isAdmin(req)) return true;
   const id = (req.params as { id?: string }).id;
-  // An agent DM is the admin's own conversation: a member never opens one (see `withoutDms`).
+  // An agent DM is the admin's own conversation: a member never opens one (see `visibleOnly`).
   const ch = (req.params as { ch?: string }).ch ?? (req.query as { channel?: string }).channel;
   if (ch?.startsWith('dm-')) return agentGate(req, reply);
-  if (req.authUser && id && isWorkspaceMember(req.authUser, id)) return true;
+  // A private channel (Pro) opens only for its members.
+  if (req.authUser && id && isWorkspaceMember(req.authUser, id) && (!ch || canSeeChannel(req.authUser, id, ch)))
+    return true;
   return agentGate(req, reply);
 }
 
-/** What a member gets from a list: everything but agent DMs, which are the admin's. Admins get it all. */
-function withoutDms<T>(req: FastifyRequest, list: T[], channelOf: (x: T) => string | undefined): T[] {
+/**
+ * What a member gets from a list: no agent DMs (the admin's) and no private channel they are not in (Pro).
+ * Admins get it all.
+ */
+function visibleOnly<T>(req: FastifyRequest, wsId: string, list: T[], channelOf: (x: T) => string | undefined): T[] {
   if (!isMultiUserMode() || isAdmin(req)) return list;
-  return list.filter((x) => !channelOf(x)?.startsWith('dm-'));
+  const viewer = getAuthUser(req);
+  return list.filter((x) => {
+    const ch = channelOf(x);
+    return !ch || (!ch.startsWith('dm-') && canSeeChannel(viewer, wsId, ch));
+  });
+}
+
+/** Channels of the workspace a member may not see: counted as muted so they add no badge. */
+function hiddenChannels(req: FastifyRequest, ws: Workspace): string[] {
+  if (!isMultiUserMode() || isAdmin(req)) return [];
+  const viewer = getAuthUser(req);
+  return ws.channels.filter((c) => !canSeeChannel(viewer, ws.id, c.id)).map((c) => c.id);
 }
 
 /** The caller's own state (`/api/me/*`, read marks, mentions, emoji to look at): any signed-in user. */
@@ -288,7 +309,10 @@ export function registerChatRoutes(
       const sb = prefsOf(user).sidebar ?? {};
       for (const ws of await listWorkspaces()) {
         if (isMultiUserMode() && !isAdmin(req) && !isWorkspaceMember(getAuthUser(req), ws.id)) continue;
-        out[ws.id] = await mentionCount(ws.id, user, marks[ws.id] ?? {}, sb[ws.id]?.muted);
+        out[ws.id] = await mentionCount(ws.id, user, marks[ws.id] ?? {}, [
+          ...(sb[ws.id]?.muted ?? []),
+          ...hiddenChannels(req, ws),
+        ]);
       }
       return { success: true, data: out };
     } catch (err) {
@@ -302,7 +326,7 @@ export function registerChatRoutes(
       const ws = await workspace(req.params.id);
       const limit = req.query.limit ? z.coerce.number().int().min(1).max(200).parse(req.query.limit) : 50;
       const list = await mentionsOf(ws.id, getAuthUser(req).username, limit);
-      return { success: true, data: withoutDms(req, list, (m) => m.channel) };
+      return { success: true, data: visibleOnly(req, ws.id, list, (m) => m.channel) };
     } catch (err) {
       return agentErrorReply(reply, err);
     }
@@ -502,7 +526,7 @@ export function registerChatRoutes(
       const limit = req.query.limit ? z.coerce.number().int().min(1).max(100).parse(req.query.limit) : 30;
       const user = getAuthUser(req).username;
       const list = await repliesForUser(ws.id, user, limit, prefsOf(user).follows?.[ws.id]);
-      return { success: true, data: withoutDms(req, list, (m) => m.channel) };
+      return { success: true, data: visibleOnly(req, ws.id, list, (m) => m.channel) };
     } catch (err) {
       return agentErrorReply(reply, err);
     }
@@ -533,8 +557,9 @@ export function registerChatRoutes(
       const limit = req.query.limit ? z.coerce.number().int().min(1).max(200).parse(req.query.limit) : 50;
       return {
         success: true,
-        data: withoutDms(
+        data: visibleOnly(
           req,
+          ws.id,
           await threadsForUser(ws.id, user, prefsOf(user).follows?.[ws.id], threadMarksOf(user, ws.id), limit),
           (t) => t.root.channel
         ),
@@ -571,11 +596,15 @@ export function registerChatRoutes(
         })
       );
       const lastTs = await channelLastTs(ws.id);
+      const priv = new Set(privateChannels(ws.id));
+      const channels = ws.channels.map((c) => (priv.has(c.id) ? { ...c, private: true } : c));
       if (isMultiUserMode() && !isAdmin(req)) {
         for (const k of Object.keys(lastTs)) if (k.startsWith('dm-')) delete lastTs[k];
-        return { success: true, data: { channels: ws.channels, dms: [], lastTs } };
+        const hidden = new Set(hiddenChannels(req, ws));
+        for (const k of hidden) delete lastTs[k];
+        return { success: true, data: { channels: channels.filter((c) => !hidden.has(c.id)), dms: [], lastTs } };
       }
-      return { success: true, data: { channels: ws.channels, dms, lastTs } };
+      return { success: true, data: { channels, dms, lastTs } };
     } catch (err) {
       return agentErrorReply(reply, err);
     }
@@ -851,8 +880,9 @@ export function registerChatRoutes(
         });
         return {
           success: true,
-          data: withoutDms(
+          data: visibleOnly(
             req,
+            ws.id,
             await searchMessages(
               ws.id,
               p.words,
@@ -1013,7 +1043,7 @@ export function registerChatRoutes(
         const ws = await workspace(req.params.id);
         const ch = req.query.channel ? channelParam.parse(req.query.channel) : undefined;
         const limit = req.query.limit ? z.coerce.number().int().min(1).max(200).parse(req.query.limit) : 100;
-        return { success: true, data: withoutDms(req, listWorkspaceFiles(ws.id, ch, limit), (f) => f.channel) };
+        return { success: true, data: visibleOnly(req, ws.id, listWorkspaceFiles(ws.id, ch, limit), (f) => f.channel) };
       } catch (err) {
         return agentErrorReply(reply, err);
       }

@@ -2075,6 +2075,63 @@ function WorkspacePeople({ wsId }) {
     ${err && html`<p class="error" role="alert">${err}</p>`}`;
 }
 
+/**
+ * Who may see this channel (Pro: private channels). Shows nothing in Community Edition, where the route does not
+ * exist. An admin makes the channel private and picks its people from the workspace's members.
+ */
+function ChannelAccess({ wsId, ch, onChange }) {
+  const [data, setData] = useState(null);
+  const [people, setPeople] = useState([]);
+  const [err, setErr] = useState('');
+  const url = `api/workspaces/${enc(wsId)}/channels/${enc(ch)}/access`;
+  useEffect(() => {
+    setData(null);
+    api(url).then((r) => r.ok && setData(r.json.data));
+    api(`api/workspaces/${enc(wsId)}/members`).then((r) => r.ok && setPeople(r.json.data.members));
+  }, [wsId, ch]);
+  if (!data || (!data.private && !data.canManage) || ch === 'general' || ch === 'tasks') return null;
+  const send = async (path, opts) => {
+    setErr('');
+    const r = await api(url + path, opts);
+    if (!r.ok) return setErr(errorText(r, 'Could not change it.'));
+    setData(r.json.data);
+    onChange?.();
+  };
+  const inIt = new Set(data.members);
+  return html`<h4>Private channel</h4>
+    ${data.canManage &&
+    html`<label class="check">
+      <input
+        type="checkbox"
+        checked=${data.private}
+        onChange=${(e) => send('', { method: 'PUT', body: { private: e.currentTarget.checked } })}
+      />
+      Only the people below (and admins) see it
+    </label>`}
+    ${data.private &&
+    (data.canManage
+      ? people.length
+        ? html`<ul class="ch-members">
+            ${people.map(
+              (m) =>
+                html`<li key=${m.username}>
+                  <label class="check grow">
+                    <input
+                      type="checkbox"
+                      checked=${inIt.has(m.username)}
+                      onChange=${(e) =>
+                        send('/' + enc(m.username), { method: e.currentTarget.checked ? 'PUT' : 'DELETE' })}
+                    />
+                    ${m.username}
+                  </label>
+                </li>`
+            )}
+          </ul>`
+        : html`<p class="meta">Add people to the workspace first.</p>`
+      : html`<p class="meta">Only its members see it: ${data.members.join(', ')}.</p>`)}
+    ${err && html`<p class="error" role="alert">${err}</p>`}`;
+}
+
 /** The channel's info panel: name, handle, topic, members (the workspace's agents), and its actions. */
 function ChannelInfo({ ch, wsId, agents, wsAgents, status, c, onClose }) {
   return html`<${SidePanel} title="Info" sub=${'#' + (ch.name ?? ch.id)} onClose=${onClose}>
@@ -2113,6 +2170,7 @@ function ChannelInfo({ ch, wsId, agents, wsAgents, status, c, onClose }) {
         >Add or remove agents</a
       >`}
       <${WorkspacePeople} wsId=${wsId} />
+      ${!ch.id.startsWith('dm-') && html`<${ChannelAccess} wsId=${wsId} ch=${ch.id} onChange=${c.reload} />`}
       <h4>In this channel</h4>
       <div class="row-btns start">
         <button type="button" class="btn small" onClick=${c.openPins}>Pinned messages</button>
@@ -4178,6 +4236,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
     /></span>`;
   const hashIcon = html`<span class="hash" aria-hidden="true">#</span>`;
   const archivedIcon = html`<span class="hash" aria-hidden="true">🗄</span>`;
+  const lockIcon = html`<span class="hash" title="Private channel" aria-label="Private">🔒</span>`;
   // Where each item sits: favorites, else a category of the user's, else Channels / Direct messages.
   const visibleCh = lists.channels.filter((x) => x.id === channel || (!x.archived && !sb.left.includes(x.id)));
   const catOf = (x) => sb.categories.find((k) => k.items.includes(x));
@@ -4200,7 +4259,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
     const d = lists.dms.find((y) => y.id === x);
     if (d) return item(d.id, d.name, dmIcon(d), agents.get(d.agentId)?.preferredCli, skey);
     const ch = lists.channels.find((y) => y.id === x);
-    return item(x, ch?.name ?? x, ch?.archived ? archivedIcon : hashIcon, null, skey);
+    return item(x, ch?.name ?? x, ch?.archived ? archivedIcon : ch?.private ? lockIcon : hashIcon, null, skey);
   };
   const free = (x) => !favs.includes(x) && !catOf(x);
   const groups = [
@@ -5041,6 +5100,8 @@ export function ChatPage({ id, channel, me, shell, view }) {
             canArchive: sideApi.canArchive(channel),
             archive: () => setArchived(channel, true),
             unarchive: () => setArchived(channel, false),
+            reload: () =>
+              api(`${base}/channels`).then((r) => r.ok && setLists((l) => ({ ...l, channels: r.json.data.channels }))),
           }}
           onClose=${() => setSide(null)}
         />`}
