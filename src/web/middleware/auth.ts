@@ -401,6 +401,9 @@ export const CONCLAVE_PUBLIC_ROUTES: ReadonlySet<string> = new Set([
   'GET /api/auth/sso/callback',
   // Pro: incoming webhooks. The secret is the path; the route checks it (no route here in Community Edition).
   'POST /hooks/:key',
+  // Pro: bot accounts. The route checks the bot's bearer token itself (no route here in Community Edition).
+  'GET /api/bot/channels/:ch/messages',
+  'POST /api/bot/channels/:ch/messages',
 ]);
 
 export function isConclavePublic(req: FastifyRequest): boolean {

@@ -754,6 +754,165 @@ function OutgoingWebhooks({ ws }) {
   </section>`;
 }
 
+/** Custom slash commands (Pro): `/name` in this workspace calls a URL. Admins only; nothing in Community Edition. */
+function SlashCommands({ ws }) {
+  const [cmds, setCmds] = useState(null);
+  const [f, setF] = useState({ trigger: '', url: '', description: '', hint: '' });
+  const [err, setErr] = useState('');
+  const url = `api/workspaces/${encodeURIComponent(ws.id)}/commands`;
+  useEffect(() => {
+    api(url).then((r) => r.ok && r.json.data.canManage && setCmds(r.json.data.commands));
+  }, [ws.id]);
+  if (!cmds) return null;
+  const set = (k) => (e) => setF({ ...f, [k]: e.currentTarget.value });
+  const add = async (e) => {
+    e.preventDefault();
+    setErr('');
+    const r = await api(url, { method: 'POST', body: f });
+    if (!r.ok) return setErr(errorText(r, 'Could not make it.'));
+    setCmds([...cmds, r.json.data]);
+    setF({ trigger: '', url: '', description: '', hint: '' });
+  };
+  const del = async (c) => {
+    if (!confirm(`Delete /${c.trigger}?`)) return;
+    const r = await api(`${url}/${encodeURIComponent(c.id)}`, { method: 'DELETE' });
+    if (!r.ok) return setErr(errorText(r, 'Could not delete it.'));
+    setCmds(r.json.data.commands);
+  };
+  return html`<section class="panel stack" aria-labelledby="ws-cmds">
+    <h2 id="ws-cmds">Slash commands</h2>
+    <p class="hint">
+      Typing <code>/name</code> in a channel here sends it, with the rest of the line, to your URL (Mattermost's form
+      fields and the token below). The answer <code>{"text": "..."}</code> is shown only to the person who typed it; add
+      <code>"response_type": "in_channel"</code> to post it in the channel, marked BOT.
+    </p>
+    ${cmds.length > 0 &&
+    html`<ul class="ch-members">
+      ${cmds.map(
+        (c) =>
+          html`<li key=${c.id}>
+            <span class="grow"
+              >/${c.trigger}${c.hint ? ' ' + c.hint : ''}${c.description ? ': ' + c.description : ''}
+              ${' → ' + c.url}<br /><span class="meta">token <code>${c.token}</code></span></span
+            >
+            <button type="button" class="linkish small" onClick=${() => del(c)}>Delete</button>
+          </li>`
+      )}
+    </ul>`}
+    <form class="stack" onSubmit=${add}>
+      <div class="row-btns start">
+        <label class="sr-only" for="cmd-trigger">Command</label>
+        <input id="cmd-trigger" placeholder="/deploy" maxlength="33" value=${f.trigger} onInput=${set('trigger')} />
+        <label class="sr-only" for="cmd-hint">Arguments hint</label>
+        <input id="cmd-hint" placeholder="Hint, e.g. [service]" maxlength="60" value=${f.hint} onInput=${set('hint')} />
+        <label class="sr-only" for="cmd-desc">Description</label>
+        <input
+          id="cmd-desc"
+          class="grow"
+          placeholder="What it does"
+          maxlength="100"
+          value=${f.description}
+          onInput=${set('description')}
+        />
+      </div>
+      <div class="row-btns start">
+        <label class="sr-only" for="cmd-url">Request URL</label>
+        <input
+          id="cmd-url"
+          class="grow"
+          type="url"
+          placeholder="https://example.com/command"
+          value=${f.url}
+          onInput=${set('url')}
+        />
+        <button class="btn" disabled=${!f.trigger.trim() || !f.url.trim()}>Make command</button>
+      </div>
+    </form>
+    ${err && html`<p class="error" role="alert">${err}</p>`}
+  </section>`;
+}
+
+/** Bot accounts (Pro): a token another program uses to read and post here. Nothing in Community Edition. */
+function BotAccounts({ ws }) {
+  const [bots, setBots] = useState(null);
+  const [name, setName] = useState('');
+  const [made, setMade] = useState(null);
+  const [err, setErr] = useState('');
+  const url = `api/workspaces/${encodeURIComponent(ws.id)}/bots`;
+  useEffect(() => {
+    api(url).then((r) => r.ok && setBots(r.json.data));
+  }, [ws.id]);
+  if (!bots) return null;
+  const add = async (e) => {
+    e.preventDefault();
+    setErr('');
+    const r = await api(url, { method: 'POST', body: { name: name.trim() } });
+    if (!r.ok) return setErr(errorText(r, 'Could not make it.'));
+    setMade(r.json.data);
+    setBots([...bots, r.json.data.bot]);
+    setName('');
+  };
+  const del = async (b) => {
+    if (!confirm(`Delete the bot "${b.name}"? Its token stops working at once; its messages stay.`)) return;
+    const r = await api(`${url}/${encodeURIComponent(b.id)}`, { method: 'DELETE' });
+    if (!r.ok) return setErr(errorText(r, 'Could not delete it.'));
+    setBots(r.json.data);
+  };
+  const api_ = new URL(BASE + 'api/bot/channels/general/messages', location.origin).href;
+  return html`<section class="panel stack" aria-labelledby="ws-bots">
+    <h2 id="ws-bots">Bot accounts</h2>
+    <p class="hint">
+      A bot reads and posts in this workspace's channels from another program, marked BOT. It never wakes an agent. Send
+      <code>${'Authorization: Bearer <token>'}</code> to <code>${api_}</code> (GET to read, POST
+      <code>{"text": "..."}</code> to post; any channel in place of general).
+    </p>
+    ${made &&
+    html`<div class="panel stack" role="status">
+      <p><strong>${made.bot.name}</strong>: copy this token now. It is shown only once.</p>
+      <div class="row-btns start">
+        <input
+          class="grow mono"
+          readonly
+          value=${made.token}
+          aria-label="Bot token"
+          onFocus=${(e) => e.currentTarget.select()}
+        />
+        <button type="button" class="btn small" onClick=${() => navigator.clipboard?.writeText(made.token)}>
+          Copy
+        </button>
+        <button type="button" class="btn small" onClick=${() => setMade(null)}>Done</button>
+      </div>
+    </div>`}
+    ${bots.length > 0 &&
+    html`<ul class="ch-members">
+      ${bots.map(
+        (b) =>
+          html`<li key=${b.id}>
+            <span class="grow"
+              >${b.name + ' · '}
+              <span class="meta"
+                >${b.lastUsed ? 'last posted ' + new Date(b.lastUsed).toLocaleString() : 'not used yet'}</span
+              ></span
+            >
+            <button type="button" class="linkish small" onClick=${() => del(b)}>Delete</button>
+          </li>`
+      )}
+    </ul>`}
+    <form class="row-btns start" onSubmit=${add}>
+      <label class="sr-only" for="bot-name">Bot name</label>
+      <input
+        id="bot-name"
+        placeholder="Name, e.g. Release bot"
+        maxlength="60"
+        value=${name}
+        onInput=${(e) => setName(e.currentTarget.value)}
+      />
+      <button class="btn" disabled=${!name.trim()}>Make bot</button>
+    </form>
+    ${err && html`<p class="error" role="alert">${err}</p>`}
+  </section>`;
+}
+
 export function WorkspacePage({ id, onLogoChange }) {
   const { agents, cases, endpoints, ready } = useData();
   const [ws, setWs] = useState(null);
@@ -1185,6 +1344,8 @@ export function WorkspacePage({ id, onLogoChange }) {
 
     <${IncomingWebhooks} ws=${ws} />
     <${OutgoingWebhooks} ws=${ws} />
+    <${SlashCommands} ws=${ws} />
+    <${BotAccounts} ws=${ws} />
 
     <section class="panel danger" aria-labelledby="ws-del">
       <h2 id="ws-del">Delete workspace</h2>

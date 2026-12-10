@@ -1316,13 +1316,15 @@ function Composer({
     if (acOff) return null;
     if (slash && /^\/\w*$/.test(before)) {
       const w = before.slice(1).toLowerCase();
-      const items = SLASH_HELP.filter(([k]) => k.slice(1).startsWith(w)).map(([k, v]) => ({
-        key: k,
-        icon: '/',
-        label: k,
-        sub: v,
-        insert: k.split(' ')[0] + ' ',
-      }));
+      const items = (Array.isArray(slash) ? slash : SLASH_HELP)
+        .filter(([k]) => k.slice(1).startsWith(w))
+        .map(([k, v]) => ({
+          key: k,
+          icon: '/',
+          label: k,
+          sub: v,
+          insert: k.split(' ')[0] + ' ',
+        }));
       return { start: 0, items };
     }
     const m = mentionQuery(text, caret);
@@ -3557,6 +3559,15 @@ export function ChatPage({ id, channel, me, shell, view }) {
   const [msgs, setMsgs] = useState({ messages: [], more: false, loaded: false });
   // Answers to `/` commands: shown in the channel to this user only, never stored (Mattermost's ephemeral posts).
   const [ephemeral, setEphemeral] = useState([]);
+  // Custom slash commands (Pro): an admin's /name that calls a URL. Community Edition lists none.
+  const [commands, setCommands] = useState([]);
+  useEffect(() => {
+    api(`api/workspaces/${enc(id)}/commands`).then((r) => r.ok && setCommands(r.json.data.commands));
+  }, [id]);
+  const slashList = [
+    ...SLASH_HELP,
+    ...commands.map((c) => ['/' + c.trigger + (c.hint ? ' ' + c.hint : ''), c.description || 'custom command']),
+  ];
   const [side, setSide] = useState(null); // { kind: 'thread'|'agent'|'search'|'pins', id?, q? }
   const [threadMsgs, setThreadMsgs] = useState([]);
   const [results, setResults] = useState(null);
@@ -4164,7 +4175,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
   }, [id, channel, pinKey]);
   /** `/` commands typed in a composer. Returns a response when the text was a command (nothing is posted). */
   async function slash(text) {
-    const m = text.match(/^\/(\w+)\s*([\s\S]*)$/);
+    const m = text.match(/^\/([\w-]+)\s*([\s\S]*)$/);
     if (!m) return null;
     const [, cmd, rest] = m;
     const agentArg = () => {
@@ -4181,7 +4192,16 @@ export function ChatPage({ id, channel, me, shell, view }) {
       setEphemeral((e) => [...e, { id: 'eph-' + ts, ts, channel, author, text: t, ephemeral: true }]);
       return { ok: true };
     };
-    if (cmd === 'help') return done(SLASH_HELP.map(([k, v]) => `**${k}** ${v}`).join('\n'));
+    if (cmd === 'help') return done(slashList.map(([k, v]) => `**${k}** ${v}`).join('\n'));
+    if (commands.some((c) => c.trigger === cmd.toLowerCase())) {
+      const r = await api(`${base}/commands/run`, {
+        method: 'POST',
+        body: { command: cmd, text: rest, channel },
+      });
+      if (!r.ok) return r;
+      const out = r.json.data;
+      return out.inChannel || !out.text ? { ok: true } : done(`**${out.name}**: ${out.text}`);
+    }
     if (cmd === 'meeting') return (setMeetOpen(true), { ok: true });
     if (cmd === 'search') {
       setQuery(rest);
@@ -5128,7 +5148,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
                       if (last) setEditId(last.id);
                     }}
                     channels=${lists.channels.map((x) => x.id)}
-                    slash=${true}
+                    slash=${slashList}
                     onSend=${(text, files, o) => send({ text, ...(files.length ? { files } : {}), ...o })}
                   />`}`}
             </main>`}

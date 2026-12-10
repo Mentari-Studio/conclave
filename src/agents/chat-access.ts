@@ -61,7 +61,11 @@ export function privateChannels(_wsId: string): string[] {
   return [];
 }
 
-/** Routes the Pro build adds (members, private channels, groups). Here only an empty group list for the page. */
+/**
+ * Routes the Pro build adds (members, private channels, groups, webhooks, commands, bots). Here only the empty
+ * lists the page asks for.
+ */
 export function registerChatAccessRoutes(app: FastifyInstance, _chat?: ChatService): void {
   app.get('/api/groups', async () => ({ success: true, data: { groups: [], canManage: false } }));
+  app.get('/api/workspaces/:id/commands', async () => ({ success: true, data: { commands: [], canManage: false } }));
 }
