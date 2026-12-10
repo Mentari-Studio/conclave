@@ -82,7 +82,7 @@ Click **Start meeting** in a workspace, pick a mode, a topic and who attends:
 | Brainstorm       | Round 1 all at once (so nobody anchors on the first idea), then in turn. |
 | Technical review | In turn; the moderator closes each round.                                |
 | Research         | In turn; the moderator closes each round.                                |
-| Planning         | In turn; ends with decisions.                                            |
+| Planning         | The moderator opens each round with the plan; ends with decisions.       |
 | Debate           | In turn, alternating in the order you list them.                         |
 | Free             | The moderator picks who speaks next.                                     |
 

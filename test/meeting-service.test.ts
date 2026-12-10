@@ -62,6 +62,13 @@ describe('meeting store', () => {
     ]);
     expect(roundOrder({ participants: ['lead', 'ann'], moderator: 'lead', mode: 'free' })).toEqual(['lead', 'ann']);
   });
+  it('moderator opens a planning round, so the plan comes first', () => {
+    expect(roundOrder({ participants: ['ann', 'lead', 'bob'], moderator: 'lead', mode: 'planning' })).toEqual([
+      'lead',
+      'ann',
+      'bob',
+    ]);
+  });
 });
 
 describe('meeting coordinator', () => {

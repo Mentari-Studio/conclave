@@ -3,8 +3,8 @@
  * One row per meeting in conclave.db, written through the shared serialized writer. The coordinator (web/meeting-service.ts) owns timers and delivery.
  *
  * Turn order per mode: standup = one round robin; brainstorm = round 1 all at once, then round
- * robin; review / research / planning / debate = round robin with the moderator closing each
- * round; free = the moderator picks (meeting_next), else round robin.
+ * robin; review / research / debate = round robin with the moderator closing each round; planning =
+ * the moderator opens each round (the plan comes first, the others answer it); free = the moderator picks (meeting_next), else round robin.
  * shortcut: debate is plain round robin in the order the user listed the participants (that is
  * where the sides alternate); add explicit sides if the order is not enough.
  */
@@ -140,10 +140,12 @@ export function makeMeeting(
   };
 }
 
-/** Speaking order for one round: the moderator closes it in the modes where it sums up. */
+/** Speaking order for one round: the moderator opens a planning round and closes the ones where it sums up. */
 export function roundOrder(m: Pick<Meeting, 'participants' | 'moderator' | 'mode'>): string[] {
-  const closes = m.moderator && ['review', 'research', 'planning', 'debate'].includes(m.mode);
-  return closes ? [...m.participants.filter((p) => p !== m.moderator), m.moderator!] : [...m.participants];
+  if (!m.moderator) return [...m.participants];
+  const others = m.participants.filter((p) => p !== m.moderator);
+  if (m.mode === 'planning') return [m.moderator, ...others];
+  return ['review', 'research', 'debate'].includes(m.mode) ? [...others, m.moderator] : [...m.participants];
 }
 
 /** Round 1 of a brainstorm opens every turn at once (independent ideas, no anchoring). */

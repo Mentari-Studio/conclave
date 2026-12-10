@@ -50,7 +50,7 @@ export const MODES = [
   ['brainstorm', 'Brainstorm', 'Round 1 all at once (no anchoring), then in turn.'],
   ['review', 'Technical review', 'In turn; the moderator closes each round.'],
   ['research', 'Research', 'In turn; the moderator closes each round.'],
-  ['planning', 'Planning', 'In turn; ends with decisions.'],
+  ['planning', 'Planning', 'The moderator opens each round with the plan; ends with decisions.'],
   ['debate', 'Debate', 'In turn, alternating in the order you list them.'],
   ['free', 'Free', 'The moderator picks who speaks next.'],
 ];
