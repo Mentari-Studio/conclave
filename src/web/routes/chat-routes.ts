@@ -54,7 +54,7 @@ import {
   updateMessage,
 } from '../../agents/chat-store.js';
 import { withoutSensitive } from '../../agents/sensitive-data.js';
-import { TERMINAL, listTasks } from '../../agents/task-store.js';
+import { TERMINAL, listTasks, runningWorkers } from '../../agents/task-store.js';
 import { ORG_ROOT } from '../../agents/org-store.js';
 import {
   CHANNEL_ID_PATTERN,
@@ -956,6 +956,13 @@ export function registerChatRoutes(
       for (const a of ws.agents) {
         const { alive, working } = chat.sessionState(ws.id, a);
         out[a] = { alive, working };
+      }
+      // An agent working a task (its own worker session) is busy too, not offline.
+      for (const w of runningWorkers(ws.caseName)) {
+        const cur = out[w.agent];
+        if (!cur) continue;
+        const s = chat.liveState(w.sessionId);
+        out[w.agent] = { alive: cur.alive || s.alive, working: cur.working || (s.alive && s.working) };
       }
       return { success: true, data: out };
     } catch (err) {

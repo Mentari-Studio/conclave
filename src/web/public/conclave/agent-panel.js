@@ -56,12 +56,21 @@ function About({ agent, ws, agents }) {
   </dl>`;
 }
 
+/** The agent's terminals here: its chat session and every task it is working on (each its own session). */
 function Terminal({ wsId, agent }) {
   const [st, setSt] = useState(null);
+  const [tasks, setTasks] = useState([]);
+  const [pick, setPick] = useState(null);
   useEffect(() => {
     let stop = false;
-    const load = () =>
+    const load = () => {
       api(`api/workspaces/${enc(wsId)}/agents/${enc(agent.id)}/session`).then((r) => !stop && setSt(data(r)));
+      api('api/tasks').then(
+        (r) =>
+          !stop &&
+          setTasks((data(r) ?? []).filter((t) => t.to === agent.id && t.state === 'running' && t.workerSessionId))
+      );
+    };
     load();
     const t = setInterval(load, 5000);
     return () => {
@@ -70,20 +79,40 @@ function Terminal({ wsId, agent }) {
     };
   }, [wsId, agent.id]);
   if (!st) return html`<p class="hint">Loading…</p>`;
-  if (!st.sessionId)
+  const options = [
+    ...(st.sessionId ? [{ id: st.sessionId, label: 'Chat', working: st.working }] : []),
+    ...tasks.map((t) => ({ id: t.workerSessionId, label: `Task: ${t.title}`, working: true })),
+  ];
+  if (!options.length)
     return html`<p class="hint">
-      ${agent.name} has no chat session in this workspace yet. Send them a message and it starts.
+      ${agent.name} has no chat session or running task in this workspace. Send them a message and it starts.
     </p>`;
+  const cur = options.find((o) => o.id === pick) ?? options.find((o) => o.working) ?? options[0];
   return html`<div class="term-wrap">
+    ${options.length > 1 &&
+    html`<div class="row-btns start" role="group" aria-label="Which terminal">
+      ${options.map(
+        (o) =>
+          html`<button
+            type="button"
+            key=${o.id}
+            class=${'btn small' + (o.id === cur.id ? ' primary' : '')}
+            aria-pressed=${o.id === cur.id}
+            onClick=${() => setPick(o.id)}
+          >
+            ${o.label}
+          </button>`
+      )}
+    </div>`}
     <p class="meta">
-      ${st.working ? 'Working' : 'Idle'} · typing here goes straight to ${agent.name}'s terminal ·
-      <a href=${`session/${enc(st.sessionId)}`} target="_blank" rel="noopener">Open in new tab</a>
+      ${cur.working ? 'Working' : 'Idle'} · typing here goes straight to ${agent.name}'s terminal ·
+      <a href=${`session/${enc(cur.id)}`} target="_blank" rel="noopener">Open in new tab</a>
     </p>
     <iframe
       class="term-frame"
       title=${`Terminal of ${agent.name}`}
-      src=${`session/${enc(st.sessionId)}`}
-      key=${st.sessionId}
+      src=${`session/${enc(cur.id)}`}
+      key=${cur.id}
     ></iframe>
   </div>`;
 }

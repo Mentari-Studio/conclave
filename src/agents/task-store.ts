@@ -212,6 +212,16 @@ export async function listTasks(): Promise<Task[]> {
     .map((r) => JSON.parse(r.doc as string) as Task);
 }
 
+/** Worker sessions of the running tasks in one case: who works on what right now. */
+export function runningWorkers(caseName: string): Array<{ agent: string; sessionId: string }> {
+  return db()
+    .prepare(
+      "SELECT to_agent, worker_session_id FROM tasks WHERE state = 'running' AND case_name = ? AND worker_session_id IS NOT NULL"
+    )
+    .all(caseName)
+    .map((r) => ({ agent: String(r.to_agent), sessionId: String(r.worker_session_id) }));
+}
+
 export interface NewTask {
   title: string;
   brief: string;

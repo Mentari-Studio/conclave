@@ -328,6 +328,9 @@ export function createChatService(deps: ChatDeps) {
     /** Whether a person has the app open right now (false when the server cannot tell). */
     online: (username: string) => deps.online?.(username) ?? false,
 
+    /** Whether any session (a task worker too) is alive and busy. */
+    liveState: (sessionId: string) => ({ alive: deps.alive(sessionId), working: deps.working(sessionId) }),
+
     /** For tests and the agent panel: the chat session of an agent in a workspace. */
     sessionOf: (wsId: string, agentId: string) => getSession(`${wsId}:${agentId}`)?.id,
     sessionState(wsId: string, agentId: string): { sessionId?: string; alive: boolean; working: boolean } {
