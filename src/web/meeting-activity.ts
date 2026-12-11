@@ -34,10 +34,12 @@ interface ActivitySession {
 interface Deps {
   meeting(mid: string): Promise<Meeting | undefined>;
   workspace(id: string): Promise<Workspace | undefined>;
-  session(ws: Workspace, agent: string): ActivitySession | undefined;
+  /** `mid` lets a Live Room watch a worker's task session instead of its chat session. */
+  session(ws: Workspace, agent: string, meeting: Meeting): ActivitySession | undefined;
   tasks(): Promise<Task[]>;
   connected(viewer: ActivityViewer): boolean;
-  authorize(viewer: ActivityViewer): Promise<boolean>;
+  /** `meeting` lets a Live Room admit the workspace's members (live-room.ts `canWatchLiveRoom`). */
+  authorize(viewer: ActivityViewer, meeting: Meeting): Promise<boolean>;
   send(viewer: ActivityViewer, payload: unknown): void;
   now?(): number;
 }
@@ -108,22 +110,21 @@ export function createMeetingActivity(deps: Deps) {
 
   async function update(mid: string, room: Room) {
     if (!sweep(mid, room)) return;
-    await Promise.all(
-      [...room.leases.values()].map(async (viewer) => {
-        if (await (viewer.local?.authorize() ?? deps.authorize(viewer))) return;
-        if (room.leases.get(viewer.clientId) === viewer) room.leases.delete(viewer.clientId);
-      })
-    );
-    if (!sweep(mid, room)) return;
     const meeting = await deps.meeting(mid);
     const ws = meeting && meeting.state !== 'ended' ? await deps.workspace(meeting.workspace) : undefined;
     if (!meeting || !ws) return stop(mid, room);
+    await Promise.all(
+      [...room.leases.values()].map(async (viewer) => {
+        if (await (viewer.local?.authorize() ?? deps.authorize(viewer, meeting))) return;
+        if (room.leases.get(viewer.clientId) === viewer) room.leases.delete(viewer.clientId);
+      })
+    );
     if (!sweep(mid, room)) return;
     const participants = meeting.participants.filter((id) => ws.agents.includes(id));
     const changed: Record<string, unknown> = {};
     for (const agent of new Set([...room.feeds.keys(), ...room.changes.keys(), ...participants])) {
       if (!sweep(mid, room)) return;
-      const session = participants.includes(agent) ? deps.session(ws, agent) : undefined;
+      const session = participants.includes(agent) ? deps.session(ws, agent, meeting) : undefined;
       let value;
       if (session && meeting.startedAt) {
         value = await readFeed(mid, room, agent, session, meeting.startedAt).catch(() => undefined);

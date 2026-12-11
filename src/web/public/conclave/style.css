@@ -11609,3 +11609,111 @@ body.msg-compact .msg-text > :first-child {
   gap: 8px;
   margin-top: 10px;
 }
+
+/* Live Room (docs/LIVE_ROOM_PLAN.md, phase 3): the thread panel, wider, with the room above the thread. */
+@media (min-width: 1201px) {
+  .chat.with-live {
+    --rhs-default: min(720px, 48vw);
+    --rhs-max: 60vw;
+  }
+}
+.live-room {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 56%;
+  padding: 10px 16px 12px;
+  overflow: auto;
+  border-bottom: 1px solid var(--border);
+}
+.live-room-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.live-follow {
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--ui-ok-bg);
+  color: var(--ui-ok-text);
+  font-size: 12px;
+  font-weight: 700;
+}
+.live-follow.pinned {
+  background: var(--ui-hover);
+  color: var(--ui-text);
+}
+.live-room-agents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.live-room-agent {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px 3px 4px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  font-size: 13px;
+}
+.live-room-agent.on {
+  border-color: var(--ui-cobalt);
+  box-shadow: inset 0 0 0 1px var(--ui-cobalt);
+}
+.live-room-agent .av {
+  border-radius: 50%;
+}
+.live-room-name {
+  font-weight: 600;
+}
+.live-room .stage {
+  min-height: 240px;
+}
+.live-room-empty {
+  margin: 0;
+  padding: 28px 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 6px;
+  color: var(--muted);
+  text-align: center;
+  font-size: 14px;
+}
+.live-step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.live-step :is(select, input[type='text']) {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 14px;
+}
+.live-step input[type='text'] {
+  flex: 1;
+  min-width: 160px;
+}
+.live-step :is(select, input[type='text']):focus-visible {
+  outline: 2px solid var(--ui-cobalt);
+  outline-offset: -1px;
+}
+.live-step-priv {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+}
+.live-step .live-error {
+  flex-basis: 100%;
+}

@@ -24,6 +24,9 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { AGENT_ID_PATTERN, AgentStoreError } from '../../agents/agent-store.js';
 import { MEETING_ID_PATTERN, MEETING_MODES, getMeeting, listMeetings } from '../../agents/meeting-store.js';
+import { listTasks } from '../../agents/task-store.js';
+import { canWatchLiveRoom, loadLiveRoom, parseLiveRoomId } from '../live-room.js';
+import { findUser } from '../../user-store.js';
 import { ORG_ROOT } from '../../agents/org-store.js';
 import { getWorkspace } from '../../agents/workspace-store.js';
 import { ApiErrorCode, createErrorResponse } from '../../types/api.js';
@@ -137,12 +140,25 @@ export function registerMeetingRoutes(
     '/api/meetings/:mid/activity',
     handle(async (req: FastifyRequest<M>) => {
       humanOnly(req, 'opens meeting activity');
-      const { mid } = MeetingParams.parse(req.params);
+      // A Live Room (live-room.ts) is a thread's synthetic meeting; anything else is a real meeting id.
+      const { mid } = parseLiveRoomId((req.params as { mid: string }).mid)
+        ? (req.params as { mid: string })
+        : MeetingParams.parse(req.params);
       const { clientId, open } = ActivitySchema.parse(req.body);
-      const m = await getMeeting(mid);
+      const m = parseLiveRoomId(mid) ? loadLiveRoom(mid, await listTasks()) : await getMeeting(mid);
       if (!m || !(await getWorkspace(m.workspace))) throw new AgentStoreError('Meeting not found', 'not_found');
       const multiUser = isMultiUserMode();
       if (multiUser && !req.authUser) throw new AgentStoreError('Sign in to open meeting activity', 'forbidden');
+      // The lease answers with a snapshot at once, before the feed's own authorize runs: refuse here by the
+      // same rule (admins; for a Live Room also the members who can see its channel).
+      if (multiUser && open) {
+        const user = await findUser(req.authUser!.username).catch(() => undefined);
+        const room = parseLiveRoomId(mid);
+        const allowed = room
+          ? canWatchLiveRoom(user, room)
+          : user?.role === 'admin' && !user.disabled && !user.mustChangePassword;
+        if (!allowed) throw new AgentStoreError('You cannot watch this room', 'forbidden');
+      }
       return activity.lease(m, { clientId, username: multiUser ? (req.authUser?.username ?? null) : null }, open);
     })
   );

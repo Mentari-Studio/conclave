@@ -378,6 +378,7 @@ import { createChatService } from './chat-service.js';
 import { registerChatRoutes } from './routes/chat-routes.js';
 import { readingsFromPlanUsage } from '../agents/usage-monitor.js';
 import { listTasks as listAgentTasks } from '../agents/task-store.js';
+import { canWatchLiveRoom, loadLiveRoom, liveWorker, parseLiveRoomId } from './live-room.js';
 import { createMeetingActivity } from './meeting-activity.js';
 import { isActivityFormat, resolveActivitySource } from './meeting-activity-readers.js';
 import { getMeeting } from '../agents/meeting-store.js';
@@ -1816,21 +1817,23 @@ export class WebServer extends EventEmitter {
         return this.sse.meetingViewer(viewer.clientId, viewer.username);
       };
       const activity = createMeetingActivity({
-        meeting: getMeeting,
+        meeting: async (mid) => (parseLiveRoomId(mid) ? loadLiveRoom(mid, await listAgentTasks()) : getMeeting(mid)),
         workspace: getWorkspace,
         tasks: listAgentTasks,
         connected: (viewer) => !!meetingViewer(viewer),
-        authorize: async ({ username }) => {
+        authorize: async ({ username }, meeting) => {
           if (username === null) return !isMultiUserMode();
           const user = await findUser(username).catch(() => undefined);
+          const room = parseLiveRoomId(meeting.id);
+          if (room) return canWatchLiveRoom(user, room);
           return user?.role === 'admin' && !user.disabled && !user.mustChangePassword;
         },
         send: (viewer, payload) => {
           const reply = meetingViewer(viewer);
           if (reply) this.sse.sendMeetingActivity(reply, payload);
         },
-        session: (ws, agent) => {
-          const id = chat.sessionOf(ws.id, agent);
+        session: (ws, agent, meeting) => {
+          const id = liveWorker(meeting, agent) ?? chat.sessionOf(ws.id, agent);
           const s = id && this.sessions.get(id);
           if (!s || s.remote || s.docker || s.adopt || s.paneExit) return;
           const format = getCli(s.mode)?.capabilities.transcript;

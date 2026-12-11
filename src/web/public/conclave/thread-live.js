@@ -136,6 +136,21 @@ async function openPreview(workspace, path) {
   return '';
 }
 
+/** The room id the server knows (src/web/live-room.ts `liveRoomId`). */
+export const liveRoomId = (o) => `live~${o.workspace}~${o.channel}~${o.thread}`;
+
+/**
+ * Pure: the session each agent is watched in. A worker's running task has a session of its own, which
+ * wins over its chat session (`chat`, from the agent's session route).
+ */
+export function roomSessions(tasks, chat) {
+  const live = {};
+  for (const [agent, s] of Object.entries(chat)) if (s?.sessionId) live[agent] = s;
+  for (const t of [...tasks].sort((a, b) => a.createdAt - b.createdAt))
+    if (t.state === 'running' && t.workerSessionId) live[t.to] = { sessionId: t.workerSessionId, working: true };
+  return live;
+}
+
 /** Minutes as "12 min" / "1 h 5 min". */
 export function elapsed(ms) {
   const min = Math.max(0, Math.round(ms / 60_000));
@@ -186,7 +201,7 @@ export async function stopAll(summary) {
   return results.filter((r) => !r.ok).length;
 }
 
-export function LiveCard({ summary, agents, onAgent }) {
+export function LiveCard({ summary, agents, onAgent, onWatch }) {
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -210,6 +225,9 @@ export function LiveCard({ summary, agents, onAgent }) {
         done${failed ? ` · ${failed} failed` : ''}
       </span>
       <span class="live-space"></span>
+      ${onWatch &&
+      (live || needs) &&
+      html`<button type="button" class="btn small primary live-watch" onClick=${onWatch}>Watch live</button>`}
       ${open > 0 &&
       !asking &&
       html`<button type="button" class="btn small live-stop" onClick=${() => setAsking(true)}>Stop all</button>`}

@@ -19,6 +19,7 @@ import { useDismiss, useMenu } from './page-controls.js';
 import { AgentPanel } from './agent-panel.js';
 import { SafetyNetPill } from './safety.js';
 import { LiveCard, threadKey, useThreadLive } from './thread-live.js';
+import { LiveRoom } from './live-room.js';
 import {
   BROAD_MENTIONS,
   REACTIONS,
@@ -861,6 +862,7 @@ function Message({ m, c, inThread, grouped, root }) {
         summary=${c.live.get(threadKey({ workspace: c.wsId, channel: m.channel, thread: m.id }))}
         agents=${c.agents}
         onAgent=${c.onAgent}
+        onWatch=${c.onWatch && (() => c.onWatch(m.id))}
       />`}
     </div>
     ${!isEditing &&
@@ -2326,8 +2328,8 @@ const SLASH_HELP = [
   ['/help', 'this list'],
 ];
 
-function SidePanel({ title, sub, onClose, wide, onWide, children }) {
-  return html`<aside class="chat-thread" aria-labelledby="side-title">
+function SidePanel({ title, sub, onClose, wide, onWide, cls = '', children }) {
+  return html`<aside class=${'chat-thread ' + cls} aria-labelledby="side-title">
     <header class="chat-head">
       <h2 id="side-title">${title}</h2>
       ${sub && html`<span class="meta side-sub">${sub}</span>`}
@@ -3766,6 +3768,8 @@ export function ChatPage({ id, channel, me, shell, view }) {
   const listsRef = useRef(lists);
   listsRef.current = lists;
   const thread = side?.kind === 'thread' ? side.id : null;
+  // Live Room: the thread panel watches the thread's work while it has any (closing it only stops watching).
+  const roomSummary = side?.live && thread ? live.get(threadKey({ workspace: id, channel, thread })) : undefined;
   const meName = me?.username ?? '';
   const amAdmin = me?.role === 'admin'; // a member in a multi-user (Pro) build only uses the chat
   const guest = !!lists.guest; // Pro: a guest only reads and posts in the channels they are added to
@@ -4148,6 +4152,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
     wsId: id,
     me: meName,
     onThread: (tid) => setSide({ kind: 'thread', id: tid }),
+    onWatch: (tid) => setSide({ kind: 'thread', id: tid, live: true }),
     onAgent: (aid) => setSide({ kind: 'agent', id: aid }),
     onImage: (url) => setViewer(images.findIndex((x) => x.url === url)),
     onDoc: (m, f) => setDoc({ url: fileUrl(id, f), name: f.name, size: f.size, author: m.author, ts: m.ts }),
@@ -4635,6 +4640,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
         class=${'chat' +
         (side && !CH_VIEWS.has(side.kind) ? ' with-thread' : '') +
         (side && (threadWide || FULL_VIEWS.has(side.kind)) ? ' thread-wide' : '') +
+        (roomSummary ? ' with-live' : '') +
         (menu ? ' menu-open' : '')}
         style=${gridVars}
       >
@@ -5292,12 +5298,21 @@ export function ChatPage({ id, channel, me, shell, view }) {
         html`<${AgentPanel} wsId=${id} ws=${ws} agentId=${side.id} agents=${agents} onClose=${() => setSide(null)} />`}
         ${side?.kind === 'thread' &&
         html`<${SidePanel}
-          title="Thread"
-          sub=${title}
+          title=${roomSummary ? 'Live Room' : 'Thread'}
+          sub=${roomSummary ? `${title} › ${firstLine(threadMsgs[0]?.text ?? '').slice(0, 60)}` : title}
+          cls=${roomSummary ? 'is-live' : ''}
           onClose=${() => setSide(null)}
           wide=${threadWide}
           onWide=${() => setThreadWide(!threadWide)}
         >
+          ${roomSummary &&
+          html`<${LiveRoom}
+            key=${thread}
+            origin=${{ workspace: id, channel, thread }}
+            summary=${roomSummary}
+            agents=${agents}
+            link=${c.linkTo({ channel, id: thread })}
+          />`}
           <${MessageList} messages=${threadMsgs} c=${c} inThread=${true} label="Thread messages" rootDivider=${true} />
           <${Composer}
             id="compose-thread"
