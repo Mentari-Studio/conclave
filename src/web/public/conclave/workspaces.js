@@ -506,8 +506,8 @@ export function Home({ admin = true }) {
           <code>@name</code> to ask a specific agent.
         </li>
         <li>
-          <strong>3. Run tasks & meetings:</strong> Click <strong>+ Start meeting</strong> under Meetings for a standup,
-          or assign tasks in <strong>Agents</strong>.
+          <strong>3. Watch the work:</strong> When an agent hands work out, the thread shows it live; open
+          <strong>Watch live</strong> to follow along, or assign tasks in <strong>Agents</strong>.
         </li>
       </ol>
     </section>`}

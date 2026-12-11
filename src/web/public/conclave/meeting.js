@@ -2,8 +2,8 @@
  * @fileoverview Conclave meeting room (BRAINSTORM L step 7): gallery of agent tiles, a stage that
  * shows the shared agent's harness terminal (the single-session window in a same-origin frame, view
  * only: the frame is inert, so nobody types into the agent), the meeting chat (transcript + instructions to everyone
- * or privately to one agent) and the controls. Live via SSE `agent:meeting`. Also the new-meeting
- * dialog opened from a channel. Everything an agent wrote renders as text.
+ * or privately to one agent) and the controls. Live via SSE `agent:meeting`. New meetings are no longer
+ * started (Live Room replaces them, docs/LIVE_ROOM_PLAN.md); old ones stay readable. Everything an agent wrote renders as text.
  */
 import {
   html,
@@ -16,10 +16,10 @@ import {
 } from './vendor/htm-preact-standalone-3.1.1.js';
 import { api, errorText } from './api.js';
 import { subscribe } from './events.js';
-import { BASE, link, navigate } from './router.js';
+import { BASE, link } from './router.js';
 import { agentAvatar } from './workspaces.js';
 import { Body } from './chat.js';
-import { APPEARANCE_KEY, appearance, meetingDefaults, saveAppearance, useReducedMotion } from './pages.js';
+import { APPEARANCE_KEY, appearance, saveAppearance, useReducedMotion } from './pages.js';
 import {
   BREATH_MS,
   SETTLE_MS,
@@ -95,114 +95,6 @@ const STATE_LABEL = {
   closing: 'Wrapping up',
   ended: 'Ended',
 };
-
-/** The new-meeting dialog: topic, mode, who, limits. Creates and starts, then opens the room. */
-export function NewMeeting({ ws, agents, channel, onClose }) {
-  const [topic, setTopic] = useState('');
-  const [mode, setMode] = useState('standup');
-  const [who, setWho] = useState(new Set(ws.agents));
-  const defaults = meetingDefaults();
-  const [rounds, setRounds] = useState(defaults.maxRounds);
-  const [later, setLater] = useState(''); // datetime-local value; empty = start now
-  const [err, setErr] = useState('');
-  const [busy, setBusy] = useState(false);
-  const dialog = useRef(null);
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
-  async function submit(e) {
-    e.preventDefault();
-    setBusy(true);
-    setErr('');
-    const order = ws.agents.filter((a) => who.has(a));
-    const startAt = later ? new Date(later).getTime() : undefined;
-    const c = await api(`api/workspaces/${enc(ws.id)}/meetings`, {
-      method: 'POST',
-      body: {
-        topic: topic.trim(),
-        mode,
-        participants: order,
-        channel,
-        leadModerates: defaults.leadModerates,
-        limits: {
-          maxChars: defaults.maxChars,
-          turnTimeoutSec: defaults.turnTimeoutSec,
-          maxMinutes: defaults.maxMinutes,
-          maxRounds: Number(rounds),
-        },
-        ...(startAt ? { startAt } : {}),
-      },
-    });
-    if (!c.ok) {
-      setBusy(false);
-      return setErr(errorText(c, 'Could not create the meeting.'));
-    }
-    if (!startAt) {
-      const s = await api(`api/meetings/${enc(c.json.data.id)}/start`, { method: 'POST' });
-      if (!s.ok) setErr(errorText(s, 'Created, but it could not start.'));
-    }
-    setBusy(false);
-    navigate(`/w/${enc(ws.id)}/m/${enc(c.json.data.id)}`);
-  }
-  return html`<dialog ref=${dialog} class="dialog" aria-labelledby="nm-title" onClose=${onClose}>
-    <form method="dialog" onSubmit=${submit}>
-      <h2 id="nm-title">Start a meeting</h2>
-      <label for="nm-topic">Topic</label>
-      <input id="nm-topic" value=${topic} maxlength="500" required onInput=${(e) => setTopic(e.currentTarget.value)} />
-      <fieldset>
-        <legend>Kind of meeting</legend>
-        ${MODES.map(
-          ([v, label, hint]) =>
-            html`<label class="radio" key=${v}>
-              <input type="radio" name="mode" value=${v} checked=${mode === v} onChange=${() => setMode(v)} />
-              <span><strong>${label}</strong> <span class="meta">${hint}</span></span>
-            </label>`
-        )}
-      </fieldset>
-      <fieldset>
-        <legend>Who joins</legend>
-        ${ws.agents.map((a) => {
-          const ag = agents.get(a);
-          return html`<label class="radio" key=${a}>
-            <input
-              type="checkbox"
-              checked=${who.has(a)}
-              onChange=${(e) => {
-                const n = new Set(who);
-                e.currentTarget.checked ? n.add(a) : n.delete(a);
-                setWho(n);
-              }}
-            />
-            <span>${ag?.name ?? a}${ws.lead === a ? ' (lead, moderates)' : ''}</span>
-          </label>`;
-        })}
-      </fieldset>
-      ${mode !== 'standup' &&
-      html`<label for="nm-rounds">Rounds (at most)</label>
-        <input
-          id="nm-rounds"
-          type="number"
-          min="1"
-          max="10"
-          value=${rounds}
-          onInput=${(e) => setRounds(e.currentTarget.value)}
-        />`}
-      <label for="nm-later">Start later (optional)</label>
-      <input id="nm-later" type="datetime-local" value=${later} onInput=${(e) => setLater(e.currentTarget.value)} />
-      <p class="meta">
-        Each turn uses the agent's coding agent quota. Turns are cut at ${defaults.maxChars.toLocaleString()} characters
-        and skipped after ${Math.round(defaults.turnTimeoutSec / 60)} min (Settings → Meetings).
-      </p>
-      ${err && html`<p class="error" role="alert">${err}</p>`}
-      <div class="row-btns">
-        <button type="button" class="btn" onClick=${() => dialog.current.close()}>Cancel</button>
-        <button class="btn primary" disabled=${busy || !who.size || !topic.trim()}>
-          ${later ? 'Schedule meeting' : 'Start meeting'}
-        </button>
-      </div>
-    </form>
-  </dialog>`;
-}
 
 /** Stroke icons for the meeting toolbar (24-unit paths, drawn like the chat page's icons). */
 const ICON = {

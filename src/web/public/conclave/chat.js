@@ -17,7 +17,6 @@ import { WorkspacePage, agentAvatar, noteOpened } from './workspaces.js';
 import { WorkspaceLogo } from './workspace-logo.js';
 import { useDismiss, useMenu } from './page-controls.js';
 import { AgentPanel } from './agent-panel.js';
-import { NewMeeting } from './meeting.js';
 import { SafetyNetPill } from './safety.js';
 import { LiveCard, threadKey, useThreadLive } from './thread-live.js';
 import {
@@ -2320,7 +2319,6 @@ function ChannelInfo({ ch, wsId, agents, wsAgents, status, c, onClose }) {
 }
 
 const SLASH_HELP = [
-  ['/meeting', 'start a meeting in this channel'],
   ['/goal @agent text', 'give an agent a goal'],
   ['/learn @agent text', 'teach an agent a skill'],
   ['/search words', 'search this workspace'],
@@ -3670,7 +3668,6 @@ export function ChatPage({ id, channel, me, shell, view }) {
   const [newCh, setNewCh] = useState('');
   const [menu, setMenu] = useState(false);
   const [meetings, setMeetings] = useState([]);
-  const [meetOpen, setMeetOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [find, setFind] = useState('');
   const [widths, setWidths] = useState(() => ({
@@ -4285,7 +4282,6 @@ export function ChatPage({ id, channel, me, shell, view }) {
       const out = r.json.data;
       return out.inChannel || !out.text ? { ok: true } : done(`**${out.name}**: ${out.text}`);
     }
-    if (cmd === 'meeting') return (setMeetOpen(true), { ok: true });
     if (cmd === 'search') {
       setQuery(rest);
       setSide({ kind: 'search', q: rest });
@@ -4678,18 +4674,6 @@ export function ChatPage({ id, channel, me, shell, view }) {
                 >
                   Browse channels
                 </button>
-                ${amAdmin &&
-                ws.agents.length > 0 &&
-                html`<button
-                  type="button"
-                  role="menuitem"
-                  onClick=${() => {
-                    setWsMenu(false);
-                    setMeetOpen(true);
-                  }}
-                >
-                  Start meeting
-                </button>`}
                 <a
                   role="menuitem"
                   href=${BASE + 'home'}
@@ -4874,13 +4858,9 @@ export function ChatPage({ id, channel, me, shell, view }) {
               <//>`
           )}
           ${amAdmin &&
-          (meetings.length > 0 || ws.agents.length > 0) &&
+          meetings.length > 0 &&
           !unreadsOnly &&
-          html`<${Section}
-            label="Meetings"
-            newLabel=${ws.agents.length > 0 ? 'Start meeting' : undefined}
-            onNew=${ws.agents.length > 0 ? () => setMeetOpen(true) : undefined}
-          >
+          html`<${Section} label="Meetings">
             <ul class="side-list">
               ${me?.role === 'admin' &&
               shown('Demo meeting') &&
@@ -4905,10 +4885,6 @@ export function ChatPage({ id, channel, me, shell, view }) {
                     </li>`
                 )}
             </ul>
-            ${ws.agents.length > 0 &&
-            html`<button type="button" class="side-btn" onClick=${() => setMeetOpen(true)}>
-              <span class="hash" aria-hidden="true">+</span>Start meeting
-            </button>`}
           <//>`}
         </nav>
         ${menu &&
@@ -5312,8 +5288,6 @@ export function ChatPage({ id, channel, me, shell, view }) {
           onClose=${() => setForwarding(null)}
           onDone=${(to) => (setForwarding(null), toast('Forwarded to ' + to))}
         />`}
-        ${meetOpen &&
-        html`<${NewMeeting} ws=${ws} agents=${agents} channel=${channel} onClose=${() => setMeetOpen(false)} />`}
         ${side?.kind === 'agent' &&
         html`<${AgentPanel} wsId=${id} ws=${ws} agentId=${side.id} agents=${agents} onClose=${() => setSide(null)} />`}
         ${side?.kind === 'thread' &&

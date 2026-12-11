@@ -2482,7 +2482,6 @@ const SETTINGS = [
   'AI Engines',
   'Models',
   'Computers',
-  'Meetings',
   'Safety',
   'Remote access',
   'Backups',
@@ -2496,61 +2495,6 @@ const SETTINGS = [
   'Audit log',
   'Setup',
 ];
-
-/** Per device: what a new meeting starts with (read by the new-meeting dialog). */
-export const MEETING_DEFAULTS_KEY = 'conclave-meeting-defaults';
-export function meetingDefaults() {
-  const d = { maxRounds: 3, maxChars: 2000, turnTimeoutSec: 300, maxMinutes: 60, leadModerates: true };
-  try {
-    return { ...d, ...JSON.parse(localStorage.getItem(MEETING_DEFAULTS_KEY) || '{}') };
-  } catch {
-    return d;
-  }
-}
-
-function MeetingSettings() {
-  const [v, setV] = useState(meetingDefaults);
-  const [msg, setMsg] = useState('');
-  const num = (k, label, min, max, unit) =>
-    html`<div class="field panel">
-      <label for=${'md-' + k}>${label}</label>
-      <input
-        id=${'md-' + k}
-        type="number"
-        required
-        min=${min}
-        max=${max}
-        value=${v[k]}
-        onInput=${(e) => setV({ ...v, [k]: Number(e.target.value) })}
-      />
-      <span class="meta">${unit}</span>
-    </div>`;
-  const save = (e) => {
-    e.preventDefault();
-    localStorage.setItem(MEETING_DEFAULTS_KEY, JSON.stringify(v));
-    markSaved();
-    setMsg('Saved on this device. The next meeting starts with these defaults.');
-  };
-  return html`<p class="meta">What a new meeting starts with. You can still change each meeting when you start it.</p>
-    <form class="stack" onSubmit=${save} onInput=${() => setMsg('')}>
-      <div class="grid2">
-        ${num('maxRounds', 'Rounds', 1, 10, 'at most')} ${num('maxChars', 'Turn length', 200, 8000, 'characters')}
-        ${num('turnTimeoutSec', 'Skip a turn after', 30, 1800, 'seconds')}
-        ${num('maxMinutes', 'End the meeting after', 1, 240, 'minutes')}
-      </div>
-      <label class="radio"
-        ><input
-          type="checkbox"
-          checked=${v.leadModerates}
-          onChange=${(e) => setV({ ...v, leadModerates: e.target.checked })}
-        />
-        The workspace lead moderates when it takes part</label
-      >
-      <div class="pg-actions">
-        <button class="btn small primary">Save</button><span class="meta" role="status">${msg}</span>
-      </div>
-    </form>`;
-}
 
 function Safety() {
   const [agents, reloadAgents] = useApi('api/agents');
@@ -3561,7 +3505,7 @@ function AuditLogSettings() {
 
 const SETTINGS_GROUPS = [
   ['You', ['Your profile', 'Appearance', 'Notifications', 'Custom emoji']],
-  ['AI & Agents', ['AI Engines', 'Models', 'Meetings', 'Computers']],
+  ['AI & Agents', ['AI Engines', 'Models', 'Computers']],
   [
     'Workspace & Admin',
     ['Safety', 'Remote access', 'Backups', 'Announcement', 'Groups', 'Email server', 'License', 'Audit log'],
@@ -3633,8 +3577,8 @@ export function SettingsPage({ me, multiUser }) {
       ${tab === 'Your profile' && html`<${ProfileStep} me=${me} onSaved=${() => {}} />`}
       ${tab === 'AI Engines' && html`<${AgentsStep} />`} ${tab === 'Models' && html`<${ModelsStep} />`}
       ${tab === 'Computers' && html`<${ComputersStep} />`} ${tab === 'Remote access' && html`<${RemoteAccess} />`}
-      ${tab === 'Backups' && html`<${Backups} />`} ${tab === 'Meetings' && html`<${MeetingSettings} />`}
-      ${tab === 'Safety' && html`<${Safety} />`} ${tab === 'Appearance' && html`<${Appearance} />`}
+      ${tab === 'Backups' && html`<${Backups} />`} ${tab === 'Safety' && html`<${Safety} />`}
+      ${tab === 'Appearance' && html`<${Appearance} />`}
       ${tab === 'Announcement' && html`<${AnnouncementSettings} me=${me} />`}
       ${tab === 'Notifications' && html`<${NotifySettings} />`} ${tab === 'License' && html`<${LicenseSettings} />`}
       ${tab === 'Audit log' && html`<${AuditLogSettings} />`}

@@ -10538,13 +10538,15 @@ body.msg-compact .msg-text > :first-child {
   line-height: 16px;
   font-weight: 600;
 }
-/* Labels are tooltips above the button; an armed Stop or End keeps its "Confirm?" in view. */
+/* Labels are tooltips above the button; an armed Stop or End keeps its "Confirm?" in view. Hidden by
+   opacity, not display, so the label stays the button's accessible name. */
 .meeting .meet-bar .mbtn-l {
   position: absolute;
   bottom: calc(100% + 8px);
   left: 50%;
   z-index: 5;
-  display: none;
+  opacity: 0;
+  white-space: nowrap;
   padding: 4px 8px;
   border-radius: 4px;
   transform: translateX(-50%);
@@ -10556,7 +10558,7 @@ body.msg-compact .msg-text > :first-child {
 }
 .meeting .meet-bar .mbtn:is(:hover, :focus-visible) .mbtn-l,
 .meeting .meet-bar .mbtn.armed .mbtn-l {
-  display: block;
+  opacity: 1;
 }
 
 /* Header: LIVE over the time on the left, the title centred, collapse on the right, a rule between. */

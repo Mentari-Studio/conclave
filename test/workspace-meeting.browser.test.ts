@@ -16,8 +16,11 @@ let browser: Browser;
 let page: Page;
 let base: string;
 
+let agentId = '';
+
 beforeAll(async () => {
   const agent = await createAgent({ name: 'Audit Agent', role: 'Reviewer' });
+  agentId = agent.id;
   await mkdir(casePath('MeetingAudit'), { recursive: true });
   const workspace = await createWorkspace({
     id: 'meeting-audit',
@@ -551,23 +554,26 @@ it('shows real reachable and unreachable provider readings above gateway setup',
 it('shows one self tile and preserves the agent across meeting end, workspace settings and the directory', async () => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.goto(base + '/w/meeting-audit/c/general');
-  await page
-    .getByRole('button', { name: /Start meeting/ })
-    .first()
-    .click();
-  const dialog = page.getByRole('dialog', { name: 'Start a meeting' });
-  await dialog.getByLabel('Topic').fill('Browser meeting regression');
-  // Schedule in the future so the browser uses the real meeting routes without starting an AI session.
-  await dialog.getByLabel('Start later (optional)').fill('2099-12-03T10:00');
+  // The app no longer starts meetings (Live Room); an old one still opens. Scheduled in the future, so
+  // the real meeting routes run without starting an AI session.
+  const created = await page.request.post(base + '/api/workspaces/meeting-audit/meetings', {
+    data: {
+      topic: 'Browser meeting regression',
+      mode: 'free',
+      participants: [agentId],
+      channel: 'general',
+      limits: { maxChars: 2000, turnTimeoutSec: 300, maxMinutes: 60, maxRounds: 3 },
+      startAt: Date.parse('2099-12-03T10:00:00Z'),
+    },
+  });
+  expect(created.ok()).toBe(true);
   const presence = page.waitForResponse((r) => r.url().endsWith('/presence') && r.request().method() === 'POST');
-  await dialog.getByRole('button', { name: 'Schedule meeting' }).click();
-  await page.waitForURL('**/m/**');
+  await page.goto(base + `/w/meeting-audit/m/${(await created.json()).data.id}`);
   await page.getByRole('heading', { name: 'Browser meeting regression' }).waitFor();
   const gallery = page.getByRole('list', { name: 'Participants' });
   const footer = page.locator('.meet-bar');
   await gallery.getByRole('button', { name: 'Activity for Audit Agent' }).waitFor();
-  await footer.getByRole('button', { name: 'People', exact: true }).click();
+  await footer.getByRole('button', { name: /People/ }).click();
   await page
     .locator('#meeting-panel')
     .getByRole('heading', { name: /People/ })
