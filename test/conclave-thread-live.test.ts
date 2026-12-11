@@ -5,6 +5,7 @@ import {
   elapsed,
   taskNotice,
   threadKey,
+  threadRecap,
   threadSummaries,
 } from '../src/web/public/conclave/thread-live.js';
 
@@ -54,6 +55,43 @@ describe('threadSummaries', () => {
   it('a task from the user shows no sender row', () => {
     const s = threadSummaries([task('a', { from: 'human' })]).get(threadKey(origin))!;
     expect(s.agents.map((a: { id: string }) => a.id)).toEqual(['lena']);
+  });
+});
+
+describe('threadRecap', () => {
+  it('lists tasks in order with their outcome, files once, and sums the reported test results', () => {
+    const s = threadSummaries([
+      task('b', {
+        to: 'theo',
+        state: 'failed',
+        reason: 'contrast 3.9:1',
+        createdAt: 2000,
+        result: {
+          status: 'failed',
+          summary: 'x',
+          files: ['/c/style.css'],
+          evidence: ['Tests:       1 failed, 11 passed, 12 total'],
+        },
+      }),
+      task('a', {
+        state: 'done',
+        result: {
+          status: 'done',
+          summary: 'Menu built.',
+          files: ['/c/index.html', '/c/style.css'],
+          evidence: ['no tests here'],
+        },
+      }),
+      task('c', { to: 'arun', state: 'cancelled', createdAt: 3000 }),
+    ]).get(threadKey(origin))!;
+    const r = threadRecap(s);
+    expect(r.rows.map((x: { agent: string; state: string; text: string }) => [x.agent, x.state, x.text])).toEqual([
+      ['lena', 'done', 'Menu built.'],
+      ['theo', 'failed', 'contrast 3.9:1'],
+      ['arun', 'cancelled', 'Stopped.'],
+    ]);
+    expect(r.files).toEqual(['/c/style.css', '/c/index.html']);
+    expect(r.tests).toEqual({ passed: 11, failed: 1, skipped: 0 });
   });
 });
 

@@ -11558,3 +11558,52 @@ body.msg-compact .msg-text > :first-child {
   color: var(--muted);
   font-size: 13px;
 }
+.live-recap .live-agent {
+  align-items: flex-start;
+  padding: 4px 0;
+}
+.live-recap .av {
+  margin-top: 3px;
+}
+.live-recap-main {
+  flex: 1;
+  min-width: 0;
+}
+.live-recap-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.live-recap-text {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.live-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.live-fact {
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--ui-hover);
+  color: var(--ui-text);
+  font-size: 12px;
+}
+.live-tests {
+  background: var(--ui-ok-bg);
+  color: var(--ui-ok-text);
+  font-weight: 600;
+}
+.live-tests.bad {
+  background: var(--ui-error-bg);
+  color: var(--ui-error-text);
+}
+.live-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}

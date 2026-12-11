@@ -8,6 +8,7 @@ import { html, useEffect, useState } from './vendor/htm-preact-standalone-3.1.1.
 import { api } from './api.js';
 import { subscribe } from './events.js';
 import { agentAvatar } from './wizard.js';
+import { parseTestOutput } from './meeting-screen-logic.js';
 
 const OPEN = new Set(['queued', 'running']);
 const STATE_RANK = { needs: 0, failed: 1, working: 2, queued: 3, cancelled: 4, done: 5 };
@@ -79,6 +80,60 @@ export function threadSummaries(tasks, waiting = new Set()) {
     });
   }
   return out;
+}
+
+/**
+ * Pure: what the finished card shows (Live Room phase 2): one row per task in order, the files touched
+ * (once each) and the test results the workers reported as evidence, summed.
+ */
+export function threadRecap(summary) {
+  const rows = [...summary.tasks]
+    .sort((a, b) => a.createdAt - b.createdAt)
+    .map((t) => ({
+      id: t.id,
+      agent: t.to,
+      state: t.state === 'done' ? 'done' : t.state === 'failed' ? 'failed' : 'cancelled',
+      title: t.title,
+      text:
+        t.state === 'done'
+          ? (t.result?.summary ?? '')
+          : t.state === 'failed'
+            ? (t.reason ?? t.result?.summary ?? '')
+            : 'Stopped.',
+    }));
+  const files = [...new Set(summary.tasks.flatMap((t) => t.result?.files ?? []))];
+  let tests = null;
+  for (const t of summary.tasks)
+    for (const e of t.result?.evidence ?? []) {
+      const r = parseTestOutput(e);
+      if (!r) continue;
+      tests ??= { passed: 0, failed: 0, skipped: 0 };
+      tests.passed += r.passed;
+      tests.failed += r.failed;
+      tests.skipped += r.skipped;
+    }
+  // The page to preview: an index.html first, else the first HTML file touched.
+  const page = files.find((f) => /(^|\/)index\.html?$/i.test(f)) ?? files.find((f) => /\.html?$/i.test(f));
+  return { rows, files, tests, page };
+}
+
+/**
+ * Opens the thread's page in a new tab, rendered in the server's sandbox (its own opaque origin, see
+ * html-view-routes.ts). The tab opens on the click, before the request, so no popup blocker stops it.
+ */
+async function openPreview(workspace, path) {
+  const tab = window.open('', '_blank');
+  if (tab) tab.opener = null;
+  const r = await api(`api/workspaces/${encodeURIComponent(workspace)}/html-view`, { method: 'POST', body: { path } });
+  if (!r.ok) {
+    tab?.close();
+    return r.json?.error || 'Could not open the preview.';
+  }
+  // The app's base path (router.js BASE), read here so this module loads without a document.
+  const url = new URL(document.baseURI).pathname + r.json.data.url.replace(/^\//, '');
+  if (tab) tab.location.href = url;
+  else location.assign(url);
+  return '';
 }
 
 /** Minutes as "12 min" / "1 h 5 min". */
@@ -168,18 +223,80 @@ export function LiveCard({ summary, agents, onAgent }) {
       </button>
     </div>`}
     ${error && html`<p class="live-error" role="alert">${error}</p>`}
-    <ul class="live-agents">
-      ${summary.agents.map((a) => {
-        const agent = agents.get(a.id) ?? { id: a.id, name: a.id };
-        return html`<li key=${a.id} class=${'live-agent st-' + a.state}>
+    ${live
+      ? html`<ul class="live-agents">
+          ${summary.agents.map((a) => {
+            const agent = agents.get(a.id) ?? { id: a.id, name: a.id };
+            return html`<li key=${a.id} class=${'live-agent st-' + a.state}>
+              <img class="av" src=${agentAvatar(agent)} alt="" width="20" height="20" />
+              <button type="button" class="msg-who link live-name" onClick=${() => onAgent?.(a.id)}>
+                ${agent.name}
+              </button>
+              <span class=${'live-state st-' + a.state}>${STATE_LABEL[a.state]}</span>
+              ${a.doing && html`<span class="live-doing">${a.doing}</span>`}
+            </li>`;
+          })}
+        </ul>`
+      : html`<${Recap}
+          recap=${threadRecap(summary)}
+          workspace=${summary.tasks[0]?.origin?.workspace}
+          agents=${agents}
+          onAgent=${onAgent}
+        />`}
+  </section>`;
+}
+
+function Recap({ recap, workspace, agents, onAgent }) {
+  const { rows, files, tests, page } = recap;
+  const [error, setError] = useState('');
+  return html`<ul class="live-agents live-recap">
+      ${rows.map((r) => {
+        const agent = agents.get(r.agent) ?? { id: r.agent, name: r.agent };
+        return html`<li key=${r.id} class=${'live-agent st-' + r.state}>
           <img class="av" src=${agentAvatar(agent)} alt="" width="20" height="20" />
-          <button type="button" class="msg-who link live-name" onClick=${() => onAgent?.(a.id)}>${agent.name}</button>
-          <span class=${'live-state st-' + a.state}>${STATE_LABEL[a.state]}</span>
-          ${a.doing && html`<span class="live-doing">${a.doing}</span>`}
+          <div class="live-recap-main">
+            <div class="live-recap-head">
+              <button type="button" class="msg-who link live-name" onClick=${() => onAgent?.(r.agent)}>
+                ${agent.name}
+              </button>
+              <span class=${'live-state st-' + r.state}>${STATE_LABEL[r.state]}</span>
+              <span class="live-doing">${r.title}</span>
+            </div>
+            ${r.text && html`<p class="live-recap-text">${r.text}</p>`}
+          </div>
         </li>`;
       })}
     </ul>
-  </section>`;
+    ${(files.length > 0 || tests) &&
+    html`<div class="live-facts">
+      ${tests &&
+      html`<span class=${'live-fact live-tests' + (tests.failed ? ' bad' : '')}>
+        ${[
+          `Tests ${tests.passed} passed`,
+          tests.failed && `${tests.failed} failed`,
+          tests.skipped && `${tests.skipped} skipped`,
+        ]
+          .filter(Boolean)
+          .join(' · ')}</span
+      >`}
+      ${files
+        .slice(0, 8)
+        .map((f) => html`<code key=${f} class="live-fact live-file" title=${f}>${f.split('/').pop()}</code>`)}
+      ${files.length > 8 && html`<span class="live-fact">+${files.length - 8} more</span>`}
+    </div>`}
+    ${page &&
+    workspace &&
+    html`<div class="live-actions">
+      <button
+        type="button"
+        class="btn small primary"
+        title=${page}
+        onClick=${async () => setError(await openPreview(workspace, page))}
+      >
+        Preview
+      </button>
+    </div>`}
+    ${error && html`<p class="live-error" role="alert">${error}</p>`}`;
 }
 
 /**

@@ -5,6 +5,9 @@
  * Routes:
  * - `POST /api/sessions/:id/html-view` (authenticated) — `{ path }` of an `.html` file;
  *   returns `{ url }`, an `/html-view/<cap>/<file>` URL for that file.
+ * - `POST /api/workspaces/:id/html-view` (authenticated) — the same, for an `.html` file inside the
+ *   workspace's case folder, with no session needed (Live Room: Preview a thread's result after its
+ *   worker sessions have ended).
  * - `GET /html-view/:cap/*` (capability) — the HTML file and its sibling assets.
  *
  * ⚠️ Every response carries `Content-Security-Policy: sandbox ...` WITHOUT
@@ -36,6 +39,8 @@ import { HTML_VIEW_PREFIX, htmlViewCapabilities } from '../../html-view-capabili
 import {
   CASES_DIR,
   findSessionOrFail,
+  getAuthUser,
+  isAdmin,
   ownerFor,
   parseBody,
   validateLocalSessionFilePath,
@@ -46,6 +51,9 @@ import { DOCKER_HOME_PATH_ERROR, localFileSource, sendFileBody } from './file-ro
 import { getUserSpacesDir } from '../../config/multiuser.js';
 import { exceedsDownloadLimit } from '../../config/buffer-limits.js';
 import type { SessionPort } from '../ports/index.js';
+import { getWorkspace } from '../../agents/workspace-store.js';
+import { isMultiUserMode } from '../../config/multiuser.js';
+import { resolveCasePath } from './case-routes.js';
 
 /** Extensions that open as a rendered page. */
 export const HTML_VIEW_EXTENSIONS: ReadonlySet<string> = new Set(['html', 'htm']);
@@ -250,6 +258,58 @@ export function registerHtmlViewRoutes(app: FastifyInstance, ctx: SessionPort): 
     }
 
     const cap = htmlViewCapabilities.mint(dirname(resolvedPath), ownerFor(req), !inWorkspace || viaOutsideWorktree);
+    return {
+      success: true,
+      data: { url: `${HTML_VIEW_PREFIX}/${cap}/${encodeURIComponent(basename(resolvedPath))}` },
+    };
+  });
+
+  // Live Room Preview: a page the thread's agents wrote, inside the workspace's case folder.
+  app.post('/api/workspaces/:id/html-view', async (req, reply) => {
+    const fail = (code: number, error: ApiErrorCode, message: string) =>
+      reply.code(code).send(createErrorResponse(error, message));
+    // shortcut: members of a multi-user hub cannot preview yet (whose case space resolves is per user);
+    // admins and single-user installs can. Upgrade with the workspace's own case path when members need it.
+    if (isMultiUserMode() && !isAdmin(req)) return fail(403, ApiErrorCode.FORBIDDEN, 'Only an admin can preview');
+    const { id } = req.params as { id: string };
+    const ws = await getWorkspace(id);
+    if (!ws) return fail(404, ApiErrorCode.NOT_FOUND, 'Workspace not found');
+    const body = parseBody(HtmlViewOpenSchema, req.body ?? {});
+    if (!HTML_VIEW_EXTENSIONS.has(extensionOf(body.path))) {
+      return fail(400, ApiErrorCode.INVALID_INPUT, 'Not an HTML file');
+    }
+    let caseDir: string;
+    let resolvedPath: string;
+    try {
+      caseDir = await fs.realpath(await resolveCasePath(ws.caseName, getAuthUser(req)));
+      resolvedPath = await fs.realpath(isAbsolute(body.path) ? body.path : join(caseDir, body.path));
+    } catch {
+      return fail(404, ApiErrorCode.NOT_FOUND, 'File not found');
+    }
+    // Resolved on both sides, so a symlink cannot point the page out of the case folder.
+    if (resolvedPath === caseDir || !isUnderTree(resolvedPath, caseDir)) {
+      return fail(403, ApiErrorCode.INVALID_INPUT, 'Only files in this workspace can be previewed');
+    }
+    if (!HTML_VIEW_EXTENSIONS.has(extensionOf(resolvedPath))) {
+      return fail(400, ApiErrorCode.INVALID_INPUT, 'Not an HTML file');
+    }
+    if (
+      relative(caseDir, resolvedPath)
+        .split(sep)
+        .some((segment) => segment.startsWith('.'))
+    ) {
+      return fail(403, ApiErrorCode.INVALID_INPUT, 'HTML files in hidden directories cannot be rendered');
+    }
+    if (isBroadHtmlViewRoot(dirname(resolvedPath))) {
+      return fail(
+        403,
+        ApiErrorCode.INVALID_INPUT,
+        'This folder is too broad to render a page from; move the HTML file into its own folder'
+      );
+    }
+    const stat = await fs.stat(resolvedPath).catch(() => null);
+    if (!stat?.isFile()) return fail(404, ApiErrorCode.NOT_FOUND, 'File not found');
+    const cap = htmlViewCapabilities.mint(dirname(resolvedPath), ownerFor(req), false);
     return {
       success: true,
       data: { url: `${HTML_VIEW_PREFIX}/${cap}/${encodeURIComponent(basename(resolvedPath))}` },

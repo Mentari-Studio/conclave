@@ -29,7 +29,8 @@ import {
   type ChatMessage,
 } from '../agents/chat-store.js';
 import { onHumanMessage } from '../agents/chat-access.js';
-import { getTask, type Task, type TaskOrigin } from '../agents/task-store.js';
+import { getTask, listTasks, TERMINAL, type Task, type TaskOrigin } from '../agents/task-store.js';
+import { endedThreadTasks, recapText } from '../agents/thread-recap.js';
 import { workspaceForCase, type Workspace } from '../agents/workspace-store.js';
 import { ORG_ROOT } from '../agents/org-store.js';
 import { deleteDoc, getDoc, putDoc } from '../agents/conclave-db.js';
@@ -257,6 +258,28 @@ export function createChatService(deps: ChatDeps) {
     );
   }
 
+  /**
+   * Live Room phase 2: once every task that started from a thread has ended, the thread gets the recap.
+   * The same recap is never posted twice (a task can report more than one terminal change).
+   */
+  async function postRecap(ws: Workspace, origin: TaskOrigin): Promise<void> {
+    if (origin.workspace !== ws.id) return;
+    const ended = endedThreadTasks(await listTasks(), origin);
+    if (!ended) return;
+    const names = new Map<string, string>();
+    for (const id of new Set(ended.map((t) => t.to))) names.set(id, (await getAgent(id))?.name ?? id);
+    const text = recapText(ended, (id) => names.get(id) ?? id);
+    const thread = await readThread(ws.id, origin.channel, origin.thread).catch(() => [] as ChatMessage[]);
+    if (!thread.length || thread.some((m) => m.author.kind === 'system' && m.text === text)) return;
+    const note = await appendMessage(ws, {
+      channel: origin.channel,
+      thread: origin.thread,
+      author: { kind: 'system', id: 'conclave', name: 'Conclave' },
+      text,
+    });
+    deps.broadcast(ws, note);
+  }
+
   async function recipients(ws: Workspace, msg: ChatMessage): Promise<{ agents: string[]; worker?: Task }> {
     if (msg.channel.startsWith('dm-')) return { agents: [msg.channel.slice(3)] };
     // Read-only channels are announcements: agents read them, nobody is woken to answer.
@@ -371,6 +394,7 @@ export function createChatService(deps: ChatDeps) {
         : { kind: 'system', id: 'conclave', name: 'Conclave' };
       const reply = await appendMessage(ws, { channel: 'tasks', thread: root.id, author, text, taskId: task.id });
       deps.broadcast(ws, reply);
+      if (task.origin && TERMINAL.has(task.state)) await postRecap(ws, task.origin);
     },
 
     /** A stored message changed (reaction, pin, edit): the page replaces it by id. */
