@@ -9916,10 +9916,10 @@ body.msg-compact .msg-text > :first-child {
 .hud-bar i {
   display: block;
   height: 100%;
-  background: #3ccf7e;
+  background: var(--ui-dark-ok);
 }
 .hud-bar.low i {
-  background: #f0b44c;
+  background: var(--ui-amber);
 }
 .hud-time {
   font-family: 'JetBrains Mono', ui-monospace, monospace;
@@ -9930,13 +9930,13 @@ body.msg-compact .msg-text > :first-child {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #3ccf7e;
+  background: var(--ui-dark-ok);
 }
 .hud-time.slow i {
-  background: #f0b44c;
+  background: var(--ui-amber);
 }
 .hud-time.late i {
-  background: #ff6b5e;
+  background: var(--ui-dark-bad);
 }
 .hud-act {
   height: 24px;
@@ -9952,7 +9952,7 @@ body.msg-compact .msg-text > :first-child {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: #c9d6d9;
+  color: var(--ui-dark-text);
   font:
     11px 'JetBrains Mono',
     ui-monospace,
@@ -10094,13 +10094,13 @@ body.msg-compact .msg-text > :first-child {
   height: 100%;
 }
 .sig-good i {
-  background: #3ccf7e;
+  background: var(--ui-dark-ok);
 }
 .sig-fair i:nth-child(-n + 2) {
-  background: #f0b44c;
+  background: var(--ui-amber);
 }
 .sig-poor i:nth-child(1) {
-  background: #ff6b5e;
+  background: var(--ui-dark-bad);
 }
 .sig:focus-visible {
   outline: 2px solid var(--ui-white);
@@ -10223,8 +10223,8 @@ body.msg-compact .msg-text > :first-child {
   height: 100%;
   aspect-ratio: 1;
   border-radius: 50%;
-  background-color: #fff;
-  color: #0e2a30;
+  background-color: var(--ui-white);
+  color: var(--ui-chrome);
   font-size: 10px;
 }
 .hud-name {
@@ -10295,8 +10295,8 @@ body.msg-compact .msg-text > :first-child {
   margin-inline-end: 6px;
   border-radius: 50%;
   vertical-align: -2px;
-  background: #f0b44c;
-  color: #3a2600;
+  background: var(--ui-amber);
+  color: var(--ui-on-amber);
 }
 /* The caption lives in the name bar: one line between the name and the state, cut with an ellipsis. */
 .tile-bar .call-bubble,
@@ -10364,7 +10364,7 @@ body.msg-compact .msg-text > :first-child {
    (live timer, title, close on the right) and a control bar of square icon buttons, people on the
    left, Stop and End on the right. Labels show as tooltips. */
 .meeting {
-  --calls-bg: #0e2a30;
+  --calls-bg: var(--ui-chrome);
   --calls-btn: 255 255 255;
   background: var(--calls-bg);
 }
@@ -10391,7 +10391,7 @@ body.msg-compact .msg-text > :first-child {
   height: auto;
   padding: 2px 6px;
   border-radius: 4px;
-  background: #d24b4e;
+  background: var(--ui-error);
 }
 .meeting .meet-head .meet-pill.live .meet-live-dot::before {
   content: 'LIVE';
@@ -10492,7 +10492,7 @@ body.msg-compact .msg-text > :first-child {
 .meeting .meet-bar .mbtn.on,
 .meeting .meet-bar .mbtn.go {
   background: rgb(61 184 135 / 0.16);
-  color: #3db887;
+  color: var(--ui-online);
 }
 .meeting .meet-bar .mbtn.on .mbtn-ic,
 .meeting .meet-bar .mbtn.go .mbtn-ic,
@@ -10504,7 +10504,7 @@ body.msg-compact .msg-text > :first-child {
   color: inherit;
 }
 .meeting .meet-bar .mbtn.warn {
-  color: #d24b4e;
+  color: var(--ui-error);
 }
 .meeting .meet-bar .mbtn.warn .mbtn-ic,
 .meeting .meet-bar .mbtn.warn:hover:not(:disabled) .mbtn-ic {
@@ -10514,12 +10514,12 @@ body.msg-compact .msg-text > :first-child {
 }
 .meeting .meet-bar .mbtn.end,
 .meeting .meet-bar .mbtn.warn.armed {
-  background: #d24b4e;
+  background: var(--ui-error);
   color: var(--ui-white);
 }
 .meeting .meet-bar .mbtn.end:hover:not(:disabled),
 .meeting .meet-bar .mbtn.warn.armed:hover:not(:disabled) {
-  background: #b83e41;
+  background: var(--ui-error-strong);
   color: var(--ui-white);
 }
 .meeting .meet-bar .mbtn.end .mbtn-ic,
@@ -10550,7 +10550,7 @@ body.msg-compact .msg-text > :first-child {
   padding: 4px 8px;
   border-radius: 4px;
   transform: translateX(-50%);
-  background: #000;
+  background: var(--ui-black);
   color: var(--ui-white);
   font-size: 12px;
   font-weight: 600;
@@ -10749,7 +10749,7 @@ body.msg-compact .msg-text > :first-child {
 }
 .meeting .meet-controls-pop .btn.danger.meet-icon-btn,
 .meeting .meet-controls-pop .btn.danger.meet-icon-btn svg {
-  color: #d24b4e;
+  color: var(--ui-error);
 }
 .meeting .meet-controls-pop .meet-pop-field,
 .meeting .meet-controls-pop .meet-react-grid {
@@ -11043,15 +11043,15 @@ body.msg-compact .msg-text > :first-child {
 }
 .tree-state.st-running {
   background: rgb(30 106 212 / 0.12);
-  color: #1e6ad4;
+  color: var(--ui-cobalt);
 }
 .tree-state.st-done {
   background: rgb(61 184 135 / 0.14);
-  color: #1f8a5e;
+  color: var(--ui-ok);
 }
 .tree-state.st-failed {
   background: rgb(210 75 78 / 0.12);
-  color: #d24b4e;
+  color: var(--ui-error);
 }
 /* The shared screen's caption and buttons sit on the dark call surface. */
 .meeting .stage-head {
@@ -11122,7 +11122,7 @@ body.msg-compact .msg-text > :first-child {
   height: 20px;
   border-radius: 50%;
   background: rgb(61 184 135 / 0.14);
-  color: #1f8a5e;
+  color: var(--ui-ok);
 }
 .dec-list .msg-text p {
   margin: 0;
@@ -11175,12 +11175,12 @@ body.msg-compact .msg-text > :first-child {
 
 /* Shared screen, Terminal: a dark shell with a coloured prompt. */
 .screen-scroll:has(.screen-term) {
-  border-color: #1f2a30;
-  background: #0b1014;
+  border-color: var(--ui-term-bar);
+  background: var(--ui-term-bg);
 }
 .screen-term {
   margin: 0;
-  color: #d6dde2;
+  color: var(--ui-dark-text);
   font:
     13px/1.55 'JetBrains Mono',
     ui-monospace,
@@ -11189,18 +11189,18 @@ body.msg-compact .msg-text > :first-child {
   overflow-wrap: anywhere;
 }
 .screen-term .term-user {
-  color: #5fd38d;
+  color: var(--ui-dark-ok);
   font-weight: 600;
 }
 .screen-term .term-dir {
-  color: #6aa8ff;
+  color: var(--ui-dark-info);
   font-weight: 600;
 }
 .screen-term .term-prompt {
-  color: #8a969e;
+  color: var(--ui-dark-muted);
 }
 .screen-term .term-cmd {
-  color: #fff;
+  color: var(--ui-white);
   font-weight: 600;
 }
 .screen-term .term-caret {
@@ -11209,7 +11209,7 @@ body.msg-compact .msg-text > :first-child {
   height: 1.1em;
   margin-left: 1px;
   vertical-align: text-bottom;
-  background: #d6dde2;
+  background: var(--ui-dark-text);
   animation: term-blink 1s steps(1) infinite;
 }
 @keyframes term-blink {
@@ -11224,7 +11224,7 @@ body.msg-compact .msg-text > :first-child {
 }
 .screen-scroll:has(.screen-term) + .meta,
 .screen-term + .meta {
-  color: #8a969e;
+  color: var(--ui-dark-muted);
 }
 
 /* Shared screen, Tasks: plan with progress, delegated tasks as rows with status badges. */
@@ -11247,7 +11247,7 @@ body.msg-compact .msg-text > :first-child {
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--text-muted, #5b6b70);
+  color: var(--text-muted, var(--ui-muted));
 }
 .task-head progress {
   flex: 1 1 120px;
@@ -11256,27 +11256,27 @@ body.msg-compact .msg-text > :first-child {
   margin-left: auto;
   border: 0;
   border-radius: 999px;
-  background: #e6ecee;
-  accent-color: #0b7480;
+  background: var(--ui-surface-3);
+  accent-color: var(--ui-accent);
   appearance: none;
 }
 .task-head progress::-webkit-progress-bar {
   border-radius: 999px;
-  background: #e6ecee;
+  background: var(--ui-surface-3);
 }
 .task-head progress::-webkit-progress-value {
   border-radius: 999px;
-  background: #0b7480;
+  background: var(--ui-accent);
 }
 .task-head progress::-moz-progress-bar {
   border-radius: 999px;
-  background: #0b7480;
+  background: var(--ui-accent);
 }
 .task-list {
   margin: 0;
   padding: 0;
   list-style: none;
-  border: 1px solid var(--border, #dfe6e8);
+  border: 1px solid var(--border, var(--ui-border));
   border-radius: 8px;
 }
 .task-row {
@@ -11287,7 +11287,7 @@ body.msg-compact .msg-text > :first-child {
   padding: 8px 12px;
 }
 .task-row + .task-row {
-  border-top: 1px solid var(--border, #dfe6e8);
+  border-top: 1px solid var(--border, var(--ui-border));
 }
 .task-check {
   display: grid;
@@ -11295,19 +11295,19 @@ body.msg-compact .msg-text > :first-child {
   place-items: center;
   width: 20px;
   height: 20px;
-  border: 2px solid #b8c4c8;
+  border: 2px solid var(--ui-dark-text);
   border-radius: 50%;
-  color: #fff;
+  color: var(--ui-white);
   font-size: 11px;
   line-height: 1;
 }
 .task-row.st-completed .task-check {
-  border-color: #1f9d55;
-  background: #1f9d55;
+  border-color: var(--ui-ok);
+  background: var(--ui-ok);
 }
 .task-row.st-in_progress .task-check {
-  border-color: #1e6ad4;
-  color: #1e6ad4;
+  border-color: var(--ui-cobalt);
+  color: var(--ui-cobalt);
   font-size: 9px;
 }
 .task-title {
@@ -11316,7 +11316,7 @@ body.msg-compact .msg-text > :first-child {
   font-weight: 600;
 }
 .task-row.st-completed .task-title {
-  color: var(--text-muted, #5b6b70);
+  color: var(--text-muted, var(--ui-muted));
   text-decoration: line-through;
   font-weight: 500;
 }
@@ -11324,7 +11324,7 @@ body.msg-compact .msg-text > :first-child {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--text-muted, #5b6b70);
+  color: var(--text-muted, var(--ui-muted));
   font-size: 13px;
   white-space: nowrap;
 }
@@ -11332,28 +11332,28 @@ body.msg-compact .msg-text > :first-child {
   flex: none;
   padding: 2px 8px;
   border-radius: 999px;
-  background: #eef2f3;
-  color: #4a5a5f;
+  background: var(--ui-surface-3);
+  color: var(--ui-text-2);
   font-size: 12px;
   font-weight: 600;
 }
 .task-badge.st-completed,
 .task-badge.st-done {
-  background: #e3f5ea;
-  color: #17713d;
+  background: var(--ui-ok-bg);
+  color: var(--ui-ok-text);
 }
 .task-badge.st-in_progress,
 .task-badge.st-running {
-  background: #e4eefc;
-  color: #1a56ad;
+  background: var(--ui-info-bg);
+  color: var(--ui-info-text);
 }
 .task-badge.st-queued {
-  background: #fdf3e0;
-  color: #8a5a00;
+  background: var(--ui-warn-bg);
+  color: var(--ui-warn-text);
 }
 .task-badge.st-failed {
-  background: #fbe6e6;
-  color: #b42323;
+  background: var(--ui-error-bg);
+  color: var(--ui-error-text);
 }
 @media (max-width: 640px) {
   .task-row {
@@ -11383,7 +11383,7 @@ body.msg-compact .msg-text > :first-child {
   overflow: hidden;
   border: 2px solid var(--working);
   border-radius: 8px;
-  background: #0b1014;
+  background: var(--ui-term-bg);
   padding: 8px;
 }
 .harness-box .xterm {
@@ -11473,7 +11473,7 @@ body.msg-compact .msg-text > :first-child {
 .live-card .btn.danger {
   border-color: var(--ui-error);
   background: var(--ui-error);
-  color: #fff;
+  color: var(--ui-white);
 }
 .live-error {
   margin: 6px 0 0;

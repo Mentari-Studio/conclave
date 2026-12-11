@@ -84,6 +84,15 @@
   --ui-code-str: #0a3069;
   --ui-code-num: #0550ae;
   --ui-code-com: #6e7781;
+  /* Always-dark surfaces (a terminal, the meeting bar): the same in both themes. */
+  --ui-term-bg: #0b1014;
+  --ui-term-bar: #1f2a30;
+  --ui-dark-text: #d6dde2;
+  --ui-dark-muted: #8a969e;
+  --ui-dark-ok: #5fd38d;
+  --ui-dark-info: #6aa8ff;
+  --ui-dark-bad: #ff6b5e;
+  --ui-on-amber: #3a2600;
 
   /* ---- Spacing: one scale (LAYOUT_RULES.md) ---- */
   --ui-space-1: 4px;
