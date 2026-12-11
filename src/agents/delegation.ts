@@ -24,6 +24,7 @@ import {
   TaskResultSchema,
   TERMINAL,
   type Task,
+  type TaskOrigin,
   type TaskResult,
 } from './task-store.js';
 
@@ -71,6 +72,8 @@ export interface DelegateInput {
   /** Agent id of the sender, or 'human'. */
   from: string;
   fromSessionId?: string;
+  /** The chat thread the sender is answering (ignored when the sender is itself a task worker). */
+  origin?: TaskOrigin;
   to: string;
   title: string;
   brief: string;
@@ -92,6 +95,7 @@ export async function delegate(
   if (!(await getAgent(input.to))) throw new AgentStoreError(`Agent "${input.to}" not found`, 'not_found');
   let depth = 0;
   let parentTaskId: string | undefined;
+  let origin = input.origin;
   if (input.from !== ORG_ROOT) {
     if (!canDelegate(org, input.from, input.to))
       throw new AgentStoreError(
@@ -102,6 +106,8 @@ export async function delegate(
       ? (await listTasks()).find((t) => t.workerSessionId === input.fromSessionId && t.state === 'running')
       : undefined;
     parentTaskId = parent?.id;
+    // A worker's sub-task belongs to the thread its own task came from.
+    if (parent) origin = parent.origin;
     depth = (parent?.depth ?? 0) + 1;
     if (depth > org.limits.maxDepth)
       throw new AgentStoreError(`Hand-off chain too deep (limit ${org.limits.maxDepth})`, 'forbidden');
@@ -115,6 +121,7 @@ export async function delegate(
       to: input.to,
       caseName: input.caseName,
       parentTaskId,
+      ...(origin ? { origin: { workspace: origin.workspace, channel: origin.channel, thread: origin.thread } } : {}),
       depth,
       worktree: input.worktree,
       deadlineMinutes: input.deadlineMinutes ?? org.limits.defaultDeadlineMinutes,

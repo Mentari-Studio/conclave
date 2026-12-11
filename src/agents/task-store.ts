@@ -24,6 +24,13 @@ export const TaskResultSchema = z
   .strict();
 export type TaskResult = z.infer<typeof TaskResultSchema>;
 
+/** The chat thread a task's work started from (Live Room: the room of that thread shows it). */
+export interface TaskOrigin {
+  workspace: string;
+  channel: string;
+  thread: string;
+}
+
 export interface Task {
   id: string;
   title: string;
@@ -34,6 +41,7 @@ export interface Task {
   to: string;
   caseName?: string;
   parentTaskId?: string;
+  origin?: TaskOrigin;
   /** 0 = created by the user; each agent hand-off adds one. */
   depth: number;
   state: TaskState;
@@ -230,6 +238,7 @@ export interface NewTask {
   to: string;
   caseName?: string;
   parentTaskId?: string;
+  origin?: TaskOrigin;
   depth: number;
   worktree?: boolean;
   deadlineMinutes?: number;

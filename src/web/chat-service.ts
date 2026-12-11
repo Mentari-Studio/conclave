@@ -29,10 +29,10 @@ import {
   type ChatMessage,
 } from '../agents/chat-store.js';
 import { onHumanMessage } from '../agents/chat-access.js';
-import { getTask, type Task } from '../agents/task-store.js';
+import { getTask, type Task, type TaskOrigin } from '../agents/task-store.js';
 import { workspaceForCase, type Workspace } from '../agents/workspace-store.js';
 import { ORG_ROOT } from '../agents/org-store.js';
-import { getDoc, putDoc } from '../agents/conclave-db.js';
+import { deleteDoc, getDoc, putDoc } from '../agents/conclave-db.js';
 import { isSensitiveFreeTierFile, sanitizeTextForFreeTier } from '../agents/free-providers.js';
 
 export interface ChatDeps {
@@ -53,6 +53,38 @@ export interface ChatDeps {
   maxWaitMs?: number;
   /** Persist `(ws, agent) -> sessionId` in conclave.db across restarts (default true). */
   persistSessions?: boolean;
+}
+
+/**
+ * The thread each chat session is answering in its current turn, keyed by session id. A turn
+ * runs from one delivery to the next, and deliveries wait for the agent to go idle, so a task
+ * the agent delegates in between came from that thread. A delivery that did not find the agent
+ * idle (the wait timed out), or that came with no thread (a meeting turn), leaves no origin:
+ * none is safer than a wrong one. Each mark is also stored ('chat-turn' doc), so a server
+ * restart in the middle of a turn keeps it.
+ */
+const turnOrigins = new Map<string, TaskOrigin>();
+
+/** The thread a chat session is answering now, if known (Live Room, see turnOrigins). */
+export function chatTurnOrigin(sessionId: string | undefined): TaskOrigin | undefined {
+  if (!sessionId) return undefined;
+  const cached = turnOrigins.get(sessionId);
+  if (cached) return cached;
+  try {
+    const saved = getDoc<TaskOrigin>('chat-turn', sessionId);
+    if (saved?.workspace && saved.channel && saved.thread) {
+      turnOrigins.set(sessionId, saved);
+      return saved;
+    }
+  } catch {
+    /* DB unavailable in isolated unit tests */
+  }
+  return undefined;
+}
+
+/** Tests only: forget the in-memory marks, as a restart does. */
+export function resetTurnOriginCacheForTests(): void {
+  turnOrigins.clear();
 }
 
 const ONE_LINE = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -144,26 +176,43 @@ export function createChatService(deps: ChatDeps) {
     for (const fn of [...set]) fn();
   }
 
-  async function waitIdle(key: string): Promise<void> {
+  /** Resolves false when the wait timed out with the agent still busy. */
+  async function waitIdle(key: string): Promise<boolean> {
     const end = now() + maxWait;
     for (;;) {
       const s = getSession(key);
-      if (!s || !deps.alive(s.id)) return;
+      if (!s || !deps.alive(s.id)) return true;
       const busy = deps.working(s.id);
       if (busy) s.sawWork = true;
       // A fresh session is idle before it picks up its first prompt; wait until it worked once (or 90 s).
       const settled = s.sawWork || now() - s.startedAt > 90_000;
-      if ((!busy && settled) || now() > end) return;
+      if (!busy && settled) return true;
+      if (now() > end) return false;
       await waitForIdleSignal(s.id, deps.sleep ? 1000 : 5000);
     }
   }
 
-  async function deliverOne(ws: Workspace, agentId: string, prompt: string): Promise<void> {
+  function markTurn(sessionId: string, origin: TaskOrigin | undefined): void {
+    if (origin) turnOrigins.set(sessionId, origin);
+    else turnOrigins.delete(sessionId);
+    if (!persist) return;
+    try {
+      // shortcut: one small row per chat session, never pruned when the session ends; prune if it grows.
+      if (origin) putDoc('chat-turn', sessionId, origin, now());
+      else deleteDoc('chat-turn', sessionId);
+    } catch {
+      /* DB unavailable in isolated unit tests */
+    }
+  }
+
+  async function deliverOne(ws: Workspace, agentId: string, prompt: string, origin?: TaskOrigin): Promise<void> {
     const key = `${ws.id}:${agentId}`;
-    await waitIdle(key);
+    const idle = await waitIdle(key);
     const s = getSession(key);
     if (s && deps.alive(s.id)) {
       const safePrompt = (await deps.isFreeTier?.(ws, agentId, s.id)) ? sanitizeTextForFreeTier(prompt) : prompt;
+      // Marked before the send: the agent can delegate as soon as it reads the prompt.
+      markTurn(s.id, idle ? origin : undefined);
       await deps.send(s.id, safePrompt);
       s.sawWork = false;
       s.startedAt = now();
@@ -174,13 +223,16 @@ export function createChatService(deps: ChatDeps) {
     if (!agent) return;
     const safePrompt = (await deps.isFreeTier?.(ws, agentId)) ? sanitizeTextForFreeTier(prompt) : prompt;
     const id = await deps.start(ws, agent, safePrompt);
+    markTurn(id, origin);
     setSession(key, { id, startedAt: now(), sawWork: false });
   }
 
   /** Serialized per agent (chat and meetings share one queue); rejects when delivery fails. */
-  function queued(ws: Workspace, agentId: string, prompt: string): Promise<void> {
+  function queued(ws: Workspace, agentId: string, prompt: string, origin?: TaskOrigin): Promise<void> {
     const key = `${ws.id}:${agentId}`;
-    const run = (queues.get(key) ?? Promise.resolve()).catch(() => {}).then(() => deliverOne(ws, agentId, prompt));
+    const run = (queues.get(key) ?? Promise.resolve())
+      .catch(() => {})
+      .then(() => deliverOne(ws, agentId, prompt, origin));
     queues.set(key, run);
     void run
       .catch(() => {})
@@ -192,15 +244,17 @@ export function createChatService(deps: ChatDeps) {
 
   /** A failure is posted to the channel so the user sees it. */
   function enqueue(ws: Workspace, agentId: string, prompt: string, msg: ChatMessage): Promise<void> {
-    return queued(ws, agentId, prompt).catch(async (err) => {
-      const note = await appendMessage(ws, {
-        channel: msg.channel,
-        thread: msg.thread ?? msg.id,
-        author: { kind: 'system', id: 'conclave', name: 'Conclave' },
-        text: `Could not reach ${agentId}: ${ONE_LINE(String((err as Error)?.message ?? err), 300)}`,
-      }).catch(() => undefined);
-      if (note) deps.broadcast(ws, note);
-    });
+    return queued(ws, agentId, prompt, { workspace: ws.id, channel: msg.channel, thread: msg.thread ?? msg.id }).catch(
+      async (err) => {
+        const note = await appendMessage(ws, {
+          channel: msg.channel,
+          thread: msg.thread ?? msg.id,
+          author: { kind: 'system', id: 'conclave', name: 'Conclave' },
+          text: `Could not reach ${agentId}: ${ONE_LINE(String((err as Error)?.message ?? err), 300)}`,
+        }).catch(() => undefined);
+        if (note) deps.broadcast(ws, note);
+      }
+    );
   }
 
   async function recipients(ws: Workspace, msg: ChatMessage): Promise<{ agents: string[]; worker?: Task }> {
@@ -227,8 +281,8 @@ export function createChatService(deps: ChatDeps) {
   }
 
   return {
-    /** Meeting turns ride the agent's chat session and queue. */
-    deliver: queued,
+    /** Meeting turns ride the agent's chat session and queue (no thread: tasks they make have no origin). */
+    deliver: (ws: Workspace, agentId: string, prompt: string) => queued(ws, agentId, prompt),
 
     /** The user's message. Stored and broadcast before delivery starts; delivery runs in the background. */
     async postHuman(

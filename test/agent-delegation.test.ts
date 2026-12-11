@@ -144,6 +144,28 @@ describe('delegation', () => {
     expect((await cancelTask(b.task.id, 'lead', f.deps)).state).toBe('cancelled');
   });
 
+  it('a task keeps the thread it came from; a worker sub-task inherits its own task thread (Live Room)', async () => {
+    const f = fakeDeps();
+    const general = { workspace: 'ws-1', channel: 'general', thread: 'm-root-1' };
+    const a = await delegate({ from: 'lead', to: 'coder', title: 'Site', brief: 'build it', origin: general }, f.deps);
+    expect(a.task.origin).toEqual(general);
+    // The worker's sub-task belongs to the coder's task thread, whatever origin the caller passes.
+    const b = await delegate(
+      {
+        from: 'coder',
+        fromSessionId: a.task.workerSessionId,
+        to: 'tester',
+        title: 'Test',
+        brief: 'test it',
+        origin: { workspace: 'ws-1', channel: 'other', thread: 'm-x' },
+      },
+      f.deps
+    );
+    expect(b.task.origin).toEqual(general);
+    const c = await delegate({ from: 'lead', to: 'analyst', title: 'Read', brief: 'no thread' }, f.deps);
+    expect(c.task.origin).toBeUndefined();
+  });
+
   it('caps workers, then the watcher fails timeouts and lost workers, starts the queue, and e-stop cancels', async () => {
     const f = fakeDeps();
     for (let i = 0; i < 6; i++)

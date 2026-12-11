@@ -52,6 +52,7 @@ import { readQuota, writeQuota, type UsageMonitor } from '../../agents/usage-mon
 import { agentErrorReply, agentGate } from './agent-routes.js';
 import { withoutSensitive } from '../../agents/sensitive-data.js';
 import { resolveCaller } from './agent-knowledge-routes.js';
+import { chatTurnOrigin } from '../chat-service.js';
 
 const caseName = z
   .string()
@@ -364,7 +365,16 @@ export function registerAgentOrgRoutes(app: FastifyInstance, deps: DelegationDep
         throw new AgentStoreError('"self" needs the X-Conclave-Parent-Session header', 'invalid');
       const b = DelegateSchema.parse(req.body ?? {});
       if (!(await getAgent(b.to))) throw new AgentStoreError(`Agent "${b.to}" not found`, 'not_found');
-      const r = await delegate({ ...b, from: who.id, fromSessionId: who.sessionId, caseName: who.caseName }, deps);
+      const r = await delegate(
+        {
+          ...b,
+          from: who.id,
+          fromSessionId: who.sessionId,
+          origin: chatTurnOrigin(who.sessionId),
+          caseName: who.caseName,
+        },
+        deps
+      );
       return { success: true, data: r };
     } catch (err) {
       return agentErrorReply(reply, err);

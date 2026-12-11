@@ -5,7 +5,12 @@ import { dataPath } from '../src/config/instance.js';
 import { agentsRoot, createAgent } from '../src/agents/agent-store.js';
 import { createWorkspace, type Workspace } from '../src/agents/workspace-store.js';
 import { readChannel, readThread } from '../src/agents/chat-store.js';
-import { createChatService, type ChatDeps } from '../src/web/chat-service.js';
+import {
+  chatTurnOrigin,
+  createChatService,
+  resetTurnOriginCacheForTests,
+  type ChatDeps,
+} from '../src/web/chat-service.js';
 import type { Task } from '../src/agents/task-store.js';
 import { resetConclaveDbForTests } from '../src/agents/conclave-db.js';
 
@@ -17,7 +22,7 @@ let clock: number;
 let n: number;
 let failStart: boolean;
 
-function service() {
+function service(over: Partial<ChatDeps> = {}) {
   const deps: ChatDeps = {
     start: async (_ws, agent, prompt) => {
       if (failStart) throw new Error('no quota');
@@ -34,6 +39,7 @@ function service() {
       clock += ms;
       working.clear(); // the agent finishes while we wait
     },
+    ...over,
   };
   return createChatService(deps);
 }
@@ -109,6 +115,57 @@ describe('who gets a message', () => {
     await expect(chat.postAgent(ws, { id: 'coder', name: 'Coder' }, { channel: 'dm-mira', text: 'x' })).rejects.toThrow(
       /DM/
     );
+  });
+});
+
+describe('turn origin (Live Room: the thread a chat turn answers)', () => {
+  it('follows the thread of each delivered message, root or reply', async () => {
+    const chat = service();
+    const root = await chat.postHuman(ws, { channel: 'general', text: 'build the site' }, boss);
+    await settle();
+    const id = chat.sessionOf(ws.id, 'mira')!;
+    expect(chatTurnOrigin(id)).toEqual({ workspace: ws.id, channel: 'general', thread: root.id });
+    const other = await chat.postHuman(ws, { channel: 'general', text: 'and the logo' }, boss);
+    await settle();
+    expect(chatTurnOrigin(id)).toEqual({ workspace: ws.id, channel: 'general', thread: other.id });
+    await chat.postAgent(ws, { id: 'mira', name: 'Mira' }, { channel: 'general', thread: root.id, text: 'on it' });
+    await chat.postHuman(ws, { channel: 'general', thread: root.id, text: 'go' }, boss);
+    await settle();
+    expect(chatTurnOrigin(id)).toEqual({ workspace: ws.id, channel: 'general', thread: root.id });
+    expect(chatTurnOrigin(undefined)).toBeUndefined();
+  });
+
+  it('survives a server restart: a fresh service reads the stored mark', async () => {
+    const chat = service();
+    const root = await chat.postHuman(ws, { channel: 'general', text: 'build the site' }, boss);
+    await settle();
+    const id = chat.sessionOf(ws.id, 'mira');
+    resetTurnOriginCacheForTests(); // what a restart loses: the in-memory map
+    expect(chatTurnOrigin(id)).toEqual({ workspace: ws.id, channel: 'general', thread: root.id });
+  });
+
+  it('a delivery that found the agent still busy, or a meeting turn, leaves no origin', async () => {
+    const chat = service({
+      maxWaitMs: 2000,
+      sleep: async (ms) => {
+        clock += ms; // the agent never finishes
+      },
+    });
+    await chat.postHuman(ws, { channel: 'general', text: 'first' }, boss);
+    await settle();
+    const id = chat.sessionOf(ws.id, 'mira')!;
+    expect(chatTurnOrigin(id)).toBeDefined();
+    working.add(id);
+    await chat.postHuman(ws, { channel: 'general', text: 'second' }, boss);
+    await settle();
+    expect(chatTurnOrigin(id)).toBeUndefined();
+    working.clear();
+    clock += 100_000; // past the 90 s a just-prompted session gets to show it started working
+    await chat.postHuman(ws, { channel: 'general', text: 'third' }, boss);
+    await settle();
+    expect(chatTurnOrigin(id)).toBeDefined();
+    await chat.deliver(ws, 'mira', 'meeting turn');
+    expect(chatTurnOrigin(id)).toBeUndefined();
   });
 });
 
