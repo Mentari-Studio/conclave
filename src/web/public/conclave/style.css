@@ -12055,3 +12055,72 @@ body.msg-compact .msg-text > :first-child {
     bottom: 84px;
   }
 }
+
+/* Discuss in a thread (Live Room phase 6). */
+.discuss-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+.discuss-bar.is-running {
+  border-left: 3px solid var(--ui-cobalt);
+  background: var(--ui-info-bg);
+}
+.discuss-bar .live-error {
+  flex-basis: 100%;
+}
+.discuss-form {
+  display: grid;
+  flex: 1;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 10px;
+}
+.discuss-form :is(input[type='text'], select) {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 14px;
+}
+.discuss-form select {
+  justify-self: start;
+}
+.discuss-form fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  gap: 4px 14px;
+  margin: 0;
+  padding: 6px 10px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.discuss-form legend {
+  padding: 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.discuss-agent {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.discuss-actions {
+  display: flex;
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.discuss-form :is(input, select):focus-visible {
+  outline: 2px solid var(--ui-cobalt);
+  outline-offset: -1px;
+}

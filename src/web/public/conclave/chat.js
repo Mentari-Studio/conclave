@@ -20,6 +20,7 @@ import { AgentPanel } from './agent-panel.js';
 import { SafetyNetPill } from './safety.js';
 import { LiveCard, threadKey, useThreadLive } from './thread-live.js';
 import { LivePip, LiveRoom } from './live-room.js';
+import { DiscussBar } from './thread-discuss.js';
 import {
   BROAD_MENTIONS,
   REACTIONS,
@@ -5342,6 +5343,18 @@ export function ChatPage({ id, channel, me, shell, view }) {
             summary=${roomSummary}
             agents=${agents}
             link=${c.linkTo({ channel, id: thread })}
+          />`}
+          ${!threadMsgs[0]?.taskId &&
+          html`<${DiscussBar}
+            key=${'d-' + thread}
+            wsId=${id}
+            channel=${channel}
+            thread=${thread}
+            rootText=${threadMsgs[0]?.text}
+            agentIds=${ws.agents}
+            agents=${agents}
+            lead=${ws.lead}
+            seen=${threadMsgs.length}
           />`}
           <${MessageList} messages=${threadMsgs} c=${c} inThread=${true} label="Thread messages" rootDivider=${true} />
           <${Composer}

@@ -31,6 +31,15 @@ import {
 import { onHumanMessage } from '../agents/chat-access.js';
 import { getTask, listTasks, TERMINAL, type Task, type TaskOrigin } from '../agents/task-store.js';
 import { endedThreadTasks, recapText } from '../agents/thread-recap.js';
+import {
+  discussionKey,
+  endDiscussion,
+  nextTurn,
+  startDiscussion,
+  turnPrompt,
+  type Discussion,
+  type DiscussionOrigin,
+} from '../agents/thread-discussion.js';
 import { workspaceForCase, type Workspace } from '../agents/workspace-store.js';
 import { ORG_ROOT } from '../agents/org-store.js';
 import { deleteDoc, getDoc, putDoc } from '../agents/conclave-db.js';
@@ -52,6 +61,8 @@ export interface ChatDeps {
   sleep?(ms: number): Promise<void>;
   /** How long a queued message waits for a busy agent before it is sent anyway. */
   maxWaitMs?: number;
+  /** How long a discussion speaker has to post once its turn is delivered (default 5 min). */
+  discussionTurnMs?: number;
   /** Persist `(ws, agent) -> sessionId` in conclave.db across restarts (default true). */
   persistSessions?: boolean;
 }
@@ -280,6 +291,113 @@ export function createChatService(deps: ChatDeps) {
     deps.broadcast(ws, note);
   }
 
+  // ---- Discuss in a thread (phase 6, thread-discussion.ts) ----
+  const discussions = new Map<string, Discussion>(); // running in this process
+  const ended = new Map<string, Discussion>(); // the last ones that ended here, newest last (bounded)
+  const turnTimers = new Map<string, NodeJS.Timeout>();
+  const turnMs = (d: Discussion) => deps.discussionTurnMs ?? d.turnTimeoutSec * 1000;
+
+  function saveDiscussion(d: Discussion): void {
+    const key = discussionKey(d);
+    if (d.phase === 'ended') {
+      discussions.delete(key);
+      ended.delete(key);
+      ended.set(key, d);
+      if (ended.size > 200) ended.delete(ended.keys().next().value!);
+    } else discussions.set(key, d);
+    if (!persist) return;
+    try {
+      putDoc('thread-discussion', key, d, now());
+    } catch {
+      /* DB unavailable in isolated unit tests */
+    }
+  }
+
+  /** The thread's discussion: running here, else the last one stored (one left running by a restart ends). */
+  function readDiscussion(o: DiscussionOrigin): Discussion | undefined {
+    const key = discussionKey(o);
+    const live = discussions.get(key) ?? ended.get(key);
+    if (live) return live;
+    let saved: Discussion | undefined;
+    try {
+      saved = persist ? getDoc<Discussion>('thread-discussion', key) : undefined;
+    } catch {
+      saved = undefined;
+    }
+    if (saved && saved.phase !== 'ended') {
+      saved = endDiscussion(saved, 'interrupted');
+      saveDiscussion(saved);
+    }
+    return saved;
+  }
+
+  async function threadNote(ws: Workspace, o: DiscussionOrigin, text: string): Promise<void> {
+    const note = await appendMessage(ws, {
+      channel: o.channel,
+      thread: o.thread,
+      author: { kind: 'system', id: 'conclave', name: 'Conclave' },
+      text,
+    }).catch(() => undefined);
+    if (note) deps.broadcast(ws, note);
+  }
+
+  const agentName = async (id: string) => (await getAgent(id))?.name ?? id;
+
+  /** Hands the turn to the current speaker, or closes the discussion once it ended. */
+  async function runTurn(ws: Workspace, d: Discussion): Promise<void> {
+    const key = discussionKey(d);
+    clearTimeout(turnTimers.get(key));
+    turnTimers.delete(key);
+    saveDiscussion(d);
+    if (d.phase === 'ended') {
+      const how = { finished: 'ended', stopped: 'stopped' }[d.endedReason ?? ''] ?? 'ended';
+      await threadNote(
+        ws,
+        d,
+        `**Discussion ${how}**${d.endedReason === 'finished' ? ` · ${d.rounds} round${d.rounds === 1 ? '' : 's'}` : ''}`
+      );
+      return;
+    }
+    const speaker = d.current!;
+    const names = new Map<string, string>();
+    for (const id of d.participants) names.set(id, await agentName(id));
+    const thread = await readThread(ws.id, d.channel, d.thread).catch(() => [] as ChatMessage[]);
+    const prompt = turnPrompt(d, ws.name, (id) => names.get(id) ?? id, thread);
+    const stamp = d.turnStartedAt;
+    const still = () => {
+      const cur = discussions.get(key);
+      return cur && cur.current === speaker && cur.turnStartedAt === stamp ? cur : undefined;
+    };
+    try {
+      await queued(ws, speaker, prompt, { workspace: d.workspace, channel: d.channel, thread: d.thread });
+    } catch (err) {
+      if (!still()) return;
+      await threadNote(
+        ws,
+        d,
+        `Could not reach ${names.get(speaker)}: ${ONE_LINE(String((err as Error)?.message ?? err), 200)}. Skipped.`
+      );
+      return advanceDiscussion(ws, d, speaker);
+    }
+    if (!still()) return;
+    // The clock starts once the prompt is in: the agent may have waited in its queue first.
+    turnTimers.set(
+      key,
+      setTimeout(() => {
+        if (!still()) return;
+        void threadNote(ws, d, `${names.get(speaker)} did not answer in time. Skipped.`).then(() =>
+          advanceDiscussion(ws, d, speaker)
+        );
+      }, turnMs(d))
+    );
+  }
+
+  async function advanceDiscussion(ws: Workspace, o: DiscussionOrigin, speaker: string): Promise<void> {
+    const d = discussions.get(discussionKey(o));
+    if (!d || d.phase === 'ended' || d.current !== speaker) return;
+    await runTurn(ws, nextTurn(d, now()));
+  }
+
   async function recipients(ws: Workspace, msg: ChatMessage): Promise<{ agents: string[]; worker?: Task }> {
     if (msg.channel.startsWith('dm-')) return { agents: [msg.channel.slice(3)] };
     // Read-only channels are announcements: agents read them, nobody is woken to answer.
@@ -288,6 +406,13 @@ export function createChatService(deps: ChatDeps) {
     const mentioned = parseMentions(msg.text, named);
     // @channel / @here / @all are for people: with no agent named, no agent answers (thread or not).
     if (!mentioned.length && hasBroadMention(msg.text)) return { agents: [] };
+    // During a discussion the engine decides who speaks: the user's reply goes into the next turn's prompt.
+    if (
+      msg.thread &&
+      !mentioned.length &&
+      discussions.has(discussionKey({ workspace: ws.id, channel: msg.channel, thread: msg.thread }))
+    )
+      return { agents: [] };
     if (msg.thread) {
       const thread = await readThread(ws.id, msg.channel, msg.thread).catch(() => [] as ChatMessage[]);
       const spoke = thread.filter((m) => m.author.kind === 'agent').map((m) => m.author.id);
@@ -353,6 +478,9 @@ export function createChatService(deps: ChatDeps) {
         throw new Error("another agent's DM");
       const msg = await appendMessage(ws, { ...input, author: { kind: 'agent', id: agent.id, name: agent.name } });
       deps.broadcast(ws, msg);
+      // The discussion's speaker posted in its thread: the next one speaks.
+      if (msg.thread)
+        void advanceDiscussion(ws, { workspace: ws.id, channel: msg.channel, thread: msg.thread }, agent.id);
       return msg;
     },
 
@@ -396,6 +524,40 @@ export function createChatService(deps: ChatDeps) {
       deps.broadcast(ws, reply);
       if (task.origin && TERMINAL.has(task.state)) await postRecap(ws, task.origin);
     },
+
+    /** Discuss (phase 6): the user starts agents taking turns in a thread. Refused while one runs there. */
+    async startDiscussion(
+      ws: Workspace,
+      input: DiscussionOrigin & { topic: string; participants: string[]; rounds: number }
+    ): Promise<Discussion> {
+      if (input.workspace !== ws.id) throw new Error('wrong workspace');
+      if (discussions.has(discussionKey(input))) throw new Error('A discussion is already running in this thread');
+      const unknown = input.participants.filter((a) => !ws.agents.includes(a));
+      if (unknown.length) throw new Error(`Not in this workspace: ${unknown.join(', ')}`);
+      const thread = await readThread(ws.id, input.channel, input.thread).catch(() => [] as ChatMessage[]);
+      if (!thread.length) throw new Error('Thread not found');
+      const d = startDiscussion({ ...input, summarizer: ws.lead }, now());
+      const names = await Promise.all(d.participants.map(agentName));
+      await threadNote(
+        ws,
+        d,
+        `**Discussion started** · ${d.topic}\n\n${names.join(' → ')} · ${d.rounds} round${d.rounds === 1 ? '' : 's'}` +
+          (d.summarizer ? ` · ${await agentName(d.summarizer)} sums up` : '')
+      );
+      discussions.set(discussionKey(d), d);
+      void runTurn(ws, d);
+      return d;
+    },
+
+    async stopDiscussion(ws: Workspace, o: DiscussionOrigin): Promise<Discussion | undefined> {
+      const d = discussions.get(discussionKey(o));
+      if (!d) return readDiscussion(o);
+      const ended = endDiscussion(d, 'stopped');
+      await runTurn(ws, ended);
+      return ended;
+    },
+
+    discussion: (o: DiscussionOrigin) => readDiscussion(o),
 
     /** A stored message changed (reaction, pin, edit): the page replaces it by id. */
     changed: (ws: Workspace, msg: ChatMessage) => deps.broadcast(ws, msg),

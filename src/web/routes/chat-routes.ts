@@ -29,7 +29,7 @@
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { AgentStoreError, getAgent } from '../../agents/agent-store.js';
+import { AGENT_ID_PATTERN, AgentStoreError, getAgent } from '../../agents/agent-store.js';
 import { MAX_SCHEDULED, cancelScheduled, schedulePost, scheduledFor, takeDue } from '../../agents/scheduled-posts.js';
 import {
   MAX_MESSAGE_CHARS,
@@ -792,6 +792,59 @@ export function registerChatRoutes(
       }
       reply.code(201);
       return { success: true, data: msg };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  // Discuss in a thread (Live Room phase 6, thread-discussion.ts): agents take turns, the engine decides who speaks.
+  type D = { Params: { id: string; ch: string; root: string } };
+  const discussionAt = (req: FastifyRequest<D>, ws: Workspace) => ({
+    workspace: ws.id,
+    channel: channelParam.parse(req.params.ch),
+    thread: z.string().regex(MESSAGE_ID_PATTERN).parse(req.params.root),
+  });
+  const DiscussSchema = z
+    .object({
+      topic: z.string().trim().min(1).max(500),
+      participants: z.array(z.string().regex(AGENT_ID_PATTERN)).min(2).max(6),
+      rounds: z.number().int().min(1).max(3),
+    })
+    .strict();
+  app.get<D>('/api/workspaces/:id/channels/:ch/threads/:root/discussion', async (req, reply) => {
+    if (!chatGate(req, reply)) return;
+    try {
+      const ws = await workspace(req.params.id);
+      return { success: true, data: chat.discussion(discussionAt(req, ws)) ?? null };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+  app.post<D>('/api/workspaces/:id/channels/:ch/threads/:root/discussion', async (req, reply) => {
+    if (!chatGate(req, reply)) return;
+    try {
+      humanOnly(req, 'starts a discussion');
+      const ws = await workspace(req.params.id);
+      if (!(await mayWakeAgents(ws, getAuthUser(req).username, isAdmin(req))))
+        throw new AgentStoreError('Only an admin can start agents talking here', 'forbidden');
+      const at = discussionAt(req, ws);
+      if (at.channel.startsWith('dm-')) throw new AgentStoreError('Discuss works in a channel thread', 'invalid');
+      const body = DiscussSchema.parse(req.body ?? {});
+      try {
+        return { success: true, data: await chat.startDiscussion(ws, { ...at, ...body }) };
+      } catch (e) {
+        throw new AgentStoreError((e as Error).message, 'refused');
+      }
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+  app.post<D>('/api/workspaces/:id/channels/:ch/threads/:root/discussion/stop', async (req, reply) => {
+    if (!chatGate(req, reply)) return;
+    try {
+      humanOnly(req, 'stops a discussion');
+      const ws = await workspace(req.params.id);
+      return { success: true, data: (await chat.stopDiscussion(ws, discussionAt(req, ws))) ?? null };
     } catch (err) {
       return agentErrorReply(reply, err);
     }

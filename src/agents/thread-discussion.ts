@@ -1,0 +1,110 @@
+/**
+ * @fileoverview "Discuss" in a thread (Live Room phase 6, docs/LIVE_ROOM_PLAN.md): agents take turns
+ * answering a topic, each turn a reply in the thread. The engine decides who speaks; agent posts still
+ * never wake anyone (chat-service.ts), so turns cannot loop. A new engine beside the meeting one, which
+ * stays as it is (owner decision). Pure: state and transitions here, timers and delivery in chat-service.
+ */
+import type { ChatMessage } from './chat-store.js';
+
+export interface DiscussionOrigin {
+  workspace: string;
+  channel: string;
+  thread: string;
+}
+
+export interface Discussion extends DiscussionOrigin {
+  topic: string;
+  participants: string[];
+  rounds: number;
+  round: number;
+  /** Who speaks after the current speaker this round, in order. */
+  queue: string[];
+  current?: string;
+  /** Speaks once after the last round to sum up with decisions (the lead, when it takes part). */
+  summarizer?: string;
+  phase: 'turns' | 'summary' | 'ended';
+  turnTimeoutSec: number;
+  startedAt: number;
+  turnStartedAt: number;
+  endedReason?: string;
+}
+
+export const DISCUSSION_LIMITS = { minAgents: 2, maxAgents: 6, maxRounds: 3, turnTimeoutSec: 300 } as const;
+
+export const discussionKey = (o: DiscussionOrigin): string => `${o.workspace}:${o.channel}:${o.thread}`;
+
+export function startDiscussion(
+  input: DiscussionOrigin & { topic: string; participants: string[]; rounds: number; summarizer?: string },
+  now: number
+): Discussion {
+  const participants = [...new Set(input.participants)];
+  if (participants.length < DISCUSSION_LIMITS.minAgents || participants.length > DISCUSSION_LIMITS.maxAgents)
+    throw new Error(`Pick ${DISCUSSION_LIMITS.minAgents} to ${DISCUSSION_LIMITS.maxAgents} agents`);
+  const rounds = Math.min(DISCUSSION_LIMITS.maxRounds, Math.max(1, Math.floor(input.rounds)));
+  return {
+    workspace: input.workspace,
+    channel: input.channel,
+    thread: input.thread,
+    topic: input.topic.trim().slice(0, 500),
+    participants,
+    rounds,
+    round: 1,
+    queue: participants.slice(1),
+    current: participants[0],
+    summarizer: input.summarizer && participants.includes(input.summarizer) ? input.summarizer : undefined,
+    phase: 'turns',
+    turnTimeoutSec: DISCUSSION_LIMITS.turnTimeoutSec,
+    startedAt: now,
+    turnStartedAt: now,
+  };
+}
+
+/** The state after the current speaker is done (spoke or was skipped). */
+export function nextTurn(d: Discussion, now: number): Discussion {
+  if (d.phase === 'ended') return d;
+  if (d.phase === 'turns') {
+    if (d.queue.length) return { ...d, current: d.queue[0], queue: d.queue.slice(1), turnStartedAt: now };
+    if (d.round < d.rounds)
+      return {
+        ...d,
+        round: d.round + 1,
+        current: d.participants[0],
+        queue: d.participants.slice(1),
+        turnStartedAt: now,
+      };
+    if (d.summarizer) return { ...d, phase: 'summary', current: d.summarizer, queue: [], turnStartedAt: now };
+  }
+  return endDiscussion(d, 'finished');
+}
+
+export function endDiscussion(d: Discussion, reason: string): Discussion {
+  return { ...d, phase: 'ended', current: undefined, queue: [], endedReason: reason };
+}
+
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/** What the speaker reads: the topic, where the discussion is, and what was said in the thread so far. */
+export function turnPrompt(d: Discussion, wsName: string, name: (id: string) => string, thread: ChatMessage[]): string {
+  const said = thread
+    .filter((m) => !m.deleted && m.ts >= d.startedAt && m.author.kind !== 'system')
+    .slice(-14)
+    .map((m) => `${m.author.name}${m.author.kind === 'human' ? ' (the user)' : ''}: ${clip(m.text, 1200)}`);
+  const where = `channel "${d.channel}", thread "${d.thread}"`;
+  const head =
+    d.phase === 'summary'
+      ? 'The turns are over. Sum the discussion up: the main points, then a short list headed "Decisions".'
+      : `Round ${d.round} of ${d.rounds}. It is your turn. Answer the topic and respond to what the others said; ` +
+        'keep it under 200 words.';
+  return [
+    `[Conclave] Discussion in workspace "${wsName}", #${d.channel}, with ${d.participants.map(name).join(', ')}.`,
+    `Topic: ${d.topic}`,
+    '',
+    head,
+    '',
+    said.length ? 'Said so far:' : 'Nobody has spoken yet: you open it.',
+    ...said.map((l) => `- ${l}`),
+    '',
+    `Post exactly one reply with the post_message tool (${where}), then stop. ` +
+      'Do not hand out tasks during the discussion; the user decides what happens next.',
+  ].join('\n');
+}
