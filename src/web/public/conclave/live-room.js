@@ -5,16 +5,60 @@
  * or tested last (Following), until a tab or Watch pins it (Pinned). Step in sends one line to an agent,
  * as a thread reply that @mentions it, or privately to its DM with a link back to the thread. The room's
  * chat is the thread itself, rendered under it by chat.js. Everything an agent wrote renders as text.
+ *
+ * Phase 4: two looks, one toggle remembered per device. Work: no avatars, a grid with each agent's latest
+ * screen and its usage (a harness copy only on Watch, since each costs a tmux capture per viewer). Fun:
+ * animated avatars in a themed room (office photos, or café / base / space drawn from tokens), the
+ * following stage, and reactions that stay on this screen (never posted).
  */
 import { html, useEffect, useMemo, useState } from './vendor/htm-preact-standalone-3.1.1.js';
 import { api, errorText } from './api.js';
 import { agentAvatar } from './wizard.js';
 import { useMeetingActivity } from './meeting-activity.js';
-import { SharedScreen, useSharedScreen } from './meeting-screen.js';
-import { liveRoomId, roomSessions } from './thread-live.js';
+import { SCREEN_LABELS, ScreenBody, SharedScreen, useSharedScreen } from './live-screen.js';
+import { AnimatedAvatar, tileBackground } from './meeting.js';
+import { compactCount, modelLabel } from './meeting-activity.js';
+import { cellView, liveRoomId, roomSessions } from './thread-live.js';
 
 const enc = encodeURIComponent;
 const STATE = { needs: 'Needs you', working: 'Working', waiting: 'Waiting', done: 'Done', failed: 'Failed' };
+const MOOD = { needs: 'needs', failed: 'needs', working: 'working' };
+const THEMES = [
+  ['office', 'Office'],
+  ['cafe', 'Café'],
+  ['base', 'Base'],
+  ['space', 'Space'],
+];
+const REACTIONS = ['👍', '👏', '🎉', '❤️', '😂', '👀'];
+const VIEW_KEY = 'conclave-live-room-view';
+const THEME_KEY = 'conclave-live-room-theme';
+
+/** A per-device choice in localStorage (storage blocked: the default, not saved). */
+function useDevicePref(key, fallback, allowed) {
+  const [v, setV] = useState(() => {
+    try {
+      const x = localStorage.getItem(key);
+      return allowed.includes(x) ? x : fallback;
+    } catch {
+      return fallback;
+    }
+  });
+  const set = (x) => {
+    setV(x);
+    try {
+      localStorage.setItem(key, x);
+    } catch {
+      /* storage blocked */
+    }
+  };
+  return [v, set];
+}
+
+/** The office photo an agent gets (the meeting tiles' rule: its own background, else one by its id). */
+const officePhoto = (agent) =>
+  agent.background
+    ? `backgrounds/${agent.background}.webp`
+    : `backgrounds/office-${String(([...agent.id].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 0) % 10) + 1).padStart(2, '0')}.webp`;
 
 export function LiveRoom({ origin, summary, agents, link }) {
   const mid = liveRoomId(origin);
@@ -53,64 +97,172 @@ export function LiveRoom({ origin, summary, agents, link }) {
   const [target, setTarget] = useState('');
   const to = target || view?.agent || summary.agents.find((a) => a.state === 'working')?.id || participants[0];
 
-  return html`<section class="live-room" aria-label="Live Room">
+  const [look, setLook] = useDevicePref(VIEW_KEY, 'work', ['work', 'fun']);
+  const [theme, setTheme] = useDevicePref(
+    THEME_KEY,
+    'office',
+    THEMES.map(([k]) => k)
+  );
+  const [watching, setWatching] = useState(() => new Set());
+  const [bursts, setBursts] = useState([]);
+  const react = (emoji) => {
+    const id = Math.random().toString(36).slice(2);
+    setBursts((list) => [...list.slice(-11), { id, emoji, x: 10 + Math.random() * 80 }]);
+    setTimeout(() => setBursts((list) => list.filter((x) => x.id !== id)), 2400);
+  };
+  const stepIn = (a) => {
+    setTarget(a);
+    document.getElementById('live-step-text')?.focus();
+  };
+  const toggleWatch = (a) =>
+    setWatching((set) => {
+      const next = new Set(set);
+      if (!next.delete(a)) next.add(a);
+      return next;
+    });
+  const stage = view
+    ? html`<${SharedScreen}
+        view=${view}
+        presenter=${view.agent && (agents.get(view.agent) ?? { id: view.agent, name: view.agent })}
+        name=${name}
+        tasks=${feed.tasks}
+        pinned=${pinned}
+        setPin=${setPin}
+        motion=${true}
+        stopShare=${() => setPin(null)}
+        ended=${false}
+        data=${view.agent && feed.agents[view.agent]}
+        live=${live}
+      />`
+    : html`<p class="live-room-empty">
+        ${summary.live || summary.needs
+          ? 'Nothing on screen yet. The screen shows the next agent who runs, edits or tests.'
+          : 'The work in this thread has finished. The recap is in the thread below.'}
+      </p>`;
+
+  return html`<section class=${'live-room look-' + look} aria-label="Live Room">
     <div class="live-room-bar">
-      <span class=${'live-follow' + (pinned ? ' pinned' : '')} role="status"> ${pinned ? 'Pinned' : 'Following'} </span>
-      <span class="meta">${pinned ? 'The screen stays put.' : 'The screen follows whoever works next.'}</span>
+      ${look === 'fun' &&
+      html`<span class=${'live-follow' + (pinned ? ' pinned' : '')} role="status">
+          ${pinned ? 'Pinned' : 'Following'}
+        </span>
+        ${pinned && html`<button type="button" class="btn small" onClick=${() => setPin(null)}>Follow</button>`}`}
+      ${look === 'work' && html`<span class="meta">Each agent's latest screen. Watch opens its harness.</span>`}
       <span class="spacer"></span>
-      ${pinned && html`<button type="button" class="btn small" onClick=${() => setPin(null)}>Follow</button>`}
+      ${look === 'fun' &&
+      html`<label class="sr-only" for="live-theme">Room</label>
+        <select id="live-theme" class="live-theme" value=${theme} onChange=${(e) => setTheme(e.currentTarget.value)}>
+          ${THEMES.map(([k, l]) => html`<option key=${k} value=${k}>${l}</option>`)}
+        </select>`}
+      <div class="live-look" role="group" aria-label="Look">
+        ${[
+          ['work', 'Work'],
+          ['fun', 'Fun'],
+        ].map(
+          ([k, l]) =>
+            html`<button key=${k} type="button" aria-pressed=${look === k} onClick=${() => setLook(k)}>${l}</button>`
+        )}
+      </div>
     </div>
-    <ul class="live-room-agents" aria-label="Agents">
-      ${participants.map((a) => {
-        const st = states.get(a);
-        const agent = agents.get(a) ?? { id: a, name: a };
-        const session = live[a]?.sessionId;
-        return html`<li key=${a} class=${'live-room-agent' + (view?.agent === a ? ' on' : '')}>
-          <img class="av" src=${agentAvatar(agent)} alt="" width="24" height="24" />
-          <span class="live-room-name">${agent.name}</span>
-          ${st && html`<span class=${'live-state st-' + st.state}>${STATE[st.state]}</span>`}
-          ${session &&
-          html`<button
-            type="button"
-            class="linkish small"
-            aria-label=${'Watch ' + agent.name}
-            onClick=${() => setPin({ kind: 'live', agent: a, session })}
-          >
-            Watch
-          </button>`}
-          <button
-            type="button"
-            class="linkish small"
-            aria-label=${'Step in with ' + agent.name}
-            onClick=${() => {
-              setTarget(a);
-              document.getElementById('live-step-text')?.focus();
-            }}
-          >
-            Step in
-          </button>
-        </li>`;
-      })}
-    </ul>
-    ${view
-      ? html`<${SharedScreen}
-          view=${view}
-          presenter=${view.agent && (agents.get(view.agent) ?? { id: view.agent, name: view.agent })}
-          name=${name}
-          tasks=${feed.tasks}
-          pinned=${pinned}
-          setPin=${setPin}
-          motion=${true}
-          stopShare=${() => setPin(null)}
-          ended=${false}
-          data=${view.agent && feed.agents[view.agent]}
-          live=${live}
-        />`
-      : html`<p class="live-room-empty">
-          ${summary.live || summary.needs
-            ? 'Nothing on screen yet. The screen shows the next agent who runs, edits or tests.'
-            : 'The work in this thread has finished. The recap is in the thread below.'}
-        </p>`}
+    ${look === 'work'
+      ? html`<ul class="live-grid" aria-label="Agents' screens">
+          ${participants.map((a) => {
+            const agent = agents.get(a) ?? { id: a, name: a };
+            const st = states.get(a);
+            const data = feed.agents[a];
+            const session = live[a]?.sessionId;
+            const cell = cellView(a, data, session, watching.has(a));
+            const usage = [
+              data?.model && modelLabel(data.model),
+              data?.context != null && `context ${Math.round(data.context)}%`,
+              data?.planRemaining != null && `plan ${Math.round(data.planRemaining)}% left`,
+              data?.tokens && `${compactCount(data.tokens)} tokens`,
+            ].filter(Boolean);
+            return html`<li key=${a} class=${'live-cell' + (view?.agent === a ? ' on' : '')}>
+              <header class="live-cell-head">
+                <strong>${agent.name}</strong>
+                ${st && html`<span class=${'live-state st-' + st.state}>${STATE[st.state]}</span>`}
+                ${cell && html`<span class="meta">${SCREEN_LABELS[cell.kind]}</span>`}
+                <span class="spacer"></span>
+                ${session &&
+                html`<button
+                  type="button"
+                  class="linkish small"
+                  aria-pressed=${watching.has(a)}
+                  aria-label=${(watching.has(a) ? 'Stop watching ' : 'Watch ') + agent.name}
+                  onClick=${() => toggleWatch(a)}
+                >
+                  ${watching.has(a) ? 'Latest' : 'Watch'}
+                </button>`}
+                <button
+                  type="button"
+                  class="linkish small"
+                  aria-label=${'Step in with ' + agent.name}
+                  onClick=${() => stepIn(a)}
+                >
+                  Step in
+                </button>
+              </header>
+              ${usage.length > 0 && html`<p class="live-usage">${usage.join(' · ')}</p>`}
+              ${cell
+                ? html`<${ScreenBody} view=${cell} name=${name} tasks=${feed.tasks} motion=${false} />`
+                : html`<p class="live-cell-empty">No screen yet.</p>`}
+            </li>`;
+          })}
+        </ul>`
+      : html`<div class=${'live-fun theme-' + theme}>
+            <ul class="live-tiles" aria-label="Agents">
+              ${participants.map((a) => {
+                const agent = agents.get(a) ?? { id: a, name: a };
+                const st = states.get(a);
+                return html`<li
+                  key=${a}
+                  class=${'live-tile' + (view?.agent === a ? ' on' : '')}
+                  style=${theme === 'office' ? { backgroundImage: tileBackground(officePhoto(agent)) } : undefined}
+                >
+                  <${AnimatedAvatar}
+                    src=${agentAvatar(agent)}
+                    mood=${MOOD[st?.state] ?? 'idle'}
+                    size=${56}
+                    name=${agent.name}
+                  />
+                  <span class="live-tile-name">${agent.name}</span>
+                  ${st && html`<span class=${'live-state st-' + st.state}>${STATE[st.state]}</span>`}
+                  <span class="live-tile-btns">
+                    ${live[a]?.sessionId &&
+                    html`<button
+                      type="button"
+                      class="linkish small"
+                      aria-label=${'Watch ' + agent.name}
+                      onClick=${() => setPin({ kind: 'live', agent: a, session: live[a].sessionId })}
+                    >
+                      Watch
+                    </button>`}
+                    <button
+                      type="button"
+                      class="linkish small"
+                      aria-label=${'Step in with ' + agent.name}
+                      onClick=${() => stepIn(a)}
+                    >
+                      Step in
+                    </button>
+                  </span>
+                </li>`;
+              })}
+            </ul>
+            <div class="live-bursts" aria-hidden="true">
+              ${bursts.map((x) => html`<span key=${x.id} style=${{ left: x.x + '%' }}>${x.emoji}</span>`)}
+            </div>
+            <div class="live-react" role="group" aria-label="Reactions, only on this screen">
+              ${REACTIONS.map(
+                (e) =>
+                  html`<button key=${e} type="button" aria-label=${'React ' + e} onClick=${() => react(e)}>
+                    ${e}
+                  </button>`
+              )}
+            </div>
+          </div>
+          ${stage}`}
     ${to &&
     html`<${StepIn}
       origin=${origin}

@@ -151,6 +151,19 @@ export function roomSessions(tasks, chat) {
   return live;
 }
 
+/**
+ * Pure: what an agent's Work cell shows. Its harness while Watched, else its newest screen (the one it is on
+ * first), else nothing.
+ */
+export function cellView(agent, data, session, watching) {
+  if (watching && session) return { kind: 'live', agent, session };
+  if (!data || (session && data.sessionId !== session)) return null;
+  const call = data.active?.screen ? data.active : data.calls?.findLast((c) => c.screen && c.screen.kind !== 'tasks');
+  if (!call) return null;
+  const test = call.screen.kind === 'terminal' && parseTestOutput(call.output);
+  return { kind: test ? 'tests' : call.screen.kind, agent, session: data.sessionId, call };
+}
+
 /** Minutes as "12 min" / "1 h 5 min". */
 export function elapsed(ms) {
   const min = Math.max(0, Math.round(ms / 60_000));
