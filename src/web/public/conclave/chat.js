@@ -19,6 +19,7 @@ import { useDismiss, useMenu } from './page-controls.js';
 import { AgentPanel } from './agent-panel.js';
 import { NewMeeting } from './meeting.js';
 import { SafetyNetPill } from './safety.js';
+import { LiveCard, threadKey, useThreadLive } from './thread-live.js';
 import {
   BROAD_MENTIONS,
   REACTIONS,
@@ -278,7 +279,7 @@ function Blocks({ blocks, agents, me }) {
 const LONG_CHARS = 1500;
 const LONG_LINES = 18;
 /** A message's text; a long one is cut with "Show more" (like Mattermost), emoji alone shows large. */
-function Body({ text, agents, me }) {
+export function Body({ text, agents, me }) {
   const long = text.length > LONG_CHARS || text.split('\n').length > LONG_LINES;
   const [open, setOpen] = useState(false);
   const cls = 'msg-text' + (isJumbo(text) ? ' jumbo' : '') + (long && !open ? ' clamped' : '');
@@ -854,6 +855,14 @@ function Message({ m, c, inThread, grouped, root }) {
       ${m.requestAck && !m.deleted && html`<${AckBar} m=${m} c=${c} />`}
       <${Reactions} m=${m} c=${c} />
       ${!inThread && m.replies?.count > 0 && html`<${Replies} m=${m} c=${c} />`}
+      ${!m.thread &&
+      !m.deleted &&
+      c.live?.has(threadKey({ workspace: c.wsId, channel: m.channel, thread: m.id })) &&
+      html`<${LiveCard}
+        summary=${c.live.get(threadKey({ workspace: c.wsId, channel: m.channel, thread: m.id }))}
+        agents=${c.agents}
+        onAgent=${c.onAgent}
+      />`}
     </div>
     ${!isEditing &&
     !m.deleted &&
@@ -3624,6 +3633,7 @@ function Switcher({ items, onPick, onClose }) {
 
 export function ChatPage({ id, channel, me, shell, view }) {
   useCustomEmoji(); // re-render messages and reactions once the list arrives or changes
+  const live = useThreadLive(); // Live Room: the work each thread started
   const [ws, setWs] = useState(null);
   const [lists, setLists] = useState({ channels: [], dms: [], lastTs: {} });
   const [agents, setAgents] = useState(new Map());
@@ -4137,6 +4147,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
   // What every message needs, in one object.
   const c = {
     agents,
+    live,
     wsId: id,
     me: meName,
     onThread: (tid) => setSide({ kind: 'thread', id: tid }),

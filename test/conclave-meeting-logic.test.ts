@@ -131,7 +131,12 @@ describe('meeting activity details', () => {
   }
 
   it('loads the meeting module and keeps prompt, thought and command strings as text', async () => {
-    vi.stubGlobal('document', { baseURI: 'http://localhost/conclave/', body: { style: {} } });
+    // meeting.js reuses chat.js's message Body, which loads pages.js (appearance applied at import).
+    vi.stubGlobal('document', {
+      baseURI: 'http://localhost/conclave/',
+      body: { style: {}, classList: { toggle: () => {} } },
+      documentElement: { dataset: {} },
+    });
     vi.stubGlobal('matchMedia', () => ({ matches: false }));
     vi.stubGlobal('window', { addEventListener: () => {} });
     try {

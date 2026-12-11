@@ -7,6 +7,7 @@ import { api } from './api.js';
 import { subscribe } from './events.js';
 import { BASE, navigate } from './router.js';
 import { NOTIFY0, notifyReason } from './chat-text.js';
+import { approvalNotice, taskNotice } from './thread-live.js';
 
 export { NOTIFY0 };
 
@@ -81,6 +82,70 @@ function openChannel() {
   return m ? { ws: decodeURIComponent(m[1]), channel: decodeURIComponent(m[2]) } : null;
 }
 
+/** In-app notice: a small card at the bottom right, gone after 8 s or on click (which opens the thread). */
+function inAppNotice(title, body, open) {
+  let box = document.querySelector('.app-notices');
+  if (!box) {
+    box = Object.assign(document.createElement('div'), { className: 'app-notices' });
+    box.setAttribute('role', 'status');
+    box.setAttribute('aria-live', 'polite');
+    document.body.append(box);
+  }
+  const card = Object.assign(document.createElement('button'), { type: 'button', className: 'app-notice' });
+  const head = Object.assign(document.createElement('strong'), { textContent: title });
+  const text = Object.assign(document.createElement('span'), { textContent: body });
+  card.append(head, text);
+  const close = () => card.remove();
+  card.addEventListener('click', () => (close(), open()));
+  box.append(card);
+  setTimeout(close, 8000);
+}
+
+const threadPath = (o) =>
+  `/w/${encodeURIComponent(o.workspace)}/c/${encodeURIComponent(o.channel)}?m=${encodeURIComponent(o.thread)}`;
+
+/**
+ * Live Room notices (owner decision: browser and in-app): an agent in a thread's work needs the user,
+ * a task failed, or the thread's work finished.
+ */
+function startLiveNotices() {
+  let tasks = [];
+  const names = new Map();
+  const name = (id) => names.get(id) ?? id;
+  api('api/tasks').then((r) => r.ok && (tasks = r.json.data));
+  api('api/agents').then((r) => r.ok && r.json.data.forEach((a) => names.set(a.id, a.name)));
+  const seen = new Set();
+  const tell = async (notice, origin, tag) => {
+    if (!notice || seen.has(tag)) return;
+    seen.add(tag);
+    if (seen.size > 500) seen.delete(seen.values().next().value);
+    const open = () => {
+      window.focus();
+      navigate(threadPath(origin));
+    };
+    const p = await currentPrefs();
+    if ({ ...NOTIFY0, ...p?.notify }.sound) chime();
+    inAppNotice(notice.title, notice.body, open);
+    if (!('Notification' in window) || Notification.permission !== 'granted' || document.hasFocus()) return;
+    const n = new Notification(notice.title, { body: notice.body, tag, icon: BASE + 'conclave/favicon.png' });
+    n.onclick = () => (open(), n.close());
+  };
+  const offs = [
+    subscribe('agent:task', ({ task }) => {
+      if (!task?.id) return;
+      tasks = [task, ...tasks.filter((t) => t.id !== task.id)];
+      const notice = taskNotice(task, tasks, name);
+      if (notice)
+        void tell(notice, task.origin, `${notice.kind}:${notice.kind === 'done' ? task.origin.thread : task.id}`);
+    }),
+    subscribe('approval:pending', (item) => {
+      const notice = approvalNotice(item, tasks, name);
+      if (notice) void tell(notice, notice.task.origin, `needs:${item.id}`);
+    }),
+  ];
+  return () => offs.forEach((off) => off());
+}
+
 /** Starts notifications for the signed-in user; returns the stop function. */
 export function startNotifications(me) {
   let timer = null;
@@ -120,10 +185,12 @@ export function startNotifications(me) {
     };
   });
   const offRead = subscribe('chat:read', counts);
+  const offLive = startLiveNotices();
   return () => {
     clearTimeout(timer);
     off();
     offRead();
+    offLive();
     badge(0);
   };
 }

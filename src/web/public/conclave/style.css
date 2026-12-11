@@ -7937,8 +7937,12 @@ span.dot {
 }
 
 .meeting-activity-details .tile-activity {
+  position: static;
+  margin-block: 8px;
+  border: 0;
   background: var(--surface-2);
   color: var(--text);
+  backdrop-filter: none;
 }
 .meeting-activity-details :is(.activity-line > span:first-child, .activity-usage, .activity-badges) {
   white-space: normal;
@@ -9758,7 +9762,8 @@ body.msg-compact .msg-text > :first-child {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  max-width: 30%;
+  width: max-content;
+  max-width: 45%;
 }
 .hud-tl {
   left: 12px;
@@ -9770,6 +9775,7 @@ body.msg-compact .msg-text > :first-child {
 }
 .hud-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   max-width: 100%;
 }
@@ -9789,12 +9795,110 @@ body.msg-compact .msg-text > :first-child {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* Harness and model share one badge: the harness half in teal, the model half in blue. */
+.hud-chip.hud-agent {
+  padding: 0;
+  gap: 0;
+}
+.hud-agent > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 100%;
+  padding: 0 7px;
+}
 .hud-harness {
   background: rgb(11 116 128 / 0.92);
 }
 .hud-model {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   background: rgb(30 106 212 / 0.92);
 }
+.hud-logo {
+  display: none;
+  font-style: normal;
+}
+/* Harness marks, the same ones the Run menu draws (../styles.css, .run-mode-dot): @lobehub/icons-static-svg
+   1.95.1 (MIT, (c) LobeHub) and omp.sh's own mark; their owners' trademarks, shown only to name the CLI.
+   A harness with no mark here shows its initial in the circle. */
+.hud-logo.claude,
+.hud-logo.gemini,
+.hud-logo.antigravity,
+.hud-logo.deepseek,
+.hud-logo.omp {
+  font-size: 0;
+  background-image: var(--hud-logo);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 60%;
+}
+.hud-logo.codex::after,
+.hud-logo.opencode::after,
+.hud-logo.pi::after,
+.hud-logo.grok::after,
+.hud-logo.copilot::after,
+.hud-logo.jcode::after,
+.hud-logo.shell::after,
+.hud-logo.web::after {
+  content: '';
+  position: absolute;
+  inset: 20%;
+  background: currentColor;
+  -webkit-mask: var(--hud-logo) center / contain no-repeat;
+  mask: var(--hud-logo) center / contain no-repeat;
+}
+.hud-logo.codex,
+.hud-logo.opencode,
+.hud-logo.pi,
+.hud-logo.grok,
+.hud-logo.copilot,
+.hud-logo.jcode,
+.hud-logo.shell,
+.hud-logo.web {
+  font-size: 0;
+}
+.hud-logo.claude {
+  --hud-logo: url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z' fill='%23D97757' fill-rule='nonzero'/%3E%3C/svg%3E");
+}
+.hud-logo.gemini {
+  --hud-logo: url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z' fill='%233186FF'/%3E%3Cpath d='M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z' fill='url(%23gemini0)'/%3E%3Cpath d='M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z' fill='url(%23gemini1)'/%3E%3Cpath d='M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z' fill='url(%23gemini2)'/%3E%3Cdefs%3E%3ClinearGradient gradientUnits='userSpaceOnUse' id='gemini0' x1='7' x2='11' y1='15.5' y2='12'%3E%3Cstop stop-color='%2308B962'/%3E%3Cstop offset='1' stop-color='%2308B962' stop-opacity='0'/%3E%3C/linearGradient%3E%3ClinearGradient gradientUnits='userSpaceOnUse' id='gemini1' x1='8' x2='11.5' y1='5.5' y2='11'%3E%3Cstop stop-color='%23F94543'/%3E%3Cstop offset='1' stop-color='%23F94543' stop-opacity='0'/%3E%3C/linearGradient%3E%3ClinearGradient gradientUnits='userSpaceOnUse' id='gemini2' x1='3.5' x2='17.5' y1='13.5' y2='12'%3E%3Cstop stop-color='%23FABC12'/%3E%3Cstop offset='.46' stop-color='%23FABC12' stop-opacity='0'/%3E%3C/linearGradient%3E%3C/defs%3E%3C/svg%3E");
+}
+.hud-logo.antigravity {
+  --hud-logo: url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' xmlns='http://www.w3.org/2000/svg'%3E%3Cmask height='23' id='antigravity0' maskUnits='userSpaceOnUse' width='24' x='0' y='1'%3E%3Cpath d='M21.751 22.607c1.34 1.005 3.35.335 1.508-1.508C17.73 15.74 18.904 1 12.037 1 5.17 1 6.342 15.74.815 21.1c-2.01 2.009.167 2.511 1.507 1.506 5.192-3.517 4.857-9.714 9.715-9.714 4.857 0 4.522 6.197 9.714 9.715z' fill='%23fff'/%3E%3C/mask%3E%3Cg mask='url(%23antigravity0)'%3E%3Cg filter='url(%23antigravity1)'%3E%3Cpath d='M-1.018-3.992c-.408 3.591 2.686 6.89 6.91 7.37 4.225.48 7.98-2.043 8.387-5.633.408-3.59-2.686-6.89-6.91-7.37-4.225-.479-7.98 2.043-8.387 5.633z' fill='%23FFE432'/%3E%3C/g%3E%3Cg filter='url(%23antigravity2)'%3E%3Cpath d='M15.269 7.747c1.058 4.557 5.691 7.374 10.348 6.293 4.657-1.082 7.575-5.653 6.516-10.21-1.058-4.556-5.691-7.374-10.348-6.292-4.657 1.082-7.575 5.653-6.516 10.21z' fill='%23FC413D'/%3E%3C/g%3E%3Cg filter='url(%23antigravity3)'%3E%3Cpath d='M-12.443 10.804c1.338 4.703 7.36 7.11 13.453 5.378 6.092-1.733 9.947-6.95 8.61-11.652C8.282-.173 2.26-2.58-3.833-.848-9.925.884-13.78 6.1-12.443 10.804z' fill='%2300B95C'/%3E%3C/g%3E%3Cg filter='url(%23antigravity4)'%3E%3Cpath d='M-12.443 10.804c1.338 4.703 7.36 7.11 13.453 5.378 6.092-1.733 9.947-6.95 8.61-11.652C8.282-.173 2.26-2.58-3.833-.848-9.925.884-13.78 6.1-12.443 10.804z' fill='%2300B95C'/%3E%3C/g%3E%3Cg filter='url(%23antigravity5)'%3E%3Cpath d='M-7.608 14.703c3.352 3.424 9.126 3.208 12.896-.483 3.77-3.69 4.108-9.459.756-12.883C2.69-2.087-3.083-1.871-6.853 1.82c-3.77 3.69-4.108 9.458-.755 12.883z' fill='%2300B95C'/%3E%3C/g%3E%3Cg filter='url(%23antigravity6)'%3E%3Cpath d='M9.932 27.617c1.04 4.482 5.384 7.303 9.7 6.3 4.316-1.002 6.971-5.448 5.93-9.93-1.04-4.483-5.384-7.304-9.7-6.301-4.316 1.002-6.971 5.448-5.93 9.93z' fill='%233186FF'/%3E%3C/g%3E%3Cg filter='url(%23antigravity7)'%3E%3Cpath d='M2.572-8.185C.392-3.329 2.778 2.472 7.9 4.771c5.122 2.3 11.042.227 13.222-4.63 2.18-4.855-.205-10.656-5.327-12.955-5.122-2.3-11.042-.227-13.222 4.63z' fill='%23FBBC04'/%3E%3C/g%3E%3Cg filter='url(%23antigravity8)'%3E%3Cpath d='M-3.267 38.686c-5.277-2.072 3.742-19.117 5.984-24.83 2.243-5.712 8.34-8.664 13.616-6.592 5.278 2.071 11.533 13.482 9.29 19.195-2.242 5.713-23.613 14.298-28.89 12.227z' fill='%233186FF'/%3E%3C/g%3E%3Cg filter='url(%23antigravity9)'%3E%3Cpath d='M28.71 17.471c-1.413 1.649-5.1.808-8.236-1.878-3.135-2.687-4.531-6.201-3.118-7.85 1.412-1.649 5.1-.808 8.235 1.878s4.532 6.2 3.119 7.85z' fill='%23749BFF'/%3E%3C/g%3E%3Cg filter='url(%23antigravity10)'%3E%3Cpath d='M18.163 9.077c5.81 3.93 12.502 4.19 14.946.577 2.443-3.612-.287-9.727-6.098-13.658-5.81-3.931-12.502-4.19-14.946-.577-2.443 3.612.287 9.727 6.098 13.658z' fill='%23FC413D'/%3E%3C/g%3E%3Cg filter='url(%23antigravity11)'%3E%3Cpath d='M-.915 2.684c-1.44 3.473-.97 6.967 1.05 7.804 2.02.837 4.824-1.3 6.264-4.772 1.44-3.473.97-6.967-1.05-7.804-2.02-.837-4.824 1.3-6.264 4.772z' fill='%23FFEE48'/%3E%3C/g%3E%3C/g%3E%3Cdefs%3E%3Cfilter color-interpolation-filters='sRGB' filterUnits='userSpaceOnUse' height='17.587' id='antigravity1' width='19.838' x='-3.288' y='-11.917'%3E%3CfeFlood flood-opacity='0' result='BackgroundImageFix'/%3E%3CfeBlend in='SourceGraphic' in2='BackgroundImageFix' result='shape'/%3E%3CfeGaussianBlur result='effect1_foregroundBlur_977_115' stdDeviation='1.117'/%3E%3C/filter%3E%3Cfilter color-interpolation-filters='sRGB' filterUnits='userSpaceOnUse' height='38.565' id='antigravity2' width='38.9' x='4.251' y='-13.493'%3E%3CfeFlood flood-opacity='0' result='BackgroundImageFix'/%3E%3CfeBlend in='SourceGraphic' in2='BackgroundImageFix' result='shape'/%3E%3CfeGaussianBlur result='effect1_foregroundBlur_977_115' stdDeviation='5.4'/%3E%3C/filter%3E%3Cfilter color-interpolation-filters='sRGB' filterUnits='userSpaceOnUse' height='36.517' id='antigravity3' width='40.955' x='-21.889' y='-10.592'%3E%3CfeFlood flood-opacity='0' result='BackgroundImageFix'/%3E%3CfeBlend in='SourceGraphic' in2='BackgroundImageFix' result='shape'/%3E%3CfeGaussianBlur result='effect1_foregroundBlur_977_115' stdDeviation='4.591'/%3E%3C/filter%3E%3Cfilter color-interpolation-filters='sRGB' filterUnits='userSpaceOnUse' height='36.517' id='antigravity4' width='40.955' x='-21.889' y='-10.592'%3E%3CfeFlood flood-opacity='0' result='BackgroundImageFix'/%3E%3CfeBlend in='SourceGraphic' in2='BackgroundImageFix' result='shape'/%3E%3CfeGaussianBlur result='effect1_foregroundBlur_977_115' stdDeviation='4.591'/%3E%3C/filter%3E%3Cfilter color-interpolation-filters='sRGB' filterUnits='userSpaceOnUse' height='36.595' id='antigravity5' width='36.632' x='-19.099' y='-10.278'%3E%3CfeFlood flood-opacity='0' result='BackgroundImageFix'/%3E%3CfeBlend in='SourceGraphic' in2='BackgroundImageFix' result='shape'/%3E%3CfeGaussianBlur result='effect1_foregroundBlur_977_115' stdDeviation='4.591'/%3E%3C/filter%3E%3Cfilter color-interpolation-filters='sRGB' filterUnits='userSpaceOnUse' height='34.087' id='antigravity6' width='33.533' x='.981' y='8.758'%3E%3CfeFlood flood-opacity='0' result='BackgroundImageFix'/%3E%3CfeBlend in='SourceGraphic' in2='BackgroundImageFix' result='shape'/%3E%3CfeGaussianBlur result='effect1_foregroundBlur_977_115' stdDeviation='4.363'/%3E%3C/filter%3E%3Cfilter color-interpolation-filters='sRGB' filterUnits='userSpaceOnUse' height='35.276' id='antigravity7' width='35.978' x='-6.143' y='-21.659'%3E%3CfeFlood flood-opacity='0' result='BackgroundImageFix'/%3E%3CfeBlend in='SourceGraphic' in2='BackgroundImageFix' result='shape'/%3E%3CfeGaussianBlur result='effect1_foregroundBlur_977_115' stdDeviation='3.954'/%3E%3C/filter%3E%3Cfilter color-interpolation-filters='sRGB' filterUnits='userSpaceOnUse' height='46.523' id='antigravity8' width='45.114' x='-11.96' y='-.46'%3E%3CfeFlood flood-opacity='0' result='BackgroundImageFix'/%3E%3CfeBlend in='SourceGraphic' in2='BackgroundImageFix' result='shape'/%3E%3CfeGaussianBlur result='effect1_foregroundBlur_977_115' stdDeviation='3.531'/%3E%3C/filter%3E%3Cfilter color-interpolation-filters='sRGB' filterUnits='userSpaceOnUse' height='24.054' id='antigravity9' width='25.094' x='10.485' y='.58'%3E%3CfeFlood flood-opacity='0' result='BackgroundImageFix'/%3E%3CfeBlend in='SourceGraphic' in2='BackgroundImageFix' result='shape'/%3E%3CfeGaussianBlur result='effect1_foregroundBlur_977_115' stdDeviation='3.159'/%3E%3C/filter%3E%3Cfilter color-interpolation-filters='sRGB' filterUnits='userSpaceOnUse' height='30.007' id='antigravity10' width='33.508' x='5.833' y='-12.467'%3E%3CfeFlood flood-opacity='0' result='BackgroundImageFix'/%3E%3CfeBlend in='SourceGraphic' in2='BackgroundImageFix' result='shape'/%3E%3CfeGaussianBlur result='effect1_foregroundBlur_977_115' stdDeviation='2.669'/%3E%3C/filter%3E%3Cfilter color-interpolation-filters='sRGB' filterUnits='userSpaceOnUse' height='26.151' id='antigravity11' width='22.194' x='-8.355' y='-8.876'%3E%3CfeFlood flood-opacity='0' result='BackgroundImageFix'/%3E%3CfeBlend in='SourceGraphic' in2='BackgroundImageFix' result='shape'/%3E%3CfeGaussianBlur result='effect1_foregroundBlur_977_115' stdDeviation='3.303'/%3E%3C/filter%3E%3C/defs%3E%3C/svg%3E");
+}
+.hud-logo.deepseek {
+  --hud-logo: url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M23.748 4.482c-.254-.124-.364.113-.512.234-.051.039-.094.09-.137.136-.372.397-.806.657-1.373.626-.829-.046-1.537.214-2.163.848-.133-.782-.575-1.248-1.247-1.548-.352-.156-.708-.311-.955-.65-.172-.241-.219-.51-.305-.774-.055-.16-.11-.323-.293-.35-.2-.031-.278.136-.356.276-.313.572-.434 1.202-.422 1.84.027 1.436.633 2.58 1.838 3.393.137.093.172.187.129.323-.082.28-.18.552-.266.833-.055.179-.137.217-.329.14a5.526 5.526 0 01-1.736-1.18c-.857-.828-1.631-1.742-2.597-2.458a11.365 11.365 0 00-.689-.471c-.985-.957.13-1.743.388-1.836.27-.098.093-.432-.779-.428-.872.004-1.67.295-2.687.684a3.055 3.055 0 01-.465.137 9.597 9.597 0 00-2.883-.102c-1.885.21-3.39 1.102-4.497 2.623C.082 8.606-.231 10.684.152 12.85c.403 2.284 1.569 4.175 3.36 5.653 1.858 1.533 3.997 2.284 6.438 2.14 1.482-.085 3.133-.284 4.994-1.86.47.234.962.327 1.78.397.63.059 1.236-.03 1.705-.128.735-.156.684-.837.419-.961-2.155-1.004-1.682-.595-2.113-.926 1.096-1.296 2.746-2.642 3.392-7.003.05-.347.007-.565 0-.845-.004-.17.035-.237.23-.256a4.173 4.173 0 001.545-.475c1.396-.763 1.96-2.015 2.093-3.517.02-.23-.004-.467-.247-.588zM11.581 18c-2.089-1.642-3.102-2.183-3.52-2.16-.392.024-.321.471-.235.763.09.288.207.486.371.739.114.167.192.416-.113.603-.673.416-1.842-.14-1.897-.167-1.361-.802-2.5-1.86-3.301-3.307-.774-1.393-1.224-2.887-1.298-4.482-.02-.386.093-.522.477-.592a4.696 4.696 0 011.529-.039c2.132.312 3.946 1.265 5.468 2.774.868.86 1.525 1.887 2.202 2.891.72 1.066 1.494 2.082 2.48 2.914.348.292.625.514.891.677-.802.09-2.14.11-3.054-.614zm1-6.44a.306.306 0 01.415-.287.302.302 0 01.2.288.306.306 0 01-.31.307.303.303 0 01-.304-.308zm3.11 1.596c-.2.081-.399.151-.59.16a1.245 1.245 0 01-.798-.254c-.274-.23-.47-.358-.552-.758a1.73 1.73 0 01.016-.588c.07-.327-.008-.537-.239-.727-.187-.156-.426-.199-.688-.199a.559.559 0 01-.254-.078c-.11-.054-.2-.19-.114-.358.028-.054.16-.186.192-.21.356-.202.767-.136 1.146.016.352.144.618.408 1.001.782.391.451.462.576.685.914.176.265.336.537.445.848.067.195-.019.354-.25.452z' fill='%234D6BFE'/%3E%3C/svg%3E");
+}
+.hud-logo.omp {
+  --hud-logo: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='8 11 48 48'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23ed4abf'/%3E%3Cstop offset='.5' stop-color='%239b4dff'/%3E%3Cstop offset='1' stop-color='%235ad8e6'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill='url(%23g)' d='M10 14h44v9H43v33h-9V23h-9v22h-9V23H10z'/%3E%3C/svg%3E");
+}
+.hud-logo.codex {
+  --hud-logo: url("data:image/svg+xml,%3Csvg fill-rule='evenodd' viewBox='0 0 24 24' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath clip-rule='evenodd' d='M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z'/%3E%3C/svg%3E");
+}
+.hud-logo.opencode {
+  --hud-logo: url("data:image/svg+xml,%3Csvg fill-rule='evenodd' viewBox='0 0 24 24' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M16 6H8v12h8V6zm4 16H4V2h16v20z'/%3E%3C/svg%3E");
+}
+.hud-logo.pi {
+  --hud-logo: url("data:image/svg+xml,%3Csvg fill-rule='evenodd' viewBox='0 0 24 24' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath clip-rule='evenodd' d='M1 1h16.5v11H12v5.5H6.5V23H1V1zm5.5 5.5V12H12V6.5H6.5z'/%3E%3Cpath d='M17.5 12H23v11h-5.5V12z'/%3E%3C/svg%3E");
+}
+.hud-logo.grok {
+  --hud-logo: url("data:image/svg+xml,%3Csvg fill-rule='evenodd' viewBox='0 0 24 24' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815'/%3E%3C/svg%3E");
+}
+.hud-logo.copilot {
+  --hud-logo: url("data:image/svg+xml,%3Csvg fill-rule='evenodd' viewBox='0 0 24 24' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M12 3C7 3 3 6.5 3 11v4a3 3 0 003 3h12a3 3 0 003-3v-4c0-4.5-4-8-9-8zM8.5 11.5a1.5 2 0 110 4 1.5 2 0 010-4zm7 0a1.5 2 0 110 4 1.5 2 0 010-4z'/%3E%3C/svg%3E");
+}
+.hud-logo.jcode {
+  --hud-logo: url("data:image/svg+xml,%3Csvg fill-rule='evenodd' viewBox='0 0 24 24' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M12 2a10 10 0 110 20 10 10 0 010-20zm0 6a4 4 0 100 8 4 4 0 000-8z'/%3E%3C/svg%3E");
+}
+.hud-logo.shell {
+  --hud-logo: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2.5' y='3.5' width='19' height='17' rx='3'/%3E%3Cpath d='M7 9.5l3 2.5-3 2.5M12.5 15h4.5'/%3E%3C/svg%3E");
+}
+.hud-logo.web {
+  --hud-logo: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M2 12h20M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20'/%3E%3C/svg%3E");
+}
+
 .hud-warn {
   background: rgb(200 53 43 / 0.88);
 }
@@ -9834,14 +9938,6 @@ body.msg-compact .msg-text > :first-child {
 .hud-time.late i {
   background: #ff6b5e;
 }
-.hud-doing {
-  position: absolute;
-  top: 10px;
-  left: 24%;
-  right: 24%;
-  display: flex;
-  justify-content: center;
-}
 .hud-act {
   height: 24px;
   font-weight: 500;
@@ -9862,22 +9958,333 @@ body.msg-compact .msg-text > :first-child {
     ui-monospace,
     monospace;
 }
-@container (max-width: 520px) {
-  .hud-tokens,
-  .hud-tr .hud-chip:first-child {
+/* No room for the activity pill: it shrinks to its icon, beating while the step runs. */
+@container (max-width: 420px) {
+  .hud-act {
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    justify-content: center;
+    animation: hud-beat 1.3s ease-in-out infinite;
+  }
+  .hud-act :is(b, .hud-detail) {
     display: none;
   }
-  .hud-detail {
-    display: none;
+}
+@keyframes hud-beat {
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgb(60 207 126 / 0.55);
+  }
+  50% {
+    transform: scale(1.12);
+    box-shadow: 0 0 0 5px rgb(60 207 126 / 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hud-act {
+    animation: none !important;
   }
 }
 .gallery.small .tile-hud,
 .gallery.call-focus .tile:not(.spotlight) .tile-hud {
   display: none;
 }
-@media (max-width: 768px) {
-  .tile-hud {
+/* The tile's actions (Pin, Terminal, Note) are round icons top left under what the agent is doing (in
+   the name bar for people); they show on hover, or after a tap on touch screens. */
+.tile-btns {
+  position: static;
+  display: none;
+  flex: none;
+  gap: 4px;
+  opacity: 1;
+}
+.tile:is(:hover, :focus-within) .tile-btns {
+  display: flex;
+}
+.tile-hud .tile-btns {
+  pointer-events: auto;
+}
+.tile-btns .tbtn {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  justify-content: center;
+}
+.tile-btns .tbtn span {
+  display: none;
+}
+@media (hover: none) {
+  .tile:not(.show-btns) .tile-btns {
     display: none;
+  }
+  .tile.show-btns .tile-btns {
+    display: flex;
+  }
+}
+/* Above the name: what the agent is doing (Working, Idle, ...). */
+.tile-who {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+  max-width: 100%;
+}
+.tile-bar .tile-who .name {
+  max-width: 100%;
+}
+.tile-who .tile-state {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 1px 7px;
+  font-size: 10.5px;
+  line-height: 16px;
+}
+.tile-bar:has(.call-bubble) .tile-who {
+  flex: none;
+  max-width: 40%;
+}
+.tile-bar:has(.call-bubble) .tile-who .name {
+  max-width: 100%;
+}
+/* Bottom right: where the agent runs and the connection's signal bars. */
+.tile-net {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex: none;
+  max-width: 45%;
+  align-self: flex-end;
+}
+/* Tests passed sits over the computer and signal icons. */
+.net-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.sig {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  width: 27px;
+  height: 21px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 999px;
+  box-sizing: border-box;
+  background: rgb(0 0 0 / 0.72);
+  cursor: pointer;
+}
+.sig i {
+  flex: 1;
+  border-radius: 1px;
+  background: rgb(255 255 255 / 0.28);
+}
+.sig i:nth-child(1) {
+  height: 40%;
+}
+.sig i:nth-child(2) {
+  height: 70%;
+}
+.sig i:nth-child(3) {
+  height: 100%;
+}
+.sig-good i {
+  background: #3ccf7e;
+}
+.sig-fair i:nth-child(-n + 2) {
+  background: #f0b44c;
+}
+.sig-poor i:nth-child(1) {
+  background: #ff6b5e;
+}
+.sig:focus-visible {
+  outline: 2px solid var(--ui-white);
+  outline-offset: 1px;
+}
+.tile-tip {
+  position: relative;
+  display: inline-flex;
+}
+.host-ic {
+  width: 27px;
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+  color: var(--ui-white);
+}
+.sig-pop {
+  display: none;
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 4;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgb(14 42 48 / 0.95);
+  color: var(--ui-white);
+  font:
+    600 11px/1.2 'JetBrains Mono',
+    ui-monospace,
+    monospace;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.3);
+}
+.sig-pop.open,
+.tile-tip:hover .sig-pop {
+  display: block;
+}
+/* The badges along the top: buttons that open their tip below them. */
+.tile-hud .tile-tip {
+  min-width: 0;
+  max-width: 100%;
+}
+:is(.tile-hud, .tile-net) button.hud-chip {
+  border: 0;
+  cursor: pointer;
+  pointer-events: auto;
+}
+:is(.tile-hud, .tile-net) button.hud-chip:focus-visible {
+  outline: 2px solid var(--ui-white);
+  outline-offset: 1px;
+}
+.tile-hud .sig-pop {
+  top: calc(100% + 6px);
+  bottom: auto;
+  left: 0;
+  right: auto;
+  width: max-content;
+  max-width: min(260px, 80cqw);
+  white-space: normal;
+  font-family: var(--font-body, 'DM Sans', system-ui, sans-serif);
+}
+.hud-tr .sig-pop {
+  left: auto;
+  right: 0;
+}
+/* Small tiles (phones): the same badges, a size smaller, the doing pill an icon in the middle. */
+@container (max-width: 420px) {
+  .hud-tl,
+  .hud-tr {
+    top: 6px;
+    max-width: calc(50% - 20px);
+  }
+  .hud-tl {
+    left: 6px;
+  }
+  .hud-tr {
+    right: 6px;
+  }
+}
+/* Compact badges at every size: Plan is a battery, the tokens a short count, the harness its mark. */
+.hud-word {
+  display: none;
+}
+.hud-tr {
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+}
+.hud-tr .hud-row,
+.hud-tr .tip-time {
+  flex-basis: 100%;
+  justify-content: flex-end;
+}
+.hud-tokens .hud-word {
+  display: inline;
+}
+.hud-tokens {
+  gap: 0;
+}
+/* Harness + model pill: the white disc fills the pill's left end, the mark centred in it. */
+/* One colour for the whole pill, behind the disc too. */
+.hud-chip.hud-agent {
+  background: rgb(30 106 212 / 0.92);
+}
+.hud-agent > .hud-harness,
+.hud-agent > .hud-model {
+  background: none;
+}
+.hud-agent > .hud-harness {
+  padding: 0;
+}
+.hud-agent > .hud-model {
+  padding: 0 8px 0 5px;
+}
+.hud-logo {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  height: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background-color: #fff;
+  color: #0e2a30;
+  font-size: 10px;
+}
+.hud-name {
+  display: none;
+}
+.hud-bar {
+  position: relative;
+  width: 19px;
+  height: 10px;
+  margin-inline-end: 2px;
+  padding: 1px;
+  border: 1.5px solid rgb(255 255 255 / 0.85);
+  border-radius: 2px;
+  box-sizing: border-box;
+  overflow: visible;
+  background: none;
+}
+.hud-bar i {
+  border-radius: 1px;
+}
+.hud-bar::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  right: -3.5px;
+  width: 2px;
+  height: 3px;
+  border-radius: 0 1px 1px 0;
+  background: rgb(255 255 255 / 0.85);
+}
+@container (max-width: 300px) {
+  .hud-chip {
+    height: 18px;
+    padding: 0 5px;
+    font-size: 9.5px;
+    gap: 3px;
+  }
+  .hud-logo {
+    font-size: 8.5px;
+  }
+  /* Battery and count share one row; the count drops its "tok". */
+  .hud-tokens .hud-word {
+    display: none;
+  }
+  .hud-bar {
+    width: 17px;
+    height: 9px;
+  }
+  .hud-bar::after {
+    top: 1.5px;
+  }
+  .hud-tl,
+  .hud-tr {
+    gap: 3px;
+  }
+  .hud-tl {
+    max-width: 40%;
+  }
+  .hud-tr {
+    max-width: 58%;
   }
 }
 .mod-star {
@@ -9911,4 +10318,1243 @@ body.msg-compact .msg-text > :first-child {
 .tile-bar:has(.call-bubble) :is(.name, .badge) {
   flex: none;
   max-width: 40%;
+}
+/* A phone-sized tile has no room for the caption; the subtitle under the gallery shows it whole. */
+@container (max-width: 300px) {
+  .tile-bar .call-bubble {
+    display: none;
+  }
+}
+
+/* Phones and small portrait screens: the subtitle under the tiles keeps a fixed slot, so the tiles
+   never move when a line appears or goes. */
+@media (max-width: 768px), (hover: none) and (orientation: portrait) {
+  .call-subtitle {
+    display: block;
+    visibility: hidden;
+    position: static;
+    align-self: center;
+    flex: none;
+    box-sizing: border-box;
+    width: min(680px, 100%);
+    height: 4.9em;
+    min-height: 0;
+    max-height: none;
+    overflow: auto;
+    margin-top: 6px;
+    padding: 8px 14px;
+    border-radius: 10px;
+    background: rgba(14, 42, 48, 0.9);
+    color: var(--ui-white);
+    font-size: 13.5px;
+    line-height: 1.45;
+    text-align: center;
+  }
+  .call-subtitle:empty {
+    height: 4.9em;
+    padding-block: 8px;
+  }
+  .call-subtitle.has-text {
+    visibility: visible;
+    position: static;
+  }
+}
+
+/* Meeting chrome in the look of Mattermost Calls' expanded view: one dark call surface, a slim header
+   (live timer, title, close on the right) and a control bar of square icon buttons, people on the
+   left, Stop and End on the right. Labels show as tooltips. */
+.meeting {
+  --calls-bg: #0e2a30;
+  --calls-btn: 255 255 255;
+  background: var(--calls-bg);
+}
+.meeting .meet-head {
+  min-height: 56px;
+  padding: 8px 20px;
+  gap: 8px;
+  border: 0;
+  background: var(--calls-bg);
+  color: var(--ui-white);
+  font-size: 14px;
+  line-height: 20px;
+}
+.meeting .meet-head .meet-pill {
+  order: -2;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ui-white);
+  font-size: 14px;
+}
+.meeting .meet-head .meet-pill.live .meet-live-dot {
+  width: auto;
+  height: auto;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #d24b4e;
+}
+.meeting .meet-head .meet-pill.live .meet-live-dot::before {
+  content: 'LIVE';
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.meeting .meet-head .meet-dot {
+  order: -1;
+}
+.meeting .meet-head:has(.meet-pill.live) .meet-dot {
+  display: none;
+}
+.meeting .meet-title h1 {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--ui-white);
+}
+.meeting .meet-title .meta {
+  font-size: 12px;
+  color: rgb(var(--calls-btn) / 0.64);
+}
+.meeting .meet-head .meet-back-btn {
+  order: 2;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: rgb(var(--calls-btn) / 0.56);
+}
+.meeting .meet-head .meet-back-btn:hover {
+  background: rgb(var(--calls-btn) / 0.08);
+  color: var(--ui-white);
+}
+.meeting .meet-head .meet-back-btn span {
+  display: none;
+}
+.meeting .meet-note {
+  background: var(--calls-bg);
+  color: rgb(var(--calls-btn) / 0.72);
+}
+.meeting .meet-body,
+.meeting .meet-main {
+  background: var(--calls-bg);
+}
+
+.meeting .meet-bar {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 8px;
+  padding: 12px 20px calc(16px + env(safe-area-inset-bottom));
+  border: 0;
+  background: var(--calls-bg);
+}
+.meeting .meet-bar-start {
+  grid-column: 1;
+  justify-self: start;
+  display: flex;
+  gap: 8px;
+}
+.meeting .meet-bar-mid,
+.meeting .meet-bar-end {
+  gap: 8px;
+  padding: 0;
+  border: 0;
+}
+.meeting .meet-bar .mbtn {
+  position: relative;
+  flex-direction: row;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  gap: 0;
+  border-radius: 8px;
+  background: rgb(var(--calls-btn) / 0.08);
+  color: rgb(var(--calls-btn) / 0.56);
+}
+.meeting .meet-bar .mbtn .mbtn-ic {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+}
+.meeting .meet-bar .mbtn:hover:not(:disabled),
+.meeting .meet-bar .mpop[open] > .mbtn {
+  background: rgb(var(--calls-btn) / 0.12);
+  color: var(--ui-white);
+}
+.meeting .meet-bar .mbtn:hover:not(:disabled) .mbtn-ic {
+  border: 0;
+  background: none;
+}
+.meeting .meet-bar .mbtn.on,
+.meeting .meet-bar .mbtn.go {
+  background: rgb(61 184 135 / 0.16);
+  color: #3db887;
+}
+.meeting .meet-bar .mbtn.on .mbtn-ic,
+.meeting .meet-bar .mbtn.go .mbtn-ic,
+.meeting .meet-bar .mpop[open] > .mbtn .mbtn-ic,
+.meeting .meet-bar .mbtn.on:hover:not(:disabled) .mbtn-ic,
+.meeting .meet-bar .mbtn.go:hover:not(:disabled) .mbtn-ic {
+  border: 0;
+  background: none;
+  color: inherit;
+}
+.meeting .meet-bar .mbtn.warn {
+  color: #d24b4e;
+}
+.meeting .meet-bar .mbtn.warn .mbtn-ic,
+.meeting .meet-bar .mbtn.warn:hover:not(:disabled) .mbtn-ic {
+  border: 0;
+  background: none;
+  color: inherit;
+}
+.meeting .meet-bar .mbtn.end,
+.meeting .meet-bar .mbtn.warn.armed {
+  background: #d24b4e;
+  color: var(--ui-white);
+}
+.meeting .meet-bar .mbtn.end:hover:not(:disabled),
+.meeting .meet-bar .mbtn.warn.armed:hover:not(:disabled) {
+  background: #b83e41;
+  color: var(--ui-white);
+}
+.meeting .meet-bar .mbtn.end .mbtn-ic,
+.meeting .meet-bar .mbtn.end:hover:not(:disabled) .mbtn-ic,
+.meeting .meet-bar .mbtn.warn.armed .mbtn-ic {
+  width: 44px;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+/* People shows how many are in the call, as Calls does. */
+.meeting .meet-bar .mbtn-n {
+  padding-inline-end: 12px;
+  margin-inline-start: -6px;
+  font-size: 16px;
+  line-height: 16px;
+  font-weight: 600;
+}
+/* Labels are tooltips above the button; an armed Stop or End keeps its "Confirm?" in view. */
+.meeting .meet-bar .mbtn-l {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  z-index: 5;
+  display: none;
+  padding: 4px 8px;
+  border-radius: 4px;
+  transform: translateX(-50%);
+  background: #000;
+  color: var(--ui-white);
+  font-size: 12px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.meeting .meet-bar .mbtn:is(:hover, :focus-visible) .mbtn-l,
+.meeting .meet-bar .mbtn.armed .mbtn-l {
+  display: block;
+}
+
+/* Header: LIVE over the time on the left, the title centred, collapse on the right, a rule between. */
+.meeting .meet-head {
+  display: grid;
+  grid-template-columns: minmax(76px, 1fr) minmax(0, 6fr) minmax(76px, 1fr);
+  align-items: center;
+  gap: 0 12px;
+}
+.meeting .meet-head > :is(.spacer, .meet-dot) {
+  display: none;
+}
+.meeting .meet-head .meet-pill {
+  grid-area: 1 / 1;
+  justify-self: start;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding-inline-end: 14px;
+  border-inline-end: 1px solid rgb(var(--calls-btn) / 0.16);
+  border-radius: 0;
+  font-size: 13px;
+  line-height: 16px;
+}
+.meeting .meet-head .meet-title {
+  grid-area: 1 / 2;
+  text-align: center;
+}
+.meeting .meet-head .meet-title h1 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+  white-space: normal;
+}
+.meeting .meet-head .meet-title .meta {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.meeting .meet-head .meet-back-btn {
+  grid-area: 1 / 3;
+  justify-self: end;
+  position: relative;
+  overflow: visible;
+}
+.meeting .meet-head .meet-back-btn::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: -13px;
+  width: 1px;
+  background: rgb(var(--calls-btn) / 0.16);
+}
+@media (max-width: 640px) {
+  .meeting .meet-head {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    padding: 6px 12px;
+  }
+  /* Narrow screens give the title two lines before the ellipsis. */
+  .meeting .meet-head .meet-title h1 {
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+  .meeting .meet-bar {
+    padding-bottom: calc(24px + env(safe-area-inset-bottom));
+  }
+}
+
+/* Transcript and chat: Mattermost posts (avatar, name and round, the text with its Markdown). */
+.meet-transcript {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding-top: 12px;
+}
+.meet-transcript > .btn {
+  align-self: flex-start;
+  margin-inline-start: 16px;
+}
+.meet-drawer .turn {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 0 10px;
+}
+.turn-av {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--surface-2);
+}
+.turn-av-me {
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: var(--ui-white);
+  font-size: 13px;
+  font-weight: 700;
+}
+.turn-main {
+  min-width: 0;
+}
+.meet-drawer .turn .meet-message-meta .meta {
+  font-size: 12px;
+}
+.meet-drawer .turn .msg-text {
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+
+/* 2D avatars: the role line sits in a bubble so the photo background never swallows it. */
+.tile .tile-doing {
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: rgb(0 0 0 / 0.55);
+  backdrop-filter: blur(4px);
+  color: var(--ui-white);
+  font-style: normal;
+  line-height: 1.35;
+}
+
+/* Popups above the control bar: Mattermost menus, white with a soft shadow. */
+.meeting .meet-bar .mpop-menu {
+  gap: 0;
+  min-width: 0;
+  padding: 8px 0;
+  border: 1px solid rgb(63 67 80 / 0.16);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.24);
+  font-weight: 400;
+}
+/* Reactions: one row of emoji (the copy inside More is for phones only). */
+.meeting .meet-react-grid:not(.meet-pop-mobile-react) {
+  display: flex;
+  gap: 2px;
+  padding: 0 8px;
+}
+.meeting .meet-react-btn {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font-size: 22px;
+}
+.meeting .meet-react-btn:hover {
+  background: rgb(63 67 80 / 0.08);
+}
+/* More: a plain list of menu rows. */
+.meeting .meet-controls-pop {
+  gap: 0;
+  min-width: 232px;
+}
+.meeting .meet-controls-pop :is(.meet-pop-quick, .meet-pop-actions) {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  gap: 0;
+  padding: 0;
+  border: 0;
+}
+.meeting .meet-pop-actions {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgb(63 67 80 / 0.12);
+}
+.meeting .meet-controls-pop .btn.meet-icon-btn {
+  width: 100%;
+  min-height: 36px;
+  padding: 0 16px;
+  gap: 10px;
+  justify-content: flex-start;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 400;
+}
+.meeting .meet-controls-pop .btn.meet-icon-btn:hover {
+  background: rgb(63 67 80 / 0.08);
+}
+.meeting .meet-controls-pop .btn.meet-icon-btn svg {
+  color: rgb(63 67 80 / 0.64);
+}
+.meeting .meet-controls-pop .btn.danger.meet-icon-btn,
+.meeting .meet-controls-pop .btn.danger.meet-icon-btn svg {
+  color: #d24b4e;
+}
+.meeting .meet-controls-pop .meet-pop-field,
+.meeting .meet-controls-pop .meet-react-grid {
+  padding: 4px 16px;
+}
+
+/* People: Calls' participant list, one line per person, actions on the right. */
+.meeting .meet-drawer-people {
+  padding: 8px 0;
+}
+.meeting .meet-people-list {
+  gap: 0;
+}
+.meeting .meet-person-row {
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 16px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+.meeting .meet-person-row:hover {
+  background: rgb(63 67 80 / 0.08);
+}
+.meeting .meet-person-av {
+  width: 24px;
+  height: 24px;
+}
+.meet-person-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.meet-person-you {
+  color: var(--muted);
+  font-weight: 400;
+}
+.meet-person-tag {
+  margin-inline-start: 4px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgb(63 67 80 / 0.08);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  vertical-align: 1px;
+}
+.meet-person-state {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+.meet-person-btn {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: rgb(63 67 80 / 0.56);
+  cursor: pointer;
+}
+.meet-person-btn:hover {
+  background: rgb(63 67 80 / 0.08);
+  color: var(--text);
+}
+.meet-person-btn[aria-pressed='true'] {
+  background: var(--ui-accent-soft, rgb(11 116 128 / 0.12));
+  color: var(--accent);
+}
+/* The actions show on hover or focus; touch screens always show them. */
+@media (hover: hover) {
+  .meet-person-row:not(:hover, :focus-within) .meet-person-btn:not([aria-pressed='true']) {
+    visibility: hidden;
+  }
+}
+.meet-people-invite,
+.meet-setting {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 16px;
+}
+.meet-people-invite {
+  margin-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.meet-people-invite label,
+.meet-setting label {
+  font-size: 14px;
+  font-weight: 600;
+}
+.meet-setting .meta {
+  margin: 0 0 4px;
+  font-size: 12px;
+}
+.meet-people-invite select,
+.meet-setting select {
+  height: 36px;
+  padding: 0 8px;
+  border: 1px solid rgb(63 67 80 / 0.16);
+  border-radius: 4px;
+  background: var(--surface);
+  font: inherit;
+  font-size: 14px;
+}
+.meet-settings {
+  padding: 4px 0;
+}
+
+/* Chat composer: Mattermost's box, the recipient and Send inside it. */
+.meet-drawer .composer.composer {
+  display: block;
+  padding: 12px 16px 16px;
+}
+.meet-drawer .composer .meet-composer-box textarea {
+  width: 100%;
+  min-height: 40px;
+  max-height: 160px;
+  padding: 10px 12px 4px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-size: 14px;
+}
+.meet-composer-foot {
+  gap: 6px;
+  padding: 2px 6px 6px 12px;
+}
+.meet-to {
+  color: var(--muted);
+  font-size: 12px;
+}
+.meet-drawer .composer .meet-to-pick {
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 0;
+  height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  background: rgb(63 67 80 / 0.08);
+  font-size: 12px;
+  font-weight: 600;
+}
+.meet-send.send-btn {
+  height: 32px;
+  border-radius: 4px;
+}
+
+/* Activity: one row per fact, labels on the left. */
+.activity-stats {
+  display: grid;
+  gap: 0;
+  margin: 8px 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.activity-stats > div {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 8px;
+  padding: 8px 12px;
+}
+.activity-stats > div + div {
+  border-top: 1px solid var(--border);
+}
+.activity-stats dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+.activity-stats dd {
+  margin: 0;
+  font-size: 13px;
+}
+.activity-now code {
+  display: block;
+  margin-top: 4px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.activity-gauge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.activity-gauge meter {
+  width: 80px;
+  height: 8px;
+}
+@media (max-width: 1024px) {
+  .meeting .meet-pop-mobile-react {
+    display: flex;
+    gap: 2px;
+  }
+}
+/* People rows line up: name, then status and actions in fixed columns; Invite sits at the bottom. */
+.meeting .meet-drawer-people {
+  display: flex;
+  flex-direction: column;
+}
+.meeting .meet-person-row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+}
+/* Name on the left, status flush right; on hover the actions take the status's place. */
+.meet-person-state,
+.meeting .meet-person-acts {
+  grid-area: 1 / 3;
+  justify-self: end;
+}
+@media (hover: hover) {
+  .meet-person-row:is(:hover, :focus-within) .meet-person-state {
+    visibility: hidden;
+  }
+  .meet-person-row:not(:hover, :focus-within) .meet-person-acts {
+    visibility: hidden;
+  }
+}
+@media (hover: none) {
+  .meeting .meet-person-row {
+    grid-template-columns: 24px minmax(0, 1fr) auto auto;
+  }
+  .meeting .meet-person-acts {
+    grid-area: 1 / 4;
+  }
+}
+.meet-person-state {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.meeting .meet-person-acts {
+  justify-content: flex-end;
+}
+.meeting .meet-people-invite {
+  margin-top: auto;
+  padding-bottom: 16px;
+}
+/* Delegation tree: connector lines, the task state as a small tag. */
+.activity-tree ul {
+  list-style: none;
+  margin: 0;
+  padding-inline-start: 0;
+}
+.activity-tree ul ul {
+  margin-inline-start: 11px;
+  padding-inline-start: 18px;
+  border-inline-start: 1px solid var(--border-strong);
+}
+.activity-tree li {
+  position: relative;
+  padding: 4px 0;
+}
+.activity-tree ul ul > li::before {
+  content: '';
+  position: absolute;
+  top: 17px;
+  left: -18px;
+  width: 14px;
+  border-top: 1px solid var(--border-strong);
+}
+.tree-node {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: 14px;
+  font-weight: 600;
+}
+.tree-state {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgb(63 67 80 / 0.08);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.tree-state.st-running {
+  background: rgb(30 106 212 / 0.12);
+  color: #1e6ad4;
+}
+.tree-state.st-done {
+  background: rgb(61 184 135 / 0.14);
+  color: #1f8a5e;
+}
+.tree-state.st-failed {
+  background: rgb(210 75 78 / 0.12);
+  color: #d24b4e;
+}
+/* The shared screen's caption and buttons sit on the dark call surface. */
+.meeting .stage-head {
+  color: var(--ui-white);
+}
+.meeting .stage-head .meta {
+  color: rgb(var(--calls-btn) / 0.64);
+}
+.meeting .stage-head .btn {
+  border: 0;
+  border-radius: 8px;
+  background: rgb(var(--calls-btn) / 0.08);
+  color: var(--ui-white);
+}
+.meeting .stage-head .btn:hover {
+  background: rgb(var(--calls-btn) / 0.16);
+}
+
+/* Decisions: the summary as a card, each decision a checked row. */
+.meet-decisions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px 16px;
+}
+.dec-label {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.dec-card {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.dec-card .dec-label {
+  margin: 0 0 6px;
+}
+.dec-card .msg-text {
+  font-size: 14px;
+}
+.dec-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.dec-list > li {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 8px;
+  padding: 10px 12px;
+  font-size: 14px;
+}
+.dec-list > li + li {
+  border-top: 1px solid var(--border);
+}
+.dec-check {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: rgb(61 184 135 / 0.14);
+  color: #1f8a5e;
+}
+.dec-list .msg-text p {
+  margin: 0;
+}
+
+/* Shared screen: one tab per view of the presenter; the harness frame is view only. */
+.screen-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgb(var(--calls-btn, 0 0 0) / 0.08);
+}
+.screen-tab {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  opacity: 0.72;
+}
+.screen-tab:hover {
+  opacity: 1;
+}
+.screen-tab.on {
+  background: rgb(var(--calls-btn, 0 0 0) / 0.16);
+  font-weight: 600;
+  opacity: 1;
+}
+.term-view {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+.term-readonly {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.6);
+  color: var(--ui-white);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+/* Shared screen, Terminal: a dark shell with a coloured prompt. */
+.screen-scroll:has(.screen-term) {
+  border-color: #1f2a30;
+  background: #0b1014;
+}
+.screen-term {
+  margin: 0;
+  color: #d6dde2;
+  font:
+    13px/1.55 'JetBrains Mono',
+    ui-monospace,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.screen-term .term-user {
+  color: #5fd38d;
+  font-weight: 600;
+}
+.screen-term .term-dir {
+  color: #6aa8ff;
+  font-weight: 600;
+}
+.screen-term .term-prompt {
+  color: #8a969e;
+}
+.screen-term .term-cmd {
+  color: #fff;
+  font-weight: 600;
+}
+.screen-term .term-caret {
+  display: inline-block;
+  width: 0.6em;
+  height: 1.1em;
+  margin-left: 1px;
+  vertical-align: text-bottom;
+  background: #d6dde2;
+  animation: term-blink 1s steps(1) infinite;
+}
+@keyframes term-blink {
+  50% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .screen-term .term-caret {
+    animation: none;
+  }
+}
+.screen-scroll:has(.screen-term) + .meta,
+.screen-term + .meta {
+  color: #8a969e;
+}
+
+/* Shared screen, Tasks: plan with progress, delegated tasks as rows with status badges. */
+.screen-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  max-width: 880px;
+}
+.task-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+}
+.task-head h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted, #5b6b70);
+}
+.task-head progress {
+  flex: 1 1 120px;
+  max-width: 240px;
+  height: 6px;
+  margin-left: auto;
+  border: 0;
+  border-radius: 999px;
+  background: #e6ecee;
+  accent-color: #0b7480;
+  appearance: none;
+}
+.task-head progress::-webkit-progress-bar {
+  border-radius: 999px;
+  background: #e6ecee;
+}
+.task-head progress::-webkit-progress-value {
+  border-radius: 999px;
+  background: #0b7480;
+}
+.task-head progress::-moz-progress-bar {
+  border-radius: 999px;
+  background: #0b7480;
+}
+.task-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border, #dfe6e8);
+  border-radius: 8px;
+}
+.task-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 12px;
+}
+.task-row + .task-row {
+  border-top: 1px solid var(--border, #dfe6e8);
+}
+.task-check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 2px solid #b8c4c8;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 11px;
+  line-height: 1;
+}
+.task-row.st-completed .task-check {
+  border-color: #1f9d55;
+  background: #1f9d55;
+}
+.task-row.st-in_progress .task-check {
+  border-color: #1e6ad4;
+  color: #1e6ad4;
+  font-size: 9px;
+}
+.task-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+.task-row.st-completed .task-title {
+  color: var(--text-muted, #5b6b70);
+  text-decoration: line-through;
+  font-weight: 500;
+}
+.task-route {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted, #5b6b70);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.task-badge {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eef2f3;
+  color: #4a5a5f;
+  font-size: 12px;
+  font-weight: 600;
+}
+.task-badge.st-completed,
+.task-badge.st-done {
+  background: #e3f5ea;
+  color: #17713d;
+}
+.task-badge.st-in_progress,
+.task-badge.st-running {
+  background: #e4eefc;
+  color: #1a56ad;
+}
+.task-badge.st-queued {
+  background: #fdf3e0;
+  color: #8a5a00;
+}
+.task-badge.st-failed {
+  background: #fbe6e6;
+  color: #b42323;
+}
+@media (max-width: 640px) {
+  .task-row {
+    flex-wrap: wrap;
+  }
+  .task-route {
+    order: 3;
+    width: 100%;
+    padding-left: 32px;
+  }
+  .screen-tasks .task-list .task-row:not(:has(.task-check)) .task-route {
+    padding-left: 0;
+  }
+}
+
+/* With a screen shared, the participant strip sits centred under it. */
+.gallery.small {
+  justify-content: safe center;
+}
+
+/* Harness: a copy of the agent's tmux frame drawn in our own xterm, scaled to the stage. */
+.harness-box {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 2px solid var(--working);
+  border-radius: 8px;
+  background: #0b1014;
+  padding: 8px;
+}
+.harness-box .xterm {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+.harness-note {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: rgb(255 255 255 / 0.72);
+}
+
+/* Live Room, phase 1: the card under a thread root that started agent work (Mattermost Calls' call post). */
+.live-card {
+  max-width: 560px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--ui-cobalt);
+  border-radius: 4px;
+  background: var(--ui-surface);
+}
+.live-card.st-needs {
+  border-left-color: var(--ui-error);
+}
+.live-card.st-failed {
+  border-left-color: var(--ui-warn-text);
+}
+.live-card.st-done {
+  border-left-color: var(--ui-ok);
+}
+.live-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+.live-space {
+  flex: 1;
+}
+.live-badge {
+  color: var(--ui-cobalt);
+  font-size: 12px;
+}
+.live-card.st-live .live-badge {
+  animation: live-pulse 1.6s ease-in-out infinite;
+}
+.live-card.st-needs .live-badge {
+  color: var(--ui-error);
+}
+.live-card.st-failed .live-badge {
+  color: var(--ui-warn-text);
+  font-weight: 700;
+}
+.live-card.st-done .live-badge {
+  color: var(--ui-ok);
+}
+@keyframes live-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-card.st-live .live-badge {
+    animation: none;
+  }
+}
+.live-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 8px;
+  border-radius: 4px;
+  background: var(--ui-error-bg);
+}
+.live-confirm > span {
+  flex: 1 1 220px;
+}
+.live-card .btn.danger {
+  border-color: var(--ui-error);
+  background: var(--ui-error);
+  color: #fff;
+}
+.live-error {
+  margin: 6px 0 0;
+  color: var(--ui-error-text);
+}
+.live-agents {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.live-agent {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+.live-agent .av {
+  flex: none;
+  border-radius: 50%;
+}
+.live-name {
+  flex: none;
+  font-weight: 600;
+}
+.live-state {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--ui-hover-strong);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.live-state.st-working {
+  background: var(--ui-info-bg);
+  color: var(--ui-info-text);
+}
+.live-state.st-needs {
+  background: var(--ui-error-bg);
+  color: var(--ui-error-text);
+}
+.live-state.st-failed {
+  background: var(--ui-warn-bg);
+  color: var(--ui-warn-text);
+}
+.live-state.st-done {
+  background: var(--ui-ok-bg);
+  color: var(--ui-ok-text);
+}
+.live-doing {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Live Room notices: in-app cards at the bottom right (the browser notification is the other half). */
+.app-notices {
+  position: fixed;
+  right: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  z-index: 10000;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(360px, calc(100vw - 32px));
+}
+.app-notice {
+  display: grid;
+  gap: 2px;
+  padding: 10px 14px;
+  border: 1px solid var(--ui-border);
+  border-left: 4px solid var(--ui-cobalt);
+  border-radius: 8px;
+  background: var(--ui-surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.16);
+  color: var(--ui-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.app-notice span {
+  color: var(--muted);
+  font-size: 13px;
 }

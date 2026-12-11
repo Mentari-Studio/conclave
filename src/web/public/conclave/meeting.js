@@ -1,7 +1,7 @@
 /**
  * @fileoverview Conclave meeting room (BRAINSTORM L step 7): gallery of agent tiles, a stage that
- * shows the shared agent's live terminal (the classic single-session window in a same-origin frame,
- * so the user can take control by typing), the meeting chat (transcript + instructions to everyone
+ * shows the shared agent's harness terminal (the single-session window in a same-origin frame, view
+ * only: the frame is inert, so nobody types into the agent), the meeting chat (transcript + instructions to everyone
  * or privately to one agent) and the controls. Live via SSE `agent:meeting`. Also the new-meeting
  * dialog opened from a channel. Everything an agent wrote renders as text.
  */
@@ -18,6 +18,7 @@ import { api, errorText } from './api.js';
 import { subscribe } from './events.js';
 import { BASE, link, navigate } from './router.js';
 import { agentAvatar } from './workspaces.js';
+import { Body } from './chat.js';
 import { APPEARANCE_KEY, appearance, meetingDefaults, saveAppearance, useReducedMotion } from './pages.js';
 import {
   BREATH_MS,
@@ -28,7 +29,15 @@ import {
   tileState,
   urgencyOrder,
 } from './meeting-logic.js';
-import { ActivityDetails, DelegationTree, TileActivity, useMeetingActivity } from './meeting-activity.js';
+import {
+  ActivityDetails,
+  DelegationTree,
+  TileActivity,
+  TileHost,
+  TileSignal,
+  TileTests,
+  useMeetingActivity,
+} from './meeting-activity.js';
 import { CharacterTile, confetti, useTileVisibility } from './meeting-motion.js';
 import { SharedScreen, useSharedScreen } from './meeting-screen.js';
 import { createMeetingAudio } from './meeting-audio.js';
@@ -212,6 +221,7 @@ const ICON = {
   people:
     'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75',
   back: 'M19 12H5M12 19l-7-7 7-7',
+  collapse: 'M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7',
   soundOn: 'M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14',
   soundOff: 'M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6',
   grid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
@@ -222,6 +232,8 @@ const ICON = {
   decisions: 'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11',
   recap: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
+  settings:
+    'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
   help: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01',
   close: 'M18 6L6 18M6 6l12 12',
   send: 'M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z',
@@ -313,6 +325,7 @@ function Tile({
   onPin,
   onDetail,
   activity,
+  ping,
   waitingOn,
   delegatedTo,
   pageVisible,
@@ -360,6 +373,7 @@ function Tile({
   const use3D = avatarMode === '3d';
   const avatar2dSrc = isHuman ? ag.avatarUrl || initialsSvg(ag.name) : ag.still ? BASE + ag.still : agentAvatar(ag);
   const [shownThought, setShownThought] = useState(false);
+  const [reveal, setReveal] = useState(false);
   useEffect(() => {
     if (replaying || !thought || !visible || leaving) return;
     setShownThought(true);
@@ -376,6 +390,40 @@ function Tile({
   const bg = ag.background
     ? `backgrounds/${ag.background}.webp`
     : BACKGROUNDS[[...ag.id].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 0) % BACKGROUNDS.length];
+  const tileBtns = html`<span class="tile-btns">
+    <button
+      class="tbtn"
+      aria-label=${'Spotlight ' + ag.name}
+      title=${replaying ? 'Spotlight' : 'Spotlight for 25 seconds'}
+      aria-pressed=${pinned}
+      onClick=${() => onPin(a)}
+    >
+      <${Icon} d=${ICON.pin} size=${14} /><span>${pinned ? 'Pinned' : 'Pin'}</span>
+    </button>
+    ${!isHuman &&
+    !replaying &&
+    !ended &&
+    html`<button
+      class="tbtn"
+      disabled=${!live?.sessionId}
+      title=${showingTerminal ? 'Stop showing harness' : 'Show harness terminal (view only)'}
+      aria-label=${(showingTerminal ? 'Stop showing harness of ' : 'Show harness terminal, view only, of ') + ag.name}
+      aria-pressed=${showingTerminal}
+      onClick=${() => onStage(showingTerminal ? null : a)}
+    >
+      <${Icon} d=${ICON.term} size=${14} /><span>${showingTerminal ? 'Stop' : 'Harness'}</span>
+    </button>`}
+    ${!isHuman &&
+    !ended &&
+    html`<button
+      class="tbtn"
+      title="Private message"
+      aria-label=${'Private message to ' + ag.name}
+      onClick=${() => onNote(a)}
+    >
+      <${Icon} d=${ICON.note} size=${14} /><span>Note</span>
+    </button>`}
+  </span>`;
   return html`<li
     ref=${tile}
     hidden=${hidden}
@@ -387,11 +435,15 @@ function Tile({
     (talking ? ' speaking' : '') +
     (presenting ? ' shared' : '') +
     (leaving ? ' leaving' : '') +
+    (reveal ? ' show-btns' : '') +
     (!visible ? ' call-offscreen' : '')}
     style=${{ backgroundImage: tileBackground(BASE + bg) }}
     onClick=${(e) => {
-      if (!isHuman && !replaying && !leaving && !e.target.closest('button') && !window.getSelection()?.toString())
-        onDetail(a);
+      if (!isHuman && !replaying && !leaving && !e.target.closest('button') && !window.getSelection()?.toString()) {
+        // Touch has no hover: a tap shows the tile's actions, the name still opens the details.
+        if (matchMedia('(hover: none)').matches) setReveal((shown) => !shown);
+        else onDetail(a);
+      }
     }}
     inert=${leaving || undefined}
   >
@@ -400,13 +452,13 @@ function Tile({
     html`<${TileActivity}
       activity=${activity}
       harness=${!ag.still && ag.preferredCli}
-      host=${!ag.still && (!ag.host || ag.host === 'local' ? 'this computer' : ag.host)}
       live=${!replaying}
       visible=${visible && pageVisible}
       talking=${talking}
       waiting=${waitingOn}
       delegated=${delegatedTo}
       stalled=${mood === 'stuck'}
+      actions=${tileBtns}
     />`}
     ${use3D
       ? html`<${CharacterTile}
@@ -452,13 +504,21 @@ function Tile({
       >${thought}</span
     >`}
     <span class="tile-bar">
-      ${replaying || isHuman
-        ? html`<strong class="name">${moderatorStar}${ag.name}</strong>`
-        : html`<button type="button" class="name" aria-label=${'Activity for ' + ag.name} onClick=${() => onDetail(a)}>
-            ${moderatorStar}${ag.name}
-          </button>`}
-      ${isHuman && ag.isSelf && html`<span class="badge human-badge">You</span>`}
-      ${isHuman && !ag.isSelf && html`<span class="badge human-badge">Member</span>`}
+      <span class="tile-who">
+        <span class=${'tile-state st-' + mood} title=${leaving ? 'Leaving' : label}>
+          ${leaving ? 'Leaving' : label === 'Waiting for a turn' ? 'Waiting' : label}
+        </span>
+        ${replaying || isHuman
+          ? html`<strong class="name">${moderatorStar}${ag.name}</strong>`
+          : html`<button
+              type="button"
+              class="name"
+              aria-label=${'Activity for ' + ag.name}
+              onClick=${() => onDetail(a)}
+            >
+              ${moderatorStar}${ag.name}
+            </button>`}
+      </span>
       ${leaving
         ? html`<span class="call-bubble">Goodbye</span>`
         : talking &&
@@ -466,43 +526,18 @@ function Tile({
             >${isHuman ? humanBubble || 'Talking…' : inlineMarkdown(speech.text)}</span
           >`}
       <span class="spacer"></span>
-      <span class=${'tile-state st-' + mood} title=${leaving ? 'Leaving' : label}>
-        ${leaving ? 'Leaving' : label === 'Waiting for a turn' ? 'Waiting' : label}
-      </span>
-    </span>
-    <span class="tile-btns">
-      <button
-        class="tbtn"
-        aria-label=${'Spotlight ' + ag.name}
-        title=${replaying ? 'Spotlight' : 'Spotlight for 25 seconds'}
-        aria-pressed=${pinned}
-        onClick=${() => onPin(a)}
-      >
-        <${Icon} d=${ICON.pin} size=${14} /><span>${pinned ? 'Pinned' : 'Pin'}</span>
-      </button>
+      ${isHuman && ag.isSelf && html`<span class="badge human-badge">You</span>`}
+      ${isHuman && !ag.isSelf && html`<span class="badge human-badge">Member</span>`} ${isHuman && tileBtns}
       ${!isHuman &&
-      !replaying &&
-      !ended &&
-      html`<button
-        class="tbtn"
-        disabled=${!live?.sessionId}
-        title=${showingTerminal ? 'Stop sharing terminal' : 'Share live terminal'}
-        aria-label=${(showingTerminal ? 'Stop sharing terminal of ' : 'Share live terminal of ') + ag.name}
-        aria-pressed=${showingTerminal}
-        onClick=${() => onStage(showingTerminal ? null : a)}
-      >
-        <${Icon} d=${ICON.term} size=${14} /><span>${showingTerminal ? 'Stop share' : 'Terminal'}</span>
-      </button>`}
-      ${!isHuman &&
-      !ended &&
-      html`<button
-        class="tbtn"
-        title="Private message"
-        aria-label=${'Private message to ' + ag.name}
-        onClick=${() => onNote(a)}
-      >
-        <${Icon} d=${ICON.note} size=${14} /><span>Note</span>
-      </button>`}
+      !leaving &&
+      !ag.still &&
+      html`<span class="tile-net">
+        <${TileTests} activity=${activity} live=${!replaying} />
+        <span class="net-row">
+          <${TileHost} host=${!ag.host || ag.host === 'local' ? 'This computer' : ag.host} />
+          ${!replaying && !ended && ping !== undefined && html`<${TileSignal} ping=${ping} />`}
+        </span>
+      </span>`}
     </span>
   </li>`;
 }
@@ -1293,6 +1328,50 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
   }, []);
 
   const name = useCallback((a) => (a === 'human' ? 'You' : (agents.get(a)?.name ?? a)), [agents]);
+  /** The summary and decisions, in the Decisions panel and the recap. */
+  const outcome = () =>
+    html`${m.summary &&
+    html`<div class="dec-card">
+      <h3 class="dec-label">Summary</h3>
+      <${Body} text=${m.summary} agents=${agents} />
+    </div>`}
+    ${m.decisions.length > 0 &&
+    html`<h3 class="dec-label">Decisions · ${m.decisions.length}</h3>
+      <ol class="dec-list">
+        ${m.decisions.map(
+          (d, i) =>
+            html`<li key=${i}>
+              <span class="dec-check" aria-hidden="true"><${Icon} d=${ICON.decisions} size=${14} /></span>
+              <${Body} text=${d} agents=${agents} />
+            </li>`
+        )}
+      </ol>`}`;
+  /** One turn as a Mattermost post: avatar, name and round, then the text with its Markdown. */
+  const post = (t, i) => {
+    const ag = agents.get(t.by) ?? { id: t.by, name: t.by };
+    return html`<li key=${i} class=${'turn' + (t.by === 'human' ? ' mine' : '')}>
+      ${t.by === 'human'
+        ? html`<span class="turn-av turn-av-me" aria-hidden="true">Y</span>`
+        : html`<img
+            class="turn-av"
+            src=${ag.still ? BASE + ag.still : agentAvatar(ag)}
+            alt=""
+            width="32"
+            height="32"
+          />`}
+      <div class="turn-main">
+        <div class="meet-message-meta">
+          <strong class="msg-who">${name(t.by)}</strong>
+          <span class="meta">${t.round ? `Round ${t.round}` : 'Before start'}</span>
+        </div>
+        ${t.skipped
+          ? html`<em class="meta">Skipped (${t.skipped})</em>`
+          : t.pass
+            ? html`<em class="meta">Passed</em>`
+            : html`<${Body} text=${t.text} agents=${agents} />`}
+      </div>
+    </li>`;
+  };
   const copy = useCallback(async (text, label) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -1369,6 +1448,8 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
   };
   const tabLabel = (key) => {
     if (key === 'Agents') return `People (${allParticipantIds.length})`;
+    if (key === 'Settings') return 'Meeting settings';
+    if (key === 'Tree') return 'Delegation tree';
     if (key === 'Decisions') return m.decisions.length ? `Decisions (${m.decisions.length})` : 'Decisions';
     return key;
   };
@@ -1407,7 +1488,7 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
         href=${`${BASE}w/${enc(id)}/c/${enc(m.channel)}`}
         onClick=${link(`/w/${enc(id)}/c/${enc(m.channel)}`)}
       >
-        <${Icon} d=${ICON.back} size=${15} /><span>${demo ? 'Chat' : `#${m.channel}`}</span>
+        <${Icon} d=${ICON.collapse} size=${18} /><span>${demo ? 'Chat' : `#${m.channel}`}</span>
       </a>
       <span class=${'meet-dot mstate-' + m.state} aria-hidden="true"></span>
       <div class="meet-title">
@@ -1456,6 +1537,8 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
           motion=${motion}
           stopShare=${() => shareTerminal(null)}
           ended=${ended}
+          data=${screen.agent && feed.agents[screen.agent]}
+          live=${live}
         />`}
         <ul
           ref=${gallery}
@@ -1491,6 +1574,7 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
                 onPin=${select}
                 onDetail=${openDetail}
                 activity=${ended ? null : feed.agents[a]}
+                ping=${feed.ping}
                 pageVisible=${pageVisible}
                 waitingOn=${waitingOn(a)}
                 delegatedTo=${delegatedTo(a)}
@@ -1556,7 +1640,7 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
       ${panel &&
       html`<aside
         id="meeting-panel"
-        class="meet-chat meet-drawer"
+        class=${'meet-chat meet-drawer drawer-' + tab.toLowerCase()}
         aria-labelledby="mt-chat"
         style=${replaying && tab === 'Transcript'
           ? { '--replay-position': `${(replay.time / (replay.model.duration || 1)) * 100}%` }
@@ -1587,23 +1671,25 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
                     e.currentTarget.src = initialsSvg(h.name);
                   }}
                   alt=""
-                  width="32"
-                  height="32"
+                  width="24"
+                  height="24"
                 />
-                <div class="meet-person-info">
-                  <strong> ${h.name} <span class="badge human-badge">${h.isSelf ? 'You' : 'Member'}</span> </strong>
-                  <span class="meta">${st.label}</span>
-                </div>
-                <div class="meet-person-acts">
+                <span class="meet-person-name"
+                  >${h.name}${h.isSelf ? html` <span class="meet-person-you">(you)</span>` : ''}</span
+                >
+                <span class="meet-person-state">${st.label}</span>
+                <span class="meet-person-acts">
                   <button
                     type="button"
-                    class=${'btn small meet-icon-btn' + (pinned === h.id ? ' primary' : '')}
+                    class="meet-person-btn"
+                    aria-label=${'Pin ' + h.name}
+                    title=${pinned === h.id ? 'Unpin' : 'Pin'}
                     aria-pressed=${pinned === h.id}
                     onClick=${() => select(h.id)}
                   >
-                    <${Icon} d=${ICON.pin} size=${13} /><span>${pinned === h.id ? 'Pinned' : 'Pin'}</span>
+                    <${Icon} d=${ICON.pin} size=${16} />
                   </button>
-                </div>
+                </span>
               </li>`;
             })}
             ${participants.map((a) => {
@@ -1613,38 +1699,84 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
                   class="meet-person-av"
                   src=${ag.still ? BASE + ag.still : agentAvatar(ag)}
                   alt=""
-                  width="32"
-                  height="32"
+                  width="24"
+                  height="24"
                 />
-                <div class="meet-person-info">
-                  <strong>${name(a)} ${m.moderator === a && html`<span class="badge">mod</span>`}</strong>
-                  <span class="meta">${states[a].label}</span>
-                </div>
-                <div class="meet-person-acts">
+                <span class="meet-person-name"
+                  >${name(a)}${m.moderator === a && html` <span class="meet-person-tag">Mod</span>`}</span
+                >
+                <span class="meet-person-state">${states[a].label}</span>
+                <span class="meet-person-acts">
                   <button
                     type="button"
-                    class=${'btn small meet-icon-btn' + (pinned === a ? ' primary' : '')}
+                    class="meet-person-btn"
+                    aria-label=${'Pin ' + name(a)}
+                    title=${pinned === a ? 'Unpin' : 'Pin'}
                     aria-pressed=${pinned === a}
                     onClick=${() => select(a)}
                   >
-                    <${Icon} d=${ICON.pin} size=${13} /><span>${pinned === a ? 'Pinned' : 'Pin'}</span>
+                    <${Icon} d=${ICON.pin} size=${16} />
                   </button>
                   ${!ended &&
                   html`<button
                     type="button"
-                    class="btn small meet-icon-btn"
+                    class="meet-person-btn"
+                    aria-label=${'Private note to ' + name(a)}
+                    title="Private note"
                     onClick=${() => {
                       setTo(a);
                       setTab('Chat');
                       setTimeout(() => msgBox.current?.focus());
                     }}
                   >
-                    <${Icon} d=${ICON.note} size=${13} /><span>Note</span>
+                    <${Icon} d=${ICON.note} size=${16} />
                   </button>`}
-                </div>
+                </span>
               </li>`;
             })}
           </ol>
+          ${!ended &&
+          others.length > 0 &&
+          html`<div class="meet-people-invite">
+            <label for="mt-invite">Invite an agent</label>
+            <select
+              id="mt-invite"
+              value=${invite}
+              onChange=${(e) => {
+                const v = e.currentTarget.value;
+                if (v) act('invite', { agentId: v }).then((r) => r.ok && setInvite(''));
+              }}
+            >
+              <option value="">Pick an agent</option>
+              ${others.map((a) => html`<option key=${a} value=${a}>${name(a)}</option>`)}
+            </select>
+          </div>`}
+        </div>`}
+        ${tab === 'Settings' &&
+        html`<div class="meet-settings">
+          ${m.mode !== 'standup' &&
+          html`<div class="meet-setting">
+            <label for="mt-next">Next speaker</label>
+            <p class="meta">Who talks after the current turn. In turn follows the usual order.</p>
+            <select
+              id="mt-next"
+              value=${m.nextPick ?? ''}
+              onChange=${(e) => {
+                const v = e.currentTarget.value;
+                if (v) act('next', { agentId: v });
+              }}
+            >
+              <option value="">In turn</option>
+              ${m.participants.map((a) => html`<option key=${a} value=${a}>${name(a)}</option>`)}
+            </select>
+          </div>`}
+          <div class="meet-setting">
+            <label for="mt-mode">Meeting mode</label>
+            <p class="meta">How the agents take turns and what the meeting is for.</p>
+            <select id="mt-mode" value=${m.mode} onChange=${(e) => act('mode', { mode: e.currentTarget.value })}>
+              ${MODES.map(([v, l]) => html`<option key=${v} value=${v}>${l}</option>`)}
+            </select>
+          </div>
         </div>`}
         ${tab === 'Activity' &&
         detail &&
@@ -1658,18 +1790,11 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
         />`}
         ${tab === 'Tree' && html`<${DelegationTree} tasks=${feed.tasks} name=${name} />`}
         ${tab === 'Decisions' &&
-        html`<section class="meet-summary">
+        html`<section class="meet-decisions">
           ${!m.summary &&
           !m.decisions.length &&
           html`<p class="meta">The moderator writes the summary and decisions when the meeting ends.</p>`}
-          ${m.summary &&
-          html`<h3>Summary</h3>
-            <p class="pre">${m.summary}</p>`}
-          ${m.decisions.length > 0 &&
-          html`<h3>Decisions</h3>
-            <ul>
-              ${m.decisions.map((d, i) => html`<li key=${i}>${d}</li>`)}
-            </ul>`}
+          ${outcome()}
         </section>`}
         ${facts &&
         html`<section class="meet-summary replay-panel" aria-label="Meeting recap">
@@ -1680,28 +1805,18 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
             ${facts.map((fact, i) => html`<li key=${i}>${fact}</li>`)}
           </ul>
           <p class="meta">${REPLAY_SOURCE}</p>
-          ${m.summary &&
-          html`<h3>Summary</h3>
-            <p class="pre">${m.summary}</p>`}
-          ${m.decisions.length > 0 &&
-          html`<h3>Decisions</h3>
-            <ul>
-              ${m.decisions.map((decision, i) => html`<li key=${i}>${decision}</li>`)}
-            </ul>`}
+          <div class="meet-decisions">${outcome()}</div>
         </section>`}
         ${tab === 'Transcript' &&
         (replaying
           ? html`<${ReplayTranscript} model=${replay.model} name=${name} seek=${replay.seek} copy=${copyTranscript} />`
-          : html`<div class="meet-summary">
+          : html`<div class="meet-transcript">
               <button class="btn small meet-icon-btn" onClick=${copyTranscript}>
                 <${Icon} d=${ICON.copy} size=${14} /><span>Copy transcript</span>
               </button>
-              ${m.turns
-                .filter((t) => !t.skipped && !t.pass)
-                .map(
-                  (t, i) =>
-                    html`<p key=${i} class="pre"><strong>${name(t.by)}</strong> · round ${t.round}<br />${t.text}</p>`
-                )}
+              <ol class="turns">
+                ${m.turns.filter((t) => !t.skipped && !t.pass).map(post)}
+              </ol>
             </div>`)}
         ${tab === 'Chat' &&
         html`<ol
@@ -1722,18 +1837,7 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
                 : 'Start the meeting to open the first turn.'
               : 'Waiting for the first turn…'}
           </li>`}
-          ${m.turns.map(
-            (t, i) =>
-              html`<li key=${i} class=${'turn' + (t.by === 'human' ? ' mine' : '')}>
-                <div class="meet-message-meta">
-                  <strong class="msg-who">${name(t.by)}</strong>
-                  <span class="meta">${t.round ? `Round ${t.round}` : 'Before start'}</span>
-                </div>
-                <div class="pre">
-                  ${t.skipped ? html`<em>Skipped (${t.skipped})</em>` : t.pass ? html`<em>Passed</em>` : t.text}
-                </div>
-              </li>`
-          )}
+          ${m.turns.map(post)}
         </ol>`}
         ${tab === 'Chat' &&
         !ended &&
@@ -1763,51 +1867,54 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
             }
           }}
         >
-          <div class="meet-recipient">
-            <label for="mt-to">Send to</label>
-            <select id="mt-to" value=${to} onChange=${(e) => setTo(e.currentTarget.value)}>
-              <option value="">Everyone</option>
-              ${m.participants.map((a) => html`<option key=${a} value=${a}>${name(a)} (private)</option>`)}
-            </select>
-          </div>
           <label for="mt-msg" class="sr-only">Message</label>
-          <textarea
-            id="mt-msg"
-            ref=${msgBox}
-            rows="2"
-            maxlength="4000"
-            placeholder=${to ? `Private note for ${name(to)}’s next turn` : 'Message everyone…'}
-            value=${text}
-            onInput=${(e) => {
-              const v = e.currentTarget.value;
-              setText(v);
-              const active = v.trim().length > 0;
-              setHumanTyping(active);
-              clearTimeout(typingTimer.current);
-              if (active) {
-                typingTimer.current = setTimeout(() => setHumanTyping(false), 1800);
-              }
-            }}
-            onBlur=${() => {
-              clearTimeout(typingTimer.current);
-              setHumanTyping(false);
-            }}
-            onKeyDown=${(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
-                e.preventDefault();
-                e.currentTarget.form.requestSubmit();
-              }
-            }}
-          ></textarea>
-          <button
-            class="btn primary meet-icon-btn"
-            type="submit"
-            aria-label="Send message"
-            title="Send message"
-            disabled=${!text.trim()}
-          >
-            <${Icon} d=${ICON.send} size=${17} />
-          </button>
+          <div class="composer-box meet-composer-box">
+            <textarea
+              id="mt-msg"
+              ref=${msgBox}
+              rows="1"
+              maxlength="4000"
+              placeholder=${to ? `Write a private note to ${name(to)}` : 'Write to everyone'}
+              value=${text}
+              onInput=${(e) => {
+                const v = e.currentTarget.value;
+                setText(v);
+                const active = v.trim().length > 0;
+                setHumanTyping(active);
+                clearTimeout(typingTimer.current);
+                if (active) {
+                  typingTimer.current = setTimeout(() => setHumanTyping(false), 1800);
+                }
+              }}
+              onBlur=${() => {
+                clearTimeout(typingTimer.current);
+                setHumanTyping(false);
+              }}
+              onKeyDown=${(e) => {
+                if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+                  e.preventDefault();
+                  e.currentTarget.form.requestSubmit();
+                }
+              }}
+            ></textarea>
+            <div class="composer-bar meet-composer-foot">
+              <label class="meet-to" for="mt-to">To</label>
+              <select id="mt-to" class="meet-to-pick" value=${to} onChange=${(e) => setTo(e.currentTarget.value)}>
+                <option value="">Everyone</option>
+                ${m.participants.map((a) => html`<option key=${a} value=${a}>${name(a)} (private)</option>`)}
+              </select>
+              <span class="spacer"></span>
+              <button
+                class="send-btn meet-send"
+                type="submit"
+                aria-label="Send message"
+                title="Send message"
+                disabled=${!text.trim()}
+              >
+                <${Icon} d=${ICON.send} size=${16} />
+              </button>
+            </div>
+          </div>
         </form>`}
       </aside>`}
     </div>
@@ -1839,6 +1946,17 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
 
     <footer class="meet-bar" aria-label="Meeting controls">
       ${replaying && html`<${ReplayControls} replay=${replay} />`}
+      <div class="meet-bar-start">
+        <button
+          class=${'mbtn' + (panel && tab === 'Agents' ? ' on' : '')}
+          aria-pressed=${panel && tab === 'Agents'}
+          title="People & Agents (L)"
+          onClick=${(e) => toggleDrawer('Agents', e.currentTarget)}
+        >
+          <span class="mbtn-ic"><${Icon} d=${ICON.people} size=${18} /></span>
+          <span class="mbtn-n">${allParticipantIds.length}</span><span class="mbtn-l">People</span>
+        </button>
+      </div>
       <div class="meet-bar-mid">
         ${ended &&
         !replaying &&
@@ -1892,7 +2010,7 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
                   <option value="tasks">Tasks</option>
                   ${m.participants
                     .filter((a) => live[a]?.sessionId)
-                    .map((a) => html`<option key=${a} value=${'agent:' + a}>${name(a)} · Live terminal</option>`)}
+                    .map((a) => html`<option key=${a} value=${'agent:' + a}>${name(a)} · Harness (view only)</option>`)}
                 </select>`,
               'mbtn-desk-only'
             ))}
@@ -1914,7 +2032,7 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
                     act('react', { emoji });
                   }}
                 >
-                  <span aria-hidden="true">${emoji}</span><span>${label}</span>
+                  <span aria-hidden="true">${emoji}</span>
                 </button>`
             )}
           </div>`,
@@ -1989,7 +2107,7 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
                 <option value="tasks">Tasks</option>
                 ${m.participants
                   .filter((a) => live[a]?.sessionId)
-                  .map((a) => html`<option key=${a} value=${'agent:' + a}>${name(a)} · Live terminal</option>`)}
+                  .map((a) => html`<option key=${a} value=${'agent:' + a}>${name(a)} · Harness (view only)</option>`)}
               </select>
             </div>`}
             ${!ended &&
@@ -2006,76 +2124,26 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
                       act('react', { emoji });
                     }}
                   >
-                    <span aria-hidden="true">${emoji}</span><span>${label}</span>
+                    <span aria-hidden="true">${emoji}</span>
                   </button>`
               )}
-            </div>`}
-            ${!ended &&
-            m.state !== 'draft' &&
-            m.mode !== 'standup' &&
-            html`<div class="meet-pop-field">
-              <label for="mt-next">Next speaker</label>
-              <select
-                id="mt-next"
-                value=${m.nextPick ?? ''}
-                onChange=${(e) => {
-                  const v = e.currentTarget.value;
-                  closePop(e);
-                  if (v) act('next', { agentId: v });
-                }}
-              >
-                <option value="">In turn</option>
-                ${m.participants.map((a) => html`<option key=${a} value=${a}>${name(a)}</option>`)}
-              </select>
-            </div>`}
-            ${!ended &&
-            m.state !== 'draft' &&
-            html`<div class="meet-pop-field">
-              <label for="mt-mode">Meeting mode</label>
-              <select
-                id="mt-mode"
-                value=${m.mode}
-                onChange=${(e) => {
-                  const v = e.currentTarget.value;
-                  closePop(e);
-                  act('mode', { mode: v });
-                }}
-              >
-                ${MODES.map(([v, l]) => html`<option key=${v} value=${v}>${l}</option>`)}
-              </select>
-            </div>`}
-            ${!ended &&
-            others.length > 0 &&
-            html`<div class="meet-pop-field">
-              <label for="mt-invite">Invite agent</label>
-              <select
-                id="mt-invite"
-                value=${invite}
-                onChange=${(e) => {
-                  const v = e.currentTarget.value;
-                  closePop(e);
-                  if (v) act('invite', { agentId: v }).then((r) => r.ok && setInvite(''));
-                }}
-              >
-                <option value="">Pick an agent</option>
-                ${others.map((a) => html`<option key=${a} value=${a}>${name(a)}</option>`)}
-              </select>
             </div>`}
             <div class="meet-pop-actions">
               ${!replaying &&
               [
+                ...(!ended && m.state !== 'draft' ? [['Settings', ICON.settings, '', 'Meeting settings']] : []),
                 ['Transcript', ICON.transcript, ' meet-pop-transcript'],
                 ['Decisions', ICON.decisions, ''],
-                ['Tree', ICON.tree, ''],
+                ['Tree', ICON.tree, '', 'Delegation tree'],
               ].map(
-                ([label, icon, className]) =>
+                ([key, icon, className, label = key]) =>
                   html`<button
-                    key=${label}
+                    key=${key}
                     type="button"
                     class=${'btn small meet-icon-btn' + className}
                     onClick=${(e) => {
                       closePop(e);
-                      toggleDrawer(label, document.activeElement);
+                      toggleDrawer(key, document.activeElement);
                     }}
                   >
                     <${Icon} d=${icon} size=${14} /><span>${label}</span>
@@ -2089,7 +2157,7 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
                   help.current?.showModal();
                 }}
               >
-                <${Icon} d=${ICON.help} size=${14} /><span>Shortcuts</span>
+                <${Icon} d=${ICON.help} size=${14} /><span>Keyboard shortcuts</span>
               </button>
               ${!ended &&
               html`<button
@@ -2106,42 +2174,6 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
             </div>
           </div>`
         )}
-        ${!ended &&
-        html`<span class="meet-bar-sep mbtn-desk-only" aria-hidden="true"></span>
-          <button
-            class=${'mbtn mbtn-desk-only warn' + (armedStop ? ' armed' : '')}
-            title="Stop every agent now"
-            onClick=${() => {
-              if (!armedStop) return setArmedStop(true);
-              stopAgents();
-            }}
-          >
-            <span class="mbtn-ic"><${Icon} d=${ICON.stop} size=${18} /></span>
-            <span class="mbtn-l">${armedStop ? 'Confirm?' : 'Stop'}</span>
-          </button>
-          <button
-            class=${'mbtn end' + (armedEnd ? ' armed' : '')}
-            onClick=${() => {
-              if (!armedEnd) return setArmedEnd(true);
-              setArmedEnd(false);
-              act('end');
-            }}
-          >
-            <span class="mbtn-ic"><${Icon} d=${ICON.end} size=${18} /></span>
-            <span class="mbtn-l">${armedEnd ? 'Confirm?' : 'End'}</span>
-          </button>`}
-      </div>
-
-      <div class="meet-bar-end">
-        <button
-          class=${'mbtn' + (panel && tab === 'Agents' ? ' on' : '')}
-          aria-pressed=${panel && tab === 'Agents'}
-          title="People & Agents (L)"
-          onClick=${(e) => toggleDrawer('Agents', e.currentTarget)}
-        >
-          <span class="mbtn-ic"><${Icon} d=${ICON.people} size=${18} /></span>
-          <span class="mbtn-l">People</span>
-        </button>
         ${!replaying &&
         html`<button
           class=${'mbtn' + (panel && tab === 'Chat' ? ' on' : '')}
@@ -2172,6 +2204,32 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
           <span class="mbtn-ic"><${Icon} d=${ICON.recap} size=${18} /></span>
           <span class="mbtn-l">Recap</span>
         </button>`}
+      </div>
+
+      <div class="meet-bar-end">
+        ${!ended &&
+        html` <button
+            class=${'mbtn mbtn-desk-only warn' + (armedStop ? ' armed' : '')}
+            title="Stop every agent now"
+            onClick=${() => {
+              if (!armedStop) return setArmedStop(true);
+              stopAgents();
+            }}
+          >
+            <span class="mbtn-ic"><${Icon} d=${ICON.stop} size=${18} /></span>
+            <span class="mbtn-l">${armedStop ? 'Confirm?' : 'Stop'}</span>
+          </button>
+          <button
+            class=${'mbtn end' + (armedEnd ? ' armed' : '')}
+            onClick=${() => {
+              if (!armedEnd) return setArmedEnd(true);
+              setArmedEnd(false);
+              act('end');
+            }}
+          >
+            <span class="mbtn-ic"><${Icon} d=${ICON.end} size=${18} /></span>
+            <span class="mbtn-l">${armedEnd ? 'Confirm?' : 'End'}</span>
+          </button>`}
       </div>
     </footer>
   </div>`;

@@ -1,8 +1,9 @@
 import { html, useEffect, useLayoutEffect, useMemo, useRef, useState } from './vendor/htm-preact-standalone-3.1.1.js';
 import { agentAvatar } from './workspaces.js';
+import { api } from './api.js';
 import { parseTestOutput, parseUnifiedDiff, screenCandidate, screenDelay, screenKey } from './meeting-screen-logic.js';
 
-const labels = { live: 'Live terminal', terminal: 'Terminal', editor: 'Editor', tests: 'Test run', tasks: 'Tasks' };
+const labels = { live: 'Harness', terminal: 'Terminal', editor: 'Editor', tests: 'Test run', tasks: 'Tasks' };
 
 export function useSharedScreen(meeting, feed, live, visible) {
   const [pin, setPin] = useState(null);
@@ -142,8 +143,13 @@ function TestRun({ call }) {
       </ul>`} `;
 }
 
-function TerminalPreview({ call }) {
-  return html`<pre><code><strong>$ ${call.detail}</strong>${call.output && '\n\n' + call.output}</code></pre>
+function TerminalPreview({ call, agent }) {
+  return html`<pre class="screen-term"><code><span class="term-prompt"><span class="term-user">${agent ||
+    'agent'}</span>:<span class="term-dir">~</span>$ </span><span class="term-cmd">${call.detail}</span>${call.output &&
+    '\n' + call.output}${call.end !== undefined &&
+    html` <span class="term-prompt"
+      ><span class="term-user">${agent || 'agent'}</span>:<span class="term-dir">~</span>$
+    </span>`}<span class="term-caret" aria-hidden="true"></span></code></pre>
     ${!call.output &&
     html`<p class="meta">${call.end === undefined ? 'Waiting for output…' : 'No output recorded.'}</p>`} `;
 }
@@ -159,41 +165,180 @@ const taskStatus = {
   cancelled: 'Cancelled',
 };
 
-function Tasks({ items, tasks, name }) {
-  return html`${items?.length > 0 &&
-  html`<h3>Plan</h3>
-    <ol>
-      ${items.map(
-        (item, i) =>
-          html`<li key=${i}>
-            <strong>${item.title}</strong
-            ><span class="meta">
-              · ${Object.hasOwn(taskStatus, item.status) ? taskStatus[item.status] : 'Pending'}</span
-            >
-          </li>`
-      )}
-    </ol>`}
-  ${tasks.length > 0 &&
-  html`<h3>Delegated tasks</h3>
-    <ul>
-      ${tasks.map(
-        (task) =>
-          html`<li key=${task.id}>
-            <strong>${task.title ?? 'Task'}</strong
-            ><span class="meta"> · ${name(task.from)} → ${name(task.to)} · ${taskStatus[task.state]}</span>
-          </li>`
-      )}
-    </ul>`}
-  ${!items?.length && !tasks.length && html`<p class="meta">No tasks in this meeting yet.</p>`} `;
+let xtermLoad;
+// The main app's vendored xterm, loaded on first use: it only draws captures, it never gets a PTY.
+function loadXterm() {
+  xtermLoad ??= new Promise((resolve, reject) => {
+    if (window.Terminal) return resolve(window.Terminal);
+    const css = document.createElement('link');
+    css.rel = 'stylesheet';
+    css.href = 'vendor/xterm.css';
+    const script = document.createElement('script');
+    script.src = 'vendor/xterm.min.js';
+    script.onload = () => resolve(window.Terminal);
+    script.onerror = () => {
+      xtermLoad = null;
+      reject(new Error('xterm failed to load'));
+    };
+    document.head.append(css, script);
+  });
+  return xtermLoad;
 }
 
-export function SharedScreen({ view, presenter, name, tasks, pinned, setPin, motion, stopShare, ended }) {
-  const frame = useRef(null);
+const HARNESS_POLL_MS = 1500;
+
+/**
+ * The agent's harness as a copy: the visible tmux frame is fetched and drawn in our own xterm.
+ * Nothing is ever sent back (no input, no resize), so the agent's terminal is never touched.
+ */
+function HarnessView({ session, title }) {
+  const box = useRef(null);
+  const [state, setState] = useState('loading');
+  useEffect(() => {
+    let stop = false;
+    let term;
+    let timer;
+    let last = '';
+    const fit = () => {
+      const el = term?.element;
+      if (!el || !box.current) return;
+      el.style.transform = '';
+      const scale = Math.min(
+        (box.current.clientWidth - 16) / el.offsetWidth,
+        (box.current.clientHeight - 16) / el.offsetHeight
+      );
+      el.style.transform = `scale(${Math.min(scale, 1.4)})`;
+    };
+    const tick = async () => {
+      const r = await api(`api/sessions/${encodeURIComponent(session)}/terminal`);
+      if (stop) return;
+      const data = r.ok && r.json?.data;
+      if (!data) setState('gone');
+      else {
+        try {
+          const Terminal = await loadXterm();
+          if (stop) return;
+          const cols = data.captureCols || 120;
+          const rows = data.captureRows || 40;
+          if (!term) {
+            term = new Terminal({
+              cols,
+              rows,
+              disableStdin: true,
+              cursorBlink: false,
+              scrollback: 0,
+              fontFamily: "'JetBrains Mono', ui-monospace, monospace",
+              fontSize: 13,
+              theme: { background: '#0b1014' },
+            });
+            term.open(box.current);
+            term.textarea?.setAttribute('tabindex', '-1');
+          } else if (term.cols !== cols || term.rows !== rows) {
+            term.resize(cols, rows);
+          }
+          if (data.terminalBuffer !== last) {
+            last = data.terminalBuffer;
+            // An in-stream reset, so the old frame stays up until the new one is parsed.
+            term.write('\x1bc' + last, fit);
+          }
+          setState('live');
+        } catch {
+          setState('gone');
+        }
+      }
+      timer = setTimeout(tick, HARNESS_POLL_MS);
+    };
+    tick();
+    const observer = new ResizeObserver(fit);
+    observer.observe(box.current);
+    return () => {
+      stop = true;
+      clearTimeout(timer);
+      observer.disconnect();
+      term?.dispose();
+    };
+  }, [session]);
+  return html`<div class="term-view">
+    <div class="harness-box" ref=${box} role="img" aria-label=${`Harness of ${title}, view only`}></div>
+    ${state === 'gone' && html`<p class="harness-note meta">The harness is not running.</p>`}
+    <span class="term-readonly">View only</span>
+  </div>`;
+}
+
+const planIcon = { completed: '✓', in_progress: '●', pending: '' };
+
+function Tasks({ items, tasks, name }) {
+  const done = items?.filter((item) => item.status === 'completed').length ?? 0;
+  return html`<div class="screen-tasks">
+    ${items?.length > 0 &&
+    html`<section class="task-block">
+      <header class="task-head">
+        <h3>Plan</h3>
+        <span class="meta">${done} of ${items.length} done</span>
+        <progress max=${items.length} value=${done}></progress>
+      </header>
+      <ol class="task-list">
+        ${items.map((item, i) => {
+          const status = Object.hasOwn(taskStatus, item.status) ? item.status : 'pending';
+          return html`<li key=${i} class=${'task-row st-' + status}>
+            <span class="task-check" aria-hidden="true">${planIcon[status] ?? ''}</span>
+            <span class="task-title">${item.title}</span>
+            <span class=${'task-badge st-' + status}>${taskStatus[status]}</span>
+          </li>`;
+        })}
+      </ol>
+    </section>`}
+    ${tasks.length > 0 &&
+    html`<section class="task-block">
+      <header class="task-head"><h3>Delegated tasks</h3></header>
+      <ul class="task-list">
+        ${tasks.map(
+          (task) =>
+            html`<li key=${task.id} class=${'task-row st-' + task.state}>
+              <span class="task-title">${task.title ?? 'Task'}</span>
+              <span class="task-route">
+                ${name(task.from)}
+                <span aria-hidden="true">→</span>
+                ${name(task.to)}
+              </span>
+              <span class=${'task-badge st-' + task.state}>${taskStatus[task.state]}</span>
+            </li>`
+        )}
+      </ul>
+    </section>`}
+    ${!items?.length && !tasks.length && html`<p class="meta">No tasks in this meeting yet.</p>`}
+  </div>`;
+}
+
+// One tab per kind the presenter can show: its harness (view only) and its last command, test run and edit.
+function screenTabs(agent, data, session) {
+  if (!agent) return [];
+  const tabs = session ? [{ kind: 'live', agent, session }] : [];
+  if (!data || (session && data.sessionId !== session)) return tabs;
+  const view = (kind, call) => call && tabs.push({ kind, agent, session: data.sessionId, call });
+  const calls = data.calls ?? [];
+  view(
+    'terminal',
+    calls.findLast((c) => c.screen?.kind === 'terminal' && !parseTestOutput(c.output))
+  );
+  view(
+    'editor',
+    calls.findLast((c) => c.screen?.kind === 'editor')
+  );
+  view(
+    'tests',
+    calls.findLast((c) => c.screen?.kind === 'terminal' && parseTestOutput(c.output))
+  );
+  return tabs;
+}
+
+export function SharedScreen({ view, presenter, name, tasks, pinned, setPin, motion, stopShare, ended, data, live }) {
   const scroll = useRef(null);
   const pinButton = useRef(null);
   const { kind, call, agent, session } = view;
   const title = agent ? name(agent) : '';
   const key = screenKey(view);
+  const tabs = ended ? [] : screenTabs(agent, data, live?.[agent]?.sessionId);
   const slide = motion ? 'screen-slide' : '';
   useLayoutEffect(() => {
     if (scroll.current) scroll.current.scrollTop = 0;
@@ -205,6 +350,21 @@ export function SharedScreen({ view, presenter, name, tasks, pinned, setPin, mot
         <strong>${kind === 'live' && title ? `${title} is presenting` : title || labels[kind]}</strong>
         ${title && html`<span class="meta">${labels[kind]}</span>`}
       </div>
+      ${tabs.length > 1 &&
+      html`<div class="screen-tabs" role="tablist" aria-label="Screen">
+        ${tabs.map(
+          (tab) =>
+            html`<button
+              key=${tab.kind}
+              role="tab"
+              class=${'screen-tab' + (tab.kind === kind ? ' on' : '')}
+              aria-selected=${tab.kind === kind}
+              onClick=${() => setPin(tab)}
+            >
+              ${labels[tab.kind]}
+            </button>`
+        )}
+      </div>`}
       <span class="spacer"></span>
       ${!ended &&
       kind !== 'tasks' &&
@@ -224,17 +384,11 @@ export function SharedScreen({ view, presenter, name, tasks, pinned, setPin, mot
     </div>
     <div class="screen-body">
       ${kind === 'live'
-        ? html`<iframe
-            ref=${frame}
-            key=${key}
-            class=${'term-frame ' + slide}
-            title=${`Terminal of ${title}`}
-            src=${`session/${encodeURIComponent(session)}`}
-          ></iframe>`
+        ? html`<${HarnessView} key=${key} session=${session} title=${title} />`
         : html`<div class="screen-scroll" tabindex="0" role="region" aria-label=${labels[kind]} ref=${scroll}>
             <div class=${slide} key=${key}>
               ${kind === 'terminal'
-                ? html`<${TerminalPreview} call=${call} />`
+                ? html`<${TerminalPreview} call=${call} agent=${title.toLowerCase()} />`
                 : kind === 'editor'
                   ? html`<${Editor} preview=${call.screen} />`
                   : kind === 'tests'
@@ -244,8 +398,8 @@ export function SharedScreen({ view, presenter, name, tasks, pinned, setPin, mot
           </div>`}
     </div>
     ${kind === 'live' &&
+    !pinned &&
     html`<div class="stage-actions">
-      <button class="btn small primary" onClick=${() => frame.current?.focus()}>Take control</button>
       <button class="btn small" onClick=${stopShare}>Stop sharing</button>
     </div>`}
   </section>`;

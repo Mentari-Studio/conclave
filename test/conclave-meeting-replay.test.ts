@@ -168,7 +168,12 @@ it('paints a deterministic character frame without starting the live animation l
 });
 
 it('loads the meeting integration with the existing Conclave modules', async () => {
-  vi.stubGlobal('document', { baseURI: 'http://localhost/conclave/', body: { style: {} } });
+  // meeting.js reuses chat.js's message Body, which loads pages.js (appearance applied at import).
+  vi.stubGlobal('document', {
+    baseURI: 'http://localhost/conclave/',
+    body: { style: {}, classList: { toggle: () => {} } },
+    documentElement: { dataset: {} },
+  });
   vi.stubGlobal('matchMedia', () => ({ matches: false }));
   vi.stubGlobal('window', { addEventListener: () => {} });
   expect(typeof (await import('../src/web/public/conclave/meeting.js')).MeetingPage).toBe('function');
