@@ -19,7 +19,7 @@ import { useDismiss, useMenu } from './page-controls.js';
 import { AgentPanel } from './agent-panel.js';
 import { SafetyNetPill } from './safety.js';
 import { LiveCard, threadKey, useThreadLive } from './thread-live.js';
-import { LiveRoom } from './live-room.js';
+import { LivePip, LiveRoom } from './live-room.js';
 import {
   BROAD_MENTIONS,
   REACTIONS,
@@ -3770,6 +3770,20 @@ export function ChatPage({ id, channel, me, shell, view }) {
   const thread = side?.kind === 'thread' ? side.id : null;
   // Live Room: the thread panel watches the thread's work while it has any (closing it only stops watching).
   const roomSummary = side?.live && thread ? live.get(threadKey({ workspace: id, channel, thread })) : undefined;
+  // Live Room phase 5: leaving the room (closing it, another thread, another channel) leaves a mini room.
+  // shortcut: it lives in this page, so leaving the chat for another page drops it; lift it to the shell then.
+  const [pip, setPip] = useState(null); // { channel, thread }
+  const roomRef = useRef(null);
+  useEffect(() => {
+    if (roomSummary) {
+      roomRef.current = { channel, thread };
+      setPip(null);
+    } else if (roomRef.current) {
+      setPip(roomRef.current);
+      roomRef.current = null;
+    }
+  }, [!!roomSummary, channel, thread]);
+  const pipSummary = pip ? live.get(threadKey({ workspace: id, ...pip })) : undefined;
   const meName = me?.username ?? '';
   const amAdmin = me?.role === 'admin'; // a member in a multi-user (Pro) build only uses the chat
   const guest = !!lists.guest; // Pro: a guest only reads and posts in the channels they are added to
@@ -4153,6 +4167,11 @@ export function ChatPage({ id, channel, me, shell, view }) {
     me: meName,
     onThread: (tid) => setSide({ kind: 'thread', id: tid }),
     onWatch: (tid) => setSide({ kind: 'thread', id: tid, live: true }),
+    backToRoom: (r) => {
+      if (r.channel !== channel) navigate(`/w/${enc(id)}/c/${enc(r.channel)}?m=${enc(r.thread)}`);
+      setJumpTo(r.thread);
+      setSide({ kind: 'thread', id: r.thread, live: true, keep: r.channel !== channel });
+    },
     onAgent: (aid) => setSide({ kind: 'agent', id: aid }),
     onImage: (url) => setViewer(images.findIndex((x) => x.url === url)),
     onDoc: (m, f) => setDoc({ url: fileUrl(id, f), name: f.name, size: f.size, author: m.author, ts: m.ts }),
@@ -5293,6 +5312,17 @@ export function ChatPage({ id, channel, me, shell, view }) {
           from=${title}
           onClose=${() => setForwarding(null)}
           onDone=${(to) => (setForwarding(null), toast('Forwarded to ' + to))}
+        />`}
+        ${pipSummary &&
+        !roomSummary &&
+        html`<${LivePip}
+          summary=${pipSummary}
+          agents=${agents}
+          where=${pip.channel.startsWith('dm-')
+            ? (lists.dms.find((d) => d.id === pip.channel)?.name ?? pip.channel)
+            : '#' + chName(pip.channel)}
+          onReturn=${() => c.backToRoom(pip)}
+          onClose=${() => setPip(null)}
         />`}
         ${side?.kind === 'agent' &&
         html`<${AgentPanel} wsId=${id} ws=${ws} agentId=${side.id} agents=${agents} onClose=${() => setSide(null)} />`}

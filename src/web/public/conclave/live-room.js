@@ -10,8 +10,12 @@
  * screen and its usage (a harness copy only on Watch, since each costs a tmux capture per viewer). Fun:
  * animated avatars in a themed room (office photos, or café / base / space drawn from tokens), the
  * following stage, and reactions that stay on this screen (never posted).
+ *
+ * Phase 5: on a phone the room shows one agent per screen, swiped sideways (CSS scroll snap), with Step in
+ * at the bottom aimed at the agent in view. Leaving the room while work runs leaves `LivePip`, a small
+ * floating strip that returns to it.
  */
-import { html, useEffect, useMemo, useState } from './vendor/htm-preact-standalone-3.1.1.js';
+import { html, useEffect, useMemo, useRef, useState } from './vendor/htm-preact-standalone-3.1.1.js';
 import { api, errorText } from './api.js';
 import { agentAvatar } from './wizard.js';
 import { useMeetingActivity } from './meeting-activity.js';
@@ -52,6 +56,18 @@ function useDevicePref(key, fallback, allowed) {
     }
   };
   return [v, set];
+}
+
+const PHONE = '(max-width: 768px)';
+function usePhone() {
+  const [phone, setPhone] = useState(() => matchMedia(PHONE).matches);
+  useEffect(() => {
+    const m = matchMedia(PHONE);
+    const on = () => setPhone(m.matches);
+    m.addEventListener('change', on);
+    return () => m.removeEventListener('change', on);
+  }, []);
+  return phone;
 }
 
 /** The office photo an agent gets (the meeting tiles' rule: its own background, else one by its id). */
@@ -97,6 +113,7 @@ export function LiveRoom({ origin, summary, agents, link }) {
   const [target, setTarget] = useState('');
   const to = target || view?.agent || summary.agents.find((a) => a.state === 'working')?.id || participants[0];
 
+  const phone = usePhone();
   const [look, setLook] = useDevicePref(VIEW_KEY, 'work', ['work', 'fun']);
   const [theme, setTheme] = useDevicePref(
     THEME_KEY,
@@ -139,6 +156,28 @@ export function LiveRoom({ origin, summary, agents, link }) {
           ? 'Nothing on screen yet. The screen shows the next agent who runs, edits or tests.'
           : 'The work in this thread has finished. The recap is in the thread below.'}
       </p>`;
+
+  if (phone)
+    return html`<section class="live-room is-phone" aria-label="Live Room">
+      <${PhoneRoom}
+        participants=${participants}
+        agents=${agents}
+        states=${states}
+        feed=${feed}
+        live=${live}
+        name=${name}
+        onAgent=${setTarget}
+      />
+      ${to &&
+      html`<${StepIn}
+        origin=${origin}
+        agent=${to}
+        agents=${participants}
+        name=${name}
+        setTarget=${setTarget}
+        link=${link}
+      />`}
+    </section>`;
 
   return html`<section class=${'live-room look-' + look} aria-label="Live Room">
     <div class="live-room-bar">
@@ -273,6 +312,89 @@ export function LiveRoom({ origin, summary, agents, link }) {
       link=${link}
     />`}
   </section>`;
+}
+
+/** Phone: one agent per screen, swiped sideways; the agent in view is the one Step in talks to. */
+function PhoneRoom({ participants, agents, states, feed, live, name, onAgent }) {
+  const track = useRef(null);
+  const [index, setIndex] = useState(0);
+  const onScroll = () => {
+    const el = track.current;
+    if (!el?.clientWidth) return;
+    const i = Math.round(el.scrollLeft / el.clientWidth);
+    if (i !== index && participants[i]) {
+      setIndex(i);
+      onAgent(participants[i]);
+    }
+  };
+  const go = (i) => track.current?.scrollTo({ left: i * track.current.clientWidth, behavior: 'smooth' });
+  return html`<div class="live-phone">
+    <div class="live-phone-track" ref=${track} onScroll=${onScroll} aria-label="Agents, swipe to switch">
+      ${participants.map((a, i) => {
+        const agent = agents.get(a) ?? { id: a, name: a };
+        const st = states.get(a);
+        const data = feed.agents[a];
+        const cell = cellView(a, data, live[a]?.sessionId, false);
+        return html`<section
+          key=${a}
+          class="live-phone-page"
+          aria-label=${agent.name}
+          aria-roledescription="slide"
+          aria-hidden=${i !== index}
+        >
+          <header class="live-cell-head">
+            <img class="av" src=${agentAvatar(agent)} alt="" width="28" height="28" />
+            <strong>${agent.name}</strong>
+            ${st && html`<span class=${'live-state st-' + st.state}>${STATE[st.state]}</span>`}
+            ${cell && html`<span class="meta">${SCREEN_LABELS[cell.kind]}</span>`}
+          </header>
+          ${cell
+            ? html`<${ScreenBody} view=${cell} name=${name} tasks=${feed.tasks} motion=${false} />`
+            : html`<p class="live-cell-empty">No screen yet.</p>`}
+        </section>`;
+      })}
+    </div>
+    ${participants.length > 1 &&
+    html`<div class="live-dots" role="group" aria-label="Agent">
+      ${participants.map(
+        (a, i) =>
+          html`<button
+            key=${a}
+            type="button"
+            aria-label=${name(a)}
+            aria-current=${i === index ? 'true' : undefined}
+            onClick=${() => go(i)}
+          ></button>`
+      )}
+    </div>`}
+  </div>`;
+}
+
+/**
+ * The room kept small while you are elsewhere in the workspace: who works on it and how it goes. Clicking
+ * it returns to the room; × lets it go (the work goes on).
+ */
+export function LivePip({ summary, agents, where, onReturn, onClose }) {
+  const status = summary.needs ? 'needs' : summary.live ? 'live' : summary.failed ? 'failed' : 'done';
+  const label = { needs: 'Needs you', live: 'Live', failed: 'Finished with failures', done: 'Finished' }[status];
+  return html`<aside class=${'live-pip st-' + status} aria-label="Live Room, minimized">
+    <button type="button" class="live-pip-main" onClick=${onReturn} aria-label=${'Back to the Live Room: ' + where}>
+      <span class="live-pip-head"><b>${label}</b> <span class="meta">${where}</span></span>
+      <span class="live-pip-agents">
+        ${summary.agents.map((a) => {
+          const agent = agents.get(a.id) ?? { id: a.id, name: a.id };
+          return html`<span
+            key=${a.id}
+            class=${'live-pip-agent st-' + a.state}
+            title=${agent.name + ': ' + STATE[a.state]}
+          >
+            <img class="av" src=${agentAvatar(agent)} alt=${agent.name} width="28" height="28" />
+          </span>`;
+        })}
+      </span>
+    </button>
+    <button type="button" class="icon-btn live-pip-close" aria-label="Close the mini room" onClick=${onClose}>×</button>
+  </aside>`;
 }
 
 /** One line to one agent: a thread reply with an @mention, or (Private) a DM that links the thread. */

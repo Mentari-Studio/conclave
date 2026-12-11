@@ -11924,3 +11924,134 @@ body.msg-compact .msg-text > :first-child {
   white-space: pre;
   overflow-x: auto;
 }
+
+/* Live Room phase 5: the mini room, and the room on a phone (one agent per screen, swiped). */
+.live-pip {
+  position: fixed;
+  right: 20px;
+  bottom: 96px;
+  z-index: 900;
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  max-width: min(360px, calc(100vw - 32px));
+  padding: 6px;
+  border: 1px solid var(--ui-border);
+  border-left: 4px solid var(--ui-cobalt);
+  border-radius: 8px;
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow-pop);
+}
+.live-pip.st-needs {
+  border-left-color: var(--ui-warn);
+}
+.live-pip.st-failed {
+  border-left-color: var(--ui-error);
+}
+.live-pip.st-done {
+  border-left-color: var(--ui-ok);
+}
+.live-pip-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ui-text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.live-pip-main:hover {
+  background: var(--ui-hover);
+}
+.live-pip-main:focus-visible {
+  outline: 2px solid var(--ui-cobalt);
+}
+.live-pip-head {
+  overflow: hidden;
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.live-pip-agents {
+  display: flex;
+  gap: 6px;
+}
+.live-pip-agent .av {
+  display: block;
+  border-radius: 50%;
+  background: var(--ui-avatar-bg);
+  box-shadow:
+    0 0 0 2px var(--ui-surface),
+    0 0 0 4px var(--ui-border);
+}
+.live-pip-agent.st-working .av {
+  box-shadow:
+    0 0 0 2px var(--ui-surface),
+    0 0 0 4px var(--ui-working);
+}
+.live-pip-agent.st-needs .av,
+.live-pip-agent.st-failed .av {
+  box-shadow:
+    0 0 0 2px var(--ui-surface),
+    0 0 0 4px var(--ui-warn);
+}
+.live-room.is-phone {
+  max-height: 70%;
+}
+.live-phone-track {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+.live-phone-page {
+  display: flex;
+  flex: 0 0 100%;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  scroll-snap-align: start;
+}
+.live-phone-page .screen-body {
+  height: 260px;
+}
+.live-phone-page .av {
+  border-radius: 50%;
+}
+.live-dots {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 6px;
+}
+.live-dots button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.live-dots button::before {
+  content: '';
+  display: block;
+  width: 8px;
+  height: 8px;
+  margin: auto;
+  border-radius: 50%;
+  background: var(--ui-border-strong);
+}
+.live-dots button[aria-current='true']::before {
+  background: var(--ui-accent);
+}
+@media (max-width: 768px) {
+  .live-pip {
+    right: 12px;
+    bottom: 84px;
+  }
+}
