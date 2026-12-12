@@ -41,6 +41,7 @@ internal fun teamChoices(
     clis: List<JSONObject>,
     endpoints: List<JSONObject>,
     zenModels: List<String> = emptyList(),
+    verifiedSubscriptions: Boolean = false,
 ): Map<String, List<JSONObject>> {
     val installed = clis.filter { it.optString("kind") == "agent" && it.optBoolean("installed") && it.optBoolean("enabled", true) }
     val free = mutableListOf<JSONObject>()
@@ -65,7 +66,8 @@ internal fun teamChoices(
             free.add(json("cli" to runner, "model" to model))
         }
     }
-    return mapOf("subscription" to installed.map { json("cli" to it.id()) }, "free" to free, "local" to local)
+    val subscription = installed.filter { !verifiedSubscriptions || it.harnessAuthState() == "signed-in" }
+    return mapOf("subscription" to subscription.map { json("cli" to it.id()) }, "free" to free, "local" to local)
 }
 
 internal data class TeamRow(val key: Int, val name: String, val role: String, val tier: String = "subscription")
@@ -160,7 +162,8 @@ internal fun FirstAgentsForm(api: Api, nav: Nav, team: SetupTeamDraft, busy: Boo
             JSONObject(api.get("api/model-endpoints/opencode-zen/models")).optJSONArray("models").strings()
         }.getOrElse { emptyList() }
         team.roles = JSONObject(api.get("api/roles")).rows("roles")
-        team.choices = teamChoices(api.get("api/clis").rows(), api.get("api/model-endpoints").rows(), zenModels)
+        team.choices = teamChoices(api.get(HARNESS_STATUS_PATH).rows(), api.get("api/model-endpoints").rows(),
+            zenModels, verifiedSubscriptions = true)
         team.existing = agents
         Unit
     }
@@ -176,7 +179,9 @@ internal fun FirstAgentsForm(api: Api, nav: Nav, team: SetupTeamDraft, busy: Boo
             }
         } else {
             Text("Start with a small team. The lead plans and hands work to the others. Conclave picks the model for each task inside the agent's tier, by quota left.")
-            if (team.choices["subscription"].isNullOrEmpty()) ErrorBanner("No coding agent is installed yet. Go back one step, or skip this one.")
+            if (team.choices["subscription"].isNullOrEmpty()) {
+                Meta("Install and sign in to a supported harness in Coding agents to use the Subscription tier.")
+            }
             Choice("Kind of project", team.preset, teamPresets.keys.map { it to it },
                 enabled = !busy && team.naming == null && !team.hasCreated(), pick = team::choose)
             Meta("Each role brings its own personality and skills. You can change all of it later.")

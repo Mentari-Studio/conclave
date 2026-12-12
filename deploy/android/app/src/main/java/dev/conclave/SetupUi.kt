@@ -295,51 +295,93 @@ private fun SecretField(label: String, value: String, hint: String = "", enabled
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
 }
 
+internal const val HARNESS_STATUS_PATH = "api/clis?readiness=1"
+
+internal fun JSONObject.harnessAuthState(): String? = optJSONObject("auth")?.str("state")
+
 @Composable
 internal fun CodingAgentsForm(api: Api, nav: Nav, admin: Boolean) {
-    val clis = workData(nav, api) { api.get("api/clis").rows().filter { it.optString("kind") == "agent" } }
-    val usage = if (admin) workData(nav, api) {
+    Text("Check installation and sign-in on the Conclave server.",
+        style = MaterialTheme.typography.bodyLarge)
+    HarnessStatus(api, nav, showInstall = true, showUsage = admin)
+    Meta("Run the install command in a terminal on the server for any harness you want to add.")
+}
+
+@Composable
+private fun HarnessStatus(api: Api, nav: Nav, showInstall: Boolean = false, showUsage: Boolean = false) {
+    val clis = workData(nav, api) {
+        api.get(HARNESS_STATUS_PATH).rows().filter { it.optString("kind") == "agent" }
+    }
+    val usage = if (showUsage) workData(nav, api) {
         api.get("api/agents/usage").rows().associateBy { it.optString("source") }
     }.value.orEmpty() else emptyMap()
-    Text("Coding agents found on this computer. Each one signs in by itself; Conclave never stores or sends their logins.",
-        style = MaterialTheme.typography.bodyLarge)
-    clis.error?.let { ErrorBanner(it) }
     val list = clis.value
-    WithWorkActions(nav) { state, run ->
-        WorkButton(if (state.busy) "Checking…" else "Check again", enabled = !state.busy) {
-            run {
-                clis.value = api.get("api/clis").rows().filter { it.optString("kind") == "agent" }
-                clis.error = null
-                state.status = "Coding agents checked."
-            }
-        }
+    val checking = list == null && clis.error == null
+    WorkButton(if (checking) "Checking…" else "Check again", enabled = !checking) {
+        clis.value = null
+        clis.error = null
+        clis.reload()
     }
-    if (list == null && clis.error == null) Meta("Checking…")
-    if (list?.isEmpty() == true) Meta("No coding agents found. Install one on this computer, then check again.")
-    WorkGrid(list.orEmpty()) { c, modifier ->
+    clis.error?.let { ErrorBanner(it) }
+    if (list?.isEmpty() == true) Meta("No harness status is available for this account.")
+    WorkGrid(list.orEmpty().sortedByDescending { it.optBoolean("installed") }) { c, modifier ->
         WorkBox(modifier) {
-            Strong(c.optString("label"))
-            if (c.optBoolean("installed")) {
-                Meta("Installed", Web.ok)
+            val installed = c.optBoolean("installed")
+            val enabled = c.optBoolean("enabled", true)
+            val auth = c.harnessAuthState()
+            val signedIn = installed && (auth == "signed-in" || auth == "plan-required")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { Strong(c.optString("label")) }
+                if (!enabled) HarnessBadge("Disabled")
+                else if (installed && auth == "signed-in") HarnessBadge("Ready to try", good = true)
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                HarnessBadge(if (installed) "Installed" else "Not installed", good = installed)
+                val login = when {
+                    !installed -> "Login not checked"
+                    signedIn -> "Signed in"
+                    auth == "signed-out" -> "Sign-in required"
+                    else -> "Login unverified"
+                }
+                HarnessBadge(login, good = signedIn, warn = installed && !signedIn)
+                if (installed && auth == "plan-required") HarnessBadge("Plan required", warn = true)
+                c.optJSONObject("auth")?.str("access")?.let { HarnessBadge(it) }
+            }
+            if (installed) {
                 usage[c.id()]?.let { reading ->
                     Meta(listOfNotNull(
                         if (reading.has("remainingPct")) "${reading.optDouble("remainingPct").toInt()}% left" else "No reading",
                         reading.str("note"),
                     ).joinToString(" · "))
                 }
-            } else {
-                Meta("Not installed")
+            } else if (showInstall) {
                 c.str("installCommand")?.let { PlainExcerpt(it) }
             }
         }
     }
-    Meta("Installing is up to you: run the command in a terminal, then select Check again.")
+    Meta("Sign in through the harness on the server, then select Check again. The provider checks model access and quota when you run it.")
+}
+
+@Composable
+private fun HarnessBadge(label: String, good: Boolean = false, warn: Boolean = false) {
+    val (fill, ink) = when {
+        good -> Web.successFill to Web.successInk
+        warn -> Web.errorFill to Web.errorInk
+        else -> Web.surface2 to Web.muted
+    }
+    Surface(color = fill, contentColor = ink, shape = CircleShape) {
+        Text(label, Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            style = MaterialTheme.typography.labelSmall)
+    }
 }
 
 @Composable
 internal fun ModelsForm(api: Api, nav: Nav, inWizard: Boolean = false) {
     val models = workData(nav, api) { api.get("api/model-endpoints").rows() }
     val zen = workData(nav, api) { JSONObject(api.get("api/model-endpoints/opencode-zen/models")) }
+    Section("Harness status")
+    HarnessStatus(api, nav)
     Text("Optional. Extra models for agents that should not use your paid plans. Free cloud tiers are worker-only and never run in sensitive workspaces.",
         style = MaterialTheme.typography.bodyLarge)
     models.error?.let { ErrorBanner(it) }
