@@ -13,7 +13,7 @@ import {
 import { ActionDot } from './action-dot.js';
 import { api, errorText } from './api.js';
 import { BASE } from './router.js';
-import { agentAvatar } from './workspaces.js';
+import { agentAvatar } from './avatar.js';
 import { Body, SidePanel } from './chat.js';
 import { APPEARANCE_KEY, appearance, saveAppearance, useReducedMotion } from './pages.js';
 import {

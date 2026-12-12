@@ -11,11 +11,10 @@ import { ActionStatus, actionRequest, Empty, PageHead, RowMenu, usePageAction } 
 import { BASE, link, markSaved, navigate } from './router.js';
 import { subscribe } from './events.js';
 import { NOTIFY0, refreshNotifyPrefs } from './notify.js';
-import { agentAvatar } from './workspaces.js';
+import { AVATAR_STYLES, agentAvatar, avatarUrl } from './avatar.js';
 import { CUSTOM_NAME, customImg, loadCustomEmoji } from './custom-emoji.js';
 import { emojiFor } from './emoji.js';
 import {
-  AVATAR_STYLES,
   AddComputer,
   AgentsStep,
   ComputersStep,
@@ -24,7 +23,6 @@ import {
   RoleOptions,
   tierOptions,
   TIERS,
-  avatarUrl,
   isFreeTierAgent,
   useRoles,
 } from './wizard.js';
@@ -123,7 +121,7 @@ function Tabs({ tabs, tab, setTab, label }) {
 function SideNav({ label, title, action, children }) {
   return html`<nav class="pg-nav" aria-label=${label}>
     <div class="pg-nav-head">
-      <h1>${title}</h1>
+      <p class="pg-nav-title">${title}</p>
       ${action}
     </div>
     ${children}
@@ -604,7 +602,6 @@ function NewAgent({ onDone, canCancel = true }) {
     });
   };
   return html`<form class="pg-box" onSubmit=${create}>
-    <h2>New agent</h2>
     <div class="field">
       <label for="na-n">Name</label
       ><input
@@ -741,13 +738,14 @@ export function AgentsPage({ id, tab }) {
       ${raw === null || raw.error
         ? loading(raw) || failed(raw)
         : adding || !list.length
-          ? html`<${NewAgent}
-              canCancel=${list.length > 0}
-              onDone=${() => {
-                setAdding(false);
-                reload();
-              }}
-            />`
+          ? html`<${PageHead} title="New agent" />
+              <${NewAgent}
+                canCancel=${list.length > 0}
+                onDone=${() => {
+                  setAdding(false);
+                  reload();
+                }}
+              />`
           : missing
             ? html`<${PageHead}
                   title="Agent not found"
@@ -1275,8 +1273,7 @@ function AgentDetail({ id, initialTab, onChanged }) {
         <img class="av" src=${agentAvatar(a)} alt="" width="64" height="64" /><span aria-hidden="true">✎</span>
       </button>
       <div class="grow">
-        <h2>${a.name}</h2>
-        ${a.role && html`<p class="lead">${a.role}</p>`}
+        <${PageHead} title=${a.name} lead=${a.role} />
         <${AgentRoles} a=${a} />
       </div>
       <div class="pg-actions pg-agent-actions">
@@ -3813,19 +3810,20 @@ export function SessionsPage() {
         )}
       </ul>
     <//>
-    <main class="pg-main pg-term-main">
+    <main class="pg-main">
       <header class="pg-term-head">
-        <div class="pg-term-title">
-          <h2 class=${open ? 'pg-term-name' : undefined}>${open ? open.name || open.id : 'Sessions'}</h2>
-          ${open && html`<span class="meta">${open.mode} · ${open.workingDir} · ${sessionState(open)}</span>`}
-        </div>
-        <div class="pg-actions" role="group" aria-label="Session controls">
-          <button class="btn small primary" onClick=${() => select('new')}>New session</button>
-          <button class="btn small" aria-pressed=${view === 'history'} onClick=${() => select('history')}>
-            History
-          </button>
-          <a class="btn small" href=${BASE + 'index.html'}>Classic view</a>
-        </div>
+        <${PageHead}
+          title=${open ? open.name || open.id : 'Sessions'}
+          lead=${open && `${open.mode} · ${open.workingDir} · ${sessionState(open)}`}
+        >
+          <div class="pg-actions" role="group" aria-label="Session controls">
+            <button class="btn small primary" onClick=${() => select('new')}>New session</button>
+            <button class="btn small" aria-pressed=${view === 'history'} onClick=${() => select('history')}>
+              History
+            </button>
+            <a class="btn small" href=${BASE + 'index.html'}>Classic view</a>
+          </div>
+        <//>
         ${sessions.length > 0 &&
         html`<label class="pg-term-picker field">
           <span>Active session</span>

@@ -8,7 +8,7 @@ import { html, useEffect, useRef, useState } from './vendor/htm-preact-standalon
 import { ActionDot } from './action-dot.js';
 import { api, errorText } from './api.js';
 import { subscribe } from './events.js';
-import { agentAvatar } from './wizard.js';
+import { agentAvatar } from './avatar.js';
 import { parseTestOutput } from './meeting-screen-logic.js';
 
 const OPEN = new Set(['queued', 'running']);

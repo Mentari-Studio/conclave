@@ -9,7 +9,8 @@
 import './tooltip.js';
 import { html, render, useEffect, useState } from './vendor/htm-preact-standalone-3.1.1.js';
 import { api, basic, errorText } from './api.js';
-import { avatarUrl, ProfileStep, Wizard } from './wizard.js';
+import { avatarUrl } from './avatar.js';
+import { ProfileStep, Wizard } from './wizard.js';
 import { BASE, currentPath, link, navigate, onNavigate } from './router.js';
 import { PageHead } from './page-controls.js';
 import { Home } from './workspaces.js';
@@ -440,8 +441,7 @@ function App() {
     />`;
   else if (path === '/setup/profile')
     page = html`<main class="page">
-      <h1>Your profile</h1>
-      <p class="lead">Before you start: how should agents and other people see you?</p>
+      <${PageHead} title="Your profile" lead="Before you start: how should agents and other people see you?" />
       <${ProfileStep}
         me=${boot.me}
         saveLabel="Save and continue"

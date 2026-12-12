@@ -4,7 +4,7 @@
  * 2026-12-11: the meeting view stays as it is; the thread's live view is a new version beside it.
  */
 import { html, useEffect, useLayoutEffect, useMemo, useRef, useState } from './vendor/htm-preact-standalone-3.1.1.js';
-import { agentAvatar } from './workspaces.js';
+import { agentAvatar } from './avatar.js';
 import { api } from './api.js';
 import { parseTestOutput, parseUnifiedDiff, screenCandidate, screenDelay, screenKey } from './meeting-screen-logic.js';
 

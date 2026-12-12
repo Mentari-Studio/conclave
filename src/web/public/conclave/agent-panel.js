@@ -9,7 +9,7 @@ import { html, useEffect, useState } from './vendor/htm-preact-standalone-3.1.1.
 import { api } from './api.js';
 import { BASE, link } from './router.js';
 import { subscribe } from './events.js';
-import { agentAvatar } from './workspaces.js';
+import { agentAvatar } from './avatar.js';
 
 const enc = encodeURIComponent;
 const TABS = ['About', 'Terminal', 'Tasks', 'Memory', 'Skills'];

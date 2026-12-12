@@ -32,7 +32,7 @@
   --sp-6: var(--ui-space-6);
   --sp-7: var(--ui-space-7);
   --card-radius: var(--ui-radius-lg);
-  --card-pad: var(--ui-space-4) 20px;
+  --card-pad: var(--ui-card-padding);
   font-family: var(--ui-font-sans);
   color: var(--text);
   background: var(--bg);
@@ -399,18 +399,6 @@ a:hover {
   line-height: 1.5;
   color: var(--muted);
 }
-main.page {
-  max-width: 880px;
-  margin: 0 auto;
-  padding: 32px 24px;
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-5);
-}
-main.page h1 {
-  margin: 0;
-  font-size: 26px;
-}
 .list {
   display: flex;
   flex-direction: column;
@@ -600,12 +588,6 @@ fieldset.bare legend {
 }
 
 /* ---- wizard frame: horizontal stepper over one centred column ---- */
-main.wizard {
-  max-width: 920px;
-  display: flex;
-  flex-direction: column;
-  gap: 32px;
-}
 .steps {
   list-style: none;
   margin: 0;
@@ -682,11 +664,6 @@ main.wizard {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-ink);
-}
-.wz-body h1 {
-  margin: 0;
-  font-size: 26px;
-  letter-spacing: -0.01em;
 }
 .wz-foot {
   display: flex;
@@ -1086,9 +1063,6 @@ h2.sub {
   background: var(--ui-surface);
   display: flex;
   flex-direction: column;
-}
-.ws-page > main.page {
-  width: 100%;
 }
 .ws-page:has(> .meeting) {
   overflow: hidden;
@@ -3861,9 +3835,6 @@ button.side-ws {
 }
 
 /* Global pages (pages.js). */
-.page.wide {
-  max-width: 1100px;
-}
 .pg-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -3890,14 +3861,6 @@ button.side-ws {
   display: flex;
   flex-direction: column;
   gap: var(--sp-4);
-}
-.pg-box {
-  /* No margin: boxes sit in flex columns whose gap spaces them; a margin on top made the gaps uneven. */
-  margin: 0;
-  padding: var(--card-pad);
-  border: 1px solid var(--border);
-  border-radius: var(--card-radius);
-  background: var(--surface);
 }
 .pg-box > summary {
   font-weight: 600;
@@ -4016,9 +3979,6 @@ button.side-ws {
   align-items: center;
   gap: 16px;
   margin-top: 8px;
-}
-.pg-agent-head h1 {
-  margin: 0;
 }
 .pg-agent-head .av {
   border-radius: 50%;
@@ -5496,23 +5456,6 @@ ul.plain li {
 }
 
 /* ---- Global pages laid out after the mockup (artboards 7-19): page head, second column, cards. ---- */
-.pg-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 14px;
-}
-.pg-head-text {
-  flex: 1 1 320px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.pg-head h1,
-.pg-main h1 {
-  margin: 0;
-  font-size: 26px;
-}
 .pg-head .field.inline,
 .pg-filters .field.inline {
   flex-direction: row;
@@ -5533,28 +5476,6 @@ ul.plain li {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-}
-.page.pg-narrow {
-  max-width: 1060px;
-}
-.pg-sec {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.pg-sec h2,
-main.page h2 {
-  margin: 0;
-  font-size: 15px;
-}
-.pg-sec-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-.pg-sec-head .grow {
-  flex: 1;
 }
 .mono {
   font-family: 'JetBrains Mono', ui-monospace, monospace;
@@ -5586,8 +5507,10 @@ main.page h2 {
   gap: 8px;
   padding: 0 16px;
 }
-.pg-nav-head h1 {
+.pg-nav-title {
   flex: 1;
+  font-family: var(--ui-font-display);
+  font-weight: 700;
   margin: 0;
   font-size: 18px;
   color: var(--ui-white);
@@ -5703,15 +5626,6 @@ main.page h2 {
 .dot.st-stopped {
   background: var(--error);
 }
-.pg-main {
-  flex: 1 1 560px;
-  min-width: 0;
-  overflow-y: auto;
-  padding: 24px 32px;
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-5);
-}
 .pg-side {
   flex: 0 1 360px;
   min-width: 0;
@@ -5729,13 +5643,6 @@ main.page h2 {
 }
 
 /* Agents: header with an editable face, tabs, and the CLI chain + About you beside the tab body. */
-.pg-agent-head h2 {
-  margin: 0;
-  font-size: 24px;
-}
-.pg-agent-head .lead {
-  font-size: 14px;
-}
 .pg-av-edit {
   position: relative;
   display: block;
@@ -6092,31 +5999,10 @@ main.page h2 {
 }
 
 /* Sessions: the picked session's terminal fills the page. */
-.pg-term-main {
-  padding: 16px 24px;
-  gap: 12px;
-}
 .pg-term-head {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 16px;
-}
-.pg-term-title {
-  flex: 1;
-  min-width: min(100%, 200px);
-  overflow-wrap: anywhere;
-}
-.pg-term-title h2 {
-  margin: 0;
-  font-size: 26px;
-}
-/* An open session's name is the title: smaller, the terminal needs the room. */
-.pg-term-title h2.pg-term-name {
-  font-size: 18px;
-}
-.pg-term-controls {
-  width: 100%;
+  flex-direction: column;
+  gap: var(--ui-space-3);
 }
 .pg-term-head button[aria-pressed='true'],
 .pg-term-pane-label[aria-pressed='true'] {
@@ -6167,7 +6053,6 @@ main.page h2 {
   }
   .pg-term-picker {
     display: flex;
-    flex: 1 0 100%;
     margin: 0;
   }
   .pg-term-box.multi {
@@ -6227,13 +6112,6 @@ main.page h2 {
   }
 }
 
-/* Settings: two columns only, the menu and the open section, which fills the rest of the window. */
-.pg-settings {
-  max-width: none;
-}
-.pg-settings .pg-head {
-  margin: 0;
-}
 .grid2 > .panel {
   overflow-wrap: anywhere;
 }
@@ -6277,6 +6155,9 @@ main.page h2 {
   /* Side-by-side boxes share one height per row. */
   align-items: stretch;
 }
+.preference-grid > :last-child {
+  grid-column: 1 / -1;
+}
 /* A select outside a .field (Appearance → Voice) gets the house look, not the browser's. */
 .pg-settings .pick-row select {
   min-height: 36px;
@@ -6307,9 +6188,6 @@ main.page h2 {
 .ws-settings-main {
   overflow-y: auto;
   background: var(--ui-surface);
-}
-.ws-settings-main > main.page {
-  width: 100%;
 }
 .field.inline.bare {
   margin: 0;
@@ -6473,7 +6351,6 @@ main.page h2 {
     flex: none;
     max-height: 40vh;
   }
-  .pg-main,
   .pg-side {
     flex: none;
     overflow: visible;
@@ -9335,7 +9212,7 @@ span.dot {
     color: var(--text);
     border-right: 1px solid var(--border);
   }
-  .pg-nav-head h1,
+  .pg-nav-title,
   .pg-nav-list .name {
     color: var(--text);
   }
@@ -9386,24 +9263,6 @@ span.dot {
     background: var(--surface-2);
     color: var(--text);
   }
-  /* One readable column, centred in the space beside the lists, as in the wizard. */
-  .pg-main > * {
-    width: 100%;
-    max-width: 920px;
-    margin-inline: auto;
-  }
-  /* Settings fills the window beside its menu: two columns, nothing empty on the right. */
-  .pg-settings > * {
-    max-width: none;
-    margin-inline: 0;
-  }
-  /* The agent page carries its own side column (AI engines) and wide pickers: give it more room. */
-  .pg-agents .pg-main > * {
-    max-width: 1180px;
-  }
-  .ws-settings-main > main.page {
-    max-width: 960px;
-  }
 }
 
 /* Coding agents (Settings → AI Engines, setup step 2): a card per agent, two columns, the install
@@ -9425,6 +9284,9 @@ span.dot {
   border: 1px solid var(--border);
   border-radius: var(--card-radius);
   background: var(--surface);
+}
+.engine-list > :last-child:nth-child(odd) {
+  grid-column: 1 / -1;
 }
 .engine-list .name {
   font-weight: 600;
@@ -9542,10 +9404,6 @@ span.dot {
   gap: var(--sp-3);
 }
 .pg-tab-body > .pg-box > * {
-  margin-block: 0;
-}
-/* Settings sections: the page column's gap spaces the blocks, never their own margins. */
-.pg-main.pg-settings > * {
   margin-block: 0;
 }
 @media (max-width: 768px) {

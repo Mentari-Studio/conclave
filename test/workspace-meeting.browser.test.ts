@@ -377,6 +377,44 @@ it('switches agents and settings sections through compact phone controls', async
   }
 });
 
+it('shares page headings and card surfaces at desktop and phone widths', async () => {
+  try {
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      const styles = [];
+      for (const [path, title, card] of [
+        ['/w/meeting-audit/settings', 'Workspace settings', '.panel'],
+        ['/settings?tab=License', 'License', '.pg-box'],
+      ]) {
+        await page.goto(base + path);
+        const heading = page.getByRole('heading', { level: 1, name: title, exact: true });
+        await heading.waitFor();
+        expect(await page.getByRole('heading', { level: 1 }).count()).toBe(1);
+        const surface = page.locator('main ' + card).first();
+        const [headingBox, cardBox] = await Promise.all([heading.boundingBox(), surface.boundingBox()]);
+        expect(cardBox!.x).toBeCloseTo(headingBox!.x, 0);
+        expect(cardBox!.x + cardBox!.width).toBeLessThanOrEqual(width);
+        styles.push(
+          await surface.evaluate((el) => {
+            const { backgroundColor, border, borderRadius, padding } = getComputedStyle(el);
+            return { backgroundColor, border, borderRadius, padding };
+          })
+        );
+      }
+      expect(styles[0]).toEqual(styles[1]);
+
+      await page.goto(base + '/settings?tab=AI+Engines');
+      const [heading, list] = await Promise.all([
+        page.getByRole('heading', { level: 1, name: 'AI Engines' }).boundingBox(),
+        page.locator('main .engine-list').boundingBox(),
+      ]);
+      expect(list!.x).toBeCloseTo(heading!.x, 0);
+    }
+  } finally {
+    await page.setViewportSize({ width: 1440, height: 900 });
+  }
+});
+
 it('keeps saved model addresses and aligned provider cards in Settings and setup', async () => {
   const configured = {
     'conclave-credits': 'http://127.0.0.1:18577/v1',
@@ -396,24 +434,32 @@ it('keeps saved model addresses and aligned provider cards in Settings and setup
       }
       expect(await page.getByLabel('Gateway URL').inputValue()).toBe(configured['conclave-credits']);
       expect(await page.getByLabel('Address', { exact: true }).inputValue()).toBe(configured['local-llama']);
-      await page.getByRole('button', { name: 'Find models', exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Save and find models', exact: true }).first().waitFor();
       const grid = page.locator('.model-options');
       const heading = page.getByRole('heading', { name: 'Models', exact: true });
       expect(Math.abs((await heading.boundingBox())!.x - (await grid.boundingBox())!.x)).toBeLessThan(2);
       const cards = await grid.locator(':scope > .panel').evaluateAll((items) =>
         items.map((item) => {
           const { y, width, height } = item.getBoundingClientRect();
-          const button = item.querySelector('button')!.getBoundingClientRect();
+          const submit = item.querySelector(':scope > .pg-actions .btn')?.getBoundingClientRect();
           return {
             y: Math.round(y),
             width: Math.round(width),
             height: Math.round(height),
-            action: Math.round(button.top - y),
+            action: submit ? Math.round(submit.top - y) : null,
           };
         })
       );
-      expect(cards.slice(0, 3)).toEqual([cards[0], cards[0], cards[0]]);
-      expect(cards.slice(3, 6)).toEqual([cards[3], cards[3], cards[3]]);
+      for (const row of [cards.slice(0, 3), cards.slice(3, 6)]) {
+        expect(row.map(({ action, ...box }) => box)).toEqual(
+          Array(3).fill({
+            y: row[0].y,
+            width: row[0].width,
+            height: row[0].height,
+          })
+        );
+        expect(new Set(row.flatMap(({ action }) => (action === null ? [] : [action]))).size).toBe(1);
+      }
       expect(cards[6].width).toBeGreaterThan(cards[0].width * 2);
       layouts.push(cards.map(({ width, height }) => ({ width, height })));
     }

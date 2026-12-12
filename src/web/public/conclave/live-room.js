@@ -3,7 +3,7 @@ import { html, useEffect, useMemo, useRef, useState } from './vendor/htm-preact-
 import { ActionDot } from './action-dot.js';
 import { api } from './api.js';
 import { subscribe } from './events.js';
-import { agentAvatar } from './wizard.js';
+import { agentAvatar } from './avatar.js';
 import { LiveMeeting } from './live-meeting.js';
 import { liveRoomId, roomSessions, stopAll } from './thread-live.js';
 

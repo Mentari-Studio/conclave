@@ -3,10 +3,10 @@ import { api, errorText } from './api.js';
 import { markSaved } from './dirty.js';
 
 /** Page title with its one-line lead on the left and the page's own buttons or filters on the right. */
-export function PageHead({ title, lead, children }) {
+export function PageHead({ title, lead, id, children }) {
   return html`<div class="pg-head">
     <div class="pg-head-text">
-      <h1>${title}</h1>
+      <h1 id=${id}>${title}</h1>
       ${lead && html`<p class="lead">${lead}</p>`}
     </div>
     ${children}

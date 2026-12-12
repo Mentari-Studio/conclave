@@ -103,6 +103,11 @@
   --ui-space-6: 32px;
   --ui-space-7: 48px;
 
+  /* ---- Page and card layout ---- */
+  --ui-page-width: 920px;
+  --ui-page-width-wide: 1180px;
+  --ui-card-padding: var(--ui-space-4) 20px;
+
   /* ---- Radius ---- */
   --ui-radius-sm: 4px;
   --ui-radius-md: 6px;

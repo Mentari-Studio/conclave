@@ -3,7 +3,7 @@ import { api } from './api.js';
 import { characterAssetUrl } from './character/assets.js';
 import { create, QUALITY, SIZE } from './character/player.js';
 import { recipeForId } from './character/presets.js';
-import { agentAvatar } from './workspaces.js';
+import { agentAvatar } from './avatar.js';
 import { listenerReaction } from './meeting-logic.js';
 
 const queue = [];

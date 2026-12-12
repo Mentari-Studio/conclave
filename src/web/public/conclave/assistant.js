@@ -9,7 +9,7 @@ import { api, errorText } from './api.js';
 import { subscribe } from './events.js';
 import { ActionStatus, actionRequest, Empty, PageHead, usePageAction } from './page-controls.js';
 import { BASE, link } from './router.js';
-import { agentAvatar } from './workspaces.js';
+import { agentAvatar } from './avatar.js';
 import { AnimatedAvatar, tileBackground } from './meeting.js';
 import { isFreeTierAgent } from './wizard.js';
 

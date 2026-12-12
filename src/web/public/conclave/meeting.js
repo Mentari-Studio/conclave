@@ -17,7 +17,7 @@ import {
 import { api, errorText } from './api.js';
 import { subscribe } from './events.js';
 import { BASE, link } from './router.js';
-import { agentAvatar } from './workspaces.js';
+import { agentAvatar } from './avatar.js';
 import { Body } from './chat.js';
 import { APPEARANCE_KEY, appearance, saveAppearance, useReducedMotion } from './pages.js';
 import {

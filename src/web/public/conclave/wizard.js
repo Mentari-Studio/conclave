@@ -6,10 +6,9 @@
 import { html, useEffect, useRef, useState } from './vendor/htm-preact-standalone-3.1.1.js';
 import { api, errorText } from './api.js';
 import { saveModelEndpoint } from './model-setup.js';
-import { ActionStatus, actionRequest, usePageAction } from './page-controls.js';
-import { characterAssetUrl } from './character/assets.js';
+import { ActionStatus, actionRequest, PageHead, usePageAction } from './page-controls.js';
+import { AVATAR_STYLES, agentAvatar, avatarUrl } from './avatar.js';
 
-export const AVATAR_STYLES = ['notionists', 'lorelei', 'open-peeps', 'pixel-art', 'thumbs', 'voxel-bot'];
 export const LANGUAGES = [
   ['en', 'English'],
   ['id', 'Bahasa Indonesia'],
@@ -19,20 +18,6 @@ export const LANGUAGES = [
   ['de', 'Deutsch'],
   ['fr', 'Français'],
 ];
-
-export function agentAvatar(a) {
-  const [style, ...rest] = String(a.avatar || '').split(':');
-  if (style === 'character' && /^[a-f0-9]{64}$/.test(rest[0]) && rest.length === 1) {
-    return characterAssetUrl(a.id, 'still', rest[0]);
-  }
-  return AVATAR_STYLES.includes(style) && rest.length
-    ? avatarUrl(style, rest.join(':'))
-    : avatarUrl('notionists', a.name);
-}
-
-export function avatarUrl(style, seed) {
-  return `api/conclave/avatar?style=${encodeURIComponent(style)}&seed=${encodeURIComponent(seed)}`;
-}
 
 /** Starter teams on the team step: role ids of the shipped packs (`roles/`). The lead leads the org. */
 export const TEAM_PRESETS = [
@@ -1395,7 +1380,7 @@ export function Wizard({ me, onDone }) {
       </ol>
     </nav>
     <section aria-labelledby="wz-h" class="stack wz-body">
-      <h1 id="wz-h">${title}</h1>
+      <${PageHead} id="wz-h" title=${title} />
       ${body}
       <${Msg} err=${err} />
       <div class="wz-foot">

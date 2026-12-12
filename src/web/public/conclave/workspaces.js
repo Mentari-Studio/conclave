@@ -6,11 +6,10 @@ import { html, useEffect, useRef, useState } from './vendor/htm-preact-standalon
 import { api, errorText } from './api.js';
 import { Empty, PageHead } from './page-controls.js';
 import { BASE, link, markSaved, navigate } from './router.js';
-import { agentAvatar, freeProviderForEndpoint, isFreeTierAgent, useRoles } from './wizard.js';
+import { agentAvatar } from './avatar.js';
+import { freeProviderForEndpoint, isFreeTierAgent, useRoles } from './wizard.js';
 import { readMarks, useReadMarks } from './chat.js';
 import { LogoPicker, WorkspaceLogo } from './workspace-logo.js';
-
-export { agentAvatar } from './wizard.js';
 
 /** When this device last opened a workspace's chat ("opened 12 min ago"), kept per device. */
 export function noteOpened(wsId) {
@@ -375,11 +374,12 @@ export function Home({ admin = true }) {
 
   if (member?.configured)
     return html`<main class="page">
-      <h1>This computer works for a hub</h1>
-      <p class="lead">
-        It is a member of the hub at <code>${member.hubUrl}</code>. Your workspaces, agents and chat live there: open
-        <a href=${member.hubUrl}>the hub's page</a> to use them. Keep Conclave running here so the hub can send it work.
-      </p>
+      <${PageHead}
+        title="This computer works for a hub"
+        lead=${html`It is a member of the hub at <code>${member.hubUrl}</code>. Your workspaces, agents and chat live
+          there: open <a href=${member.hubUrl}>the hub's page</a> to use them. Keep Conclave running here so the hub can
+          send it work.`}
+      />
     </main>`;
   const create =
     admin &&
@@ -997,16 +997,11 @@ export function WorkspacePage({ id, onLogoChange }) {
 
   const byId = new Map(agents.map((a) => [a.id, a]));
   const main = cases.find((c) => c.name === ws.caseName);
-  return html`<main class="page wide stack ws-settings">
-    <div class="pg-head">
-      <div class="pg-head-text">
-        <h1>Workspace settings</h1>
-        <p class="lead">
-          ${ws.name} · site: ${ws.host === 'local' ? 'this computer' : ws.host} (every agent and folder of this
-          workspace lives there)
-        </p>
-      </div>
-    </div>
+  return html`<main class="page ws-settings">
+    <${PageHead}
+      title="Workspace settings"
+      lead=${`${ws.name} · site: ${ws.host === 'local' ? 'this computer' : ws.host} (every agent and folder of this workspace lives there)`}
+    />
     ${err && html`<p class="error" role="alert">${err}</p>`} ${msg && html`<p class="ok" role="status">${msg}</p>`}
 
     <section class="panel stack">
