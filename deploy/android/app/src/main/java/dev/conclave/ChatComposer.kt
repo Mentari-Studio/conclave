@@ -76,15 +76,26 @@ internal val quickReactions = listOf("👍", "❤️", "😄", "🎉", "👀", "
 internal fun EmojiDialog(title: String, emoji: List<ChatEmoji>, close: () -> Unit, pick: (String) -> Unit) {
     var query by remember { mutableStateOf("") }
     val context = LocalContext.current
+    val customState = LocalCustomEmoji.current
+    val customSorted = remember(customState.names) { customState.names.sorted() }
+    val customMatches = remember(customSorted, query) {
+        val q = query.trim().removePrefix(":").removeSuffix(":").lowercase()
+        val list = if (q.isEmpty()) customSorted
+        else customSorted.filter { q in it }.sortedBy { !it.startsWith(q) }
+        list.take(40).map { ChatEmoji(":$it:", listOf(it), "Custom") }
+    }
     val recent = remember(context) {
         recentEmoji(context).take(9).map { glyph ->
             emoji.firstOrNull { it.glyph == glyph } ?: ChatEmoji(glyph, listOf(glyph), "")
         }
     }
-    val groups = remember(emoji, query, recent) {
-        if (query.isNotBlank()) mapOf("" to emoji.search(query).take(80))
-        else buildMap {
+    val groups = remember(emoji, query, recent, customMatches) {
+        if (query.isNotBlank()) buildMap {
+            if (customMatches.isNotEmpty()) put("Custom", customMatches)
+            put("", emoji.search(query).take(80))
+        } else buildMap {
             if (recent.isNotEmpty()) put("Recently used", recent)
+            if (customMatches.isNotEmpty()) put("Custom", customMatches)
             putAll(emoji.groupBy { it.category })
         }
     }
@@ -98,8 +109,12 @@ internal fun EmojiDialog(title: String, emoji: List<ChatEmoji>, close: () -> Uni
                         Text(category, Modifier.padding(top = 8.dp), color = Web.muted)
                     }
                     items(entries) { e ->
+                        val customName = customState.customNameOf(e.glyph)
                         QuietButton({ pick(e.glyph) }, Modifier.semantics { contentDescription = e.name },
-                            contentPadding = PaddingValues(4.dp)) { Text(e.glyph, style = MaterialTheme.typography.titleLarge) }
+                            contentPadding = PaddingValues(4.dp)) {
+                            if (customName != null && customState.api != null) CustomEmojiImage(customState.api, customName, 24.dp)
+                            else Text(e.glyph, style = MaterialTheme.typography.titleLarge)
+                        }
                     }
                 }
             }
@@ -115,7 +130,6 @@ private val formats = listOf(
     Format("Bulleted list", "•", "- ", line = true), Format("Numbered list", "1.", "1. ", line = true),
 )
 internal val slashHelp = listOf(
-    "/meeting" to "start a meeting in this channel",
     "/goal @agent text" to "give an agent a goal",
     "/learn @agent text" to "teach an agent a skill",
     "/search words" to "search this workspace",
@@ -171,6 +185,7 @@ internal fun ChatComposer(api: Api, nav: Nav, user: String, workspace: String, c
     val context = LocalContext.current
     val resolver = context.contentResolver
     val emoji = rememberChatEmoji()
+    val customEmoji = LocalCustomEmoji.current.names
     val draftKey = listOfNotNull(workspace, channel, thread).joinToString(":")
     val pendingKey = "draft:$user:$draftKey"
     val initial = remember(pendingKey) { api.deviceText(pendingKey) ?: draft.orEmpty() }
@@ -283,12 +298,22 @@ internal fun ChatComposer(api: Api, nav: Nav, user: String, workspace: String, c
     val query = match?.groupValues?.get(2)?.lowercase().orEmpty()
     val token = match?.groupValues?.get(1)
     val slash = before.takeIf { onCommand != null && value.selection.collapsed && Regex("""^/\w*$""").matches(it) }
+    val broadcastMentions = if (channel.startsWith("dm-")) emptyList() else listOf(
+        "@channel (notify people)" to "@channel ",
+        "@here (notify people)" to "@here ",
+        "@all (notify people)" to "@all ",
+    ).filter { it.second.drop(1).startsWith(query) }
     val suggestions = when (token) {
-        "@" -> agents.filter { it.id.startsWith(query) || it.name.startsWith(query, ignoreCase = true) }
-            .take(6).map { it.name to ("@" + it.name + " ") }
+        "@" -> (agents.filter { it.id.startsWith(query) || it.name.startsWith(query, ignoreCase = true) }
+            .map { it.name to ("@" + it.name + " ") } + broadcastMentions).take(8)
         "#", "~" -> channels.filter { it.agentId == null && !it.archived && it.id.startsWith(query) }
             .take(6).map { it.label to ("~" + it.id + " ") }
-        ":" -> if (query.length < 2) emptyList() else emoji.search(query).take(8).map { it.glyph + " :" + it.name + ":" to (it.glyph + " ") }
+        ":" -> if (query.length < 2) emptyList() else (
+            customEmoji.filter { it.startsWith(query) || query in it }
+                .sortedBy { !it.startsWith(query) }
+                .take(4).map { ":$it:" to ":$it: " } +
+            emoji.search(query).take(8).map { it.glyph + " :" + it.name + ":" to (it.glyph + " ") }
+        ).take(8)
         else -> emptyList()
     }
     Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 16.dp)) {

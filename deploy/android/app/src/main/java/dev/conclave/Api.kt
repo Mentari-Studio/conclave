@@ -57,6 +57,8 @@ internal class ApiFailure(message: String, val code: String?) : IllegalStateExce
 class Api(private val prefs: SharedPreferences) {
     private val draftWrites = Mutex()
     internal val avatars = android.util.LruCache<String, android.graphics.Bitmap>(64)
+    internal val customEmojis = android.util.LruCache<String, android.graphics.Bitmap>(64)
+    internal var customEmojiNames: Set<String> = emptySet()
     internal val linkPreviews = android.util.LruCache<String, String>(64)
     internal var notifyRevision by androidx.compose.runtime.mutableIntStateOf(0)
     internal var appearanceRevision by androidx.compose.runtime.mutableIntStateOf(0)
@@ -145,6 +147,8 @@ class Api(private val prefs: SharedPreferences) {
 
     fun switchAccount(account: SavedAccount) {
         avatars.evictAll()
+        customEmojis.evictAll()
+        customEmojiNames = emptySet()
         linkPreviews.evictAll()
         crypto.clearCache()
         prefs.edit()
@@ -176,6 +180,8 @@ class Api(private val prefs: SharedPreferences) {
 
     fun forget() {
         avatars.evictAll()
+        customEmojis.evictAll()
+        customEmojiNames = emptySet()
         linkPreviews.evictAll()
         crypto.clearCache()
         prefs.edit().remove("token").remove("tokenId").remove("expiresAt").apply()

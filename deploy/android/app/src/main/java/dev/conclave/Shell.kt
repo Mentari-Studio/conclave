@@ -192,6 +192,7 @@ internal fun Shell(
         apiAttempt(nav, {}) { JSONObject(api.get("api/mentions")) }?.let { mentions = it }
     }
     suspend fun loadTaskBadge() {
+        if (!account.admin) return
         apiAttempt(nav, {}) { JSONArray(api.get("api/tasks")).objects { it }.count { it.optString("state") == "failed" } }
             ?.let { globalBadges[Destination.Tasks] = it }
     }
@@ -201,20 +202,22 @@ internal fun Shell(
     LaunchedEffect(ready, live.generation) {
         if (!ready) return@LaunchedEffect
         launch { OtaUpdater.check(api, context, silent = true) }
-        launch { loadTaskBadge() }
-        launch {
-            val agents = apiAttempt(nav, {}) { Parse.agents(api.get("api/agents")) }.orEmpty()
-            val waiting = mutableSetOf<String>()
-            agents.forEach { agent ->
-                apiAttempt(nav, {}) { JSONArray(api.get("api/agents/" + enc(agent.id) + "/skills")).objects { it } }
-                    .orEmpty().filter { it.optString("status") == "draft" }.forEach { waiting.add(it.optString("name")) }
+        if (account.admin) {
+            launch { loadTaskBadge() }
+            launch {
+                val agents = apiAttempt(nav, {}) { Parse.agents(api.get("api/agents")) }.orEmpty()
+                val waiting = mutableSetOf<String>()
+                agents.forEach { agent ->
+                    apiAttempt(nav, {}) { JSONArray(api.get("api/agents/" + enc(agent.id) + "/skills")).objects { it } }
+                        .orEmpty().filter { it.optString("status") == "draft" }.forEach { waiting.add(it.optString("name")) }
+                }
+                globalBadges[Destination.Skills] = waiting.size
             }
-            globalBadges[Destination.Skills] = waiting.size
         }
         while (true) {
-            val approvals = apiAttempt(nav, {}) {
+            val approvals = if (account.admin) apiAttempt(nav, {}) {
                 JSONObject(api.get("api/approvals")).optJSONArray("approvals").objects { it }.count { it.optString("kind") != "idle" }
-            } ?: 0
+            } ?: 0 else 0
             val due = apiAttempt(nav, {}) {
                 val now = System.currentTimeMillis()
                 JSONArray(api.get("api/me/reminders")).objects { it }.count { it.optLong("due") <= now }
@@ -370,7 +373,7 @@ internal fun Shell(
             }
             Row(Modifier.weight(1f)) {
                 if (ready && desktop) WorkspaceRail(
-                    api, connection, shown, unread, mentions, globalBadges, workspace?.id, screen, prefs != null && !ordering,
+                    api, account.admin, connection, shown, unread, mentions, globalBadges, workspace?.id, screen, prefs != null && !ordering,
                     nav, ::reorder, { actionError = it },
                 )
                 Box(Modifier.weight(1f).fillMaxHeight()) { content(live, workspaces, loadError, desktop, unread) { revision++ } }
@@ -415,7 +418,7 @@ private fun GlobalHeader(
             ShellIcon("Menu", MENU_ICON, Web.sideText) { menu = true }
             WebMenu(menu, { menu = false }) {
                 WebMenuItem({ Text("Home") }, { menu = false; onHome() })
-                Destination.entries.forEach { entry ->
+                visibleDestinations(account.admin).forEach { entry ->
                     WebMenuItem({ Text(entry.label) }, { menu = false; onDestination(entry) })
                 }
                 if (search != null) WebMenuItem({ Text("Jump to") }, { menu = false; onJump() })
@@ -520,9 +523,13 @@ private fun ShortcutsDialog(close: () -> Unit) {
     )
 }
 
+internal fun visibleDestinations(admin: Boolean): List<Destination> =
+    if (admin) Destination.entries else listOf(Destination.Activity, Destination.Settings)
+
 @Composable
 private fun WorkspaceRail(
     api: Api,
+    admin: Boolean,
     connection: Connection,
     workspaces: List<Workspace>,
     unread: Map<String, Int>,
@@ -581,7 +588,7 @@ private fun WorkspaceRail(
                 HorizontalDivider(Modifier.padding(bottom = 10.dp).width(40.dp),
                     color = Color.White.copy(alpha = .16f))
             }
-            items(Destination.entries) { destination ->
+            items(visibleDestinations(admin)) { destination ->
                 val count = globalBadges[destination] ?: 0
                 val selected = screen == Screen.Global(destination) || (destination == Destination.Sessions && screen is Screen.Terminal) ||
                     (destination == Destination.Agents && screen is Screen.AgentDetail)
@@ -603,7 +610,7 @@ private fun WorkspaceRail(
                 }
             }
         }
-        EmergencyStop(api, connection, nav, onError)
+        if (admin) EmergencyStop(api, connection, nav, onError)
     }
 }
 
@@ -655,13 +662,14 @@ private fun EmergencyStop(api: Api, connection: Connection, nav: Nav, onError: (
 
 @Composable
 internal fun HomeScreen(api: Api, name: String, workspaces: List<Workspace>?, error: String?, unread: Map<String, Int>,
-                        nav: Nav) {
+                        nav: Nav, admin: Boolean = true) {
     var hub by remember { mutableStateOf<String?>(null) }
     var agents by remember { mutableStateOf<Map<String, Agent>>(emptyMap()) }
     var cases by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     val liveMeetings = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
-    LaunchedEffect(api, workspaces) {
+    LaunchedEffect(api, workspaces, admin) {
+        if (!admin) return@LaunchedEffect
         apiAttempt(nav, {}) { JSONObject(api.get("api/member")) }?.let {
             if (it.optBoolean("configured")) hub = it.str("hubUrl")
         }
@@ -693,16 +701,16 @@ internal fun HomeScreen(api: Api, name: String, workspaces: List<Workspace>?, er
         PrimaryButton({ nav.push(Screen.NewWorkspace) }) { Text("+ Create a new workspace") }
     }
     Page("Welcome back" + if (name.isBlank()) "" else ", $name",
-        lead = "Open a workspace, or make a new one for another project.",
-        action = if (!workspaces.isNullOrEmpty()) create else null) {
+        lead = if (admin) "Open a workspace, or make a new one for another project." else "Open a workspace you belong to.",
+        action = if (admin && !workspaces.isNullOrEmpty()) create else null) {
         error?.let { ErrorBanner(it) }
         if (workspaces == null && error == null) Text("Loading…", color = Web.muted)
         if (workspaces != null) {
             if (workspaces.isEmpty()) {
                 WorkBox {
                     Strong("No workspaces yet")
-                    Meta("A workspace brings a project folder, agents and chat together.")
-                    create()
+                    Meta(if (admin) "A workspace brings a project folder, agents and chat together." else "Ask an admin to add you to a workspace.")
+                    if (admin) create()
                 }
             } else {
                 Section("Your workspaces")

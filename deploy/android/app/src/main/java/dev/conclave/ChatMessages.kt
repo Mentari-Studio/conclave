@@ -87,6 +87,7 @@ internal fun ChatTimeline(api: Api, workspace: String, agents: List<Agent>, mess
                           jumpTo: String? = null, onJumped: () -> Unit = {}, onAtLatest: (Boolean) -> Unit = {},
                           intro: (@Composable () -> Unit)? = null, onFile: (Message, Attachment) -> Unit,
                           collapseImages: Boolean = false, threadBadges: Map<String, ThreadEntry> = emptyMap(),
+                          liveCard: (@Composable (Message) -> Unit)? = null,
                           action: (Message, MessageAction, String?) -> Unit) {
     val inThread = onThread == null
     val rows = messages.filterIndexed { index, m -> !m.deleted || m.replies > 0 || (inThread && index == 0) }
@@ -149,7 +150,7 @@ internal fun ChatTimeline(api: Api, workspace: String, agents: List<Agent>, mess
                     if (isNew) TimelineDivider("New", Web.errorInk)
                     if (inThread && index == 1) TimelineDivider((rows.size - 1).toString() + if (rows.size == 2) " reply" else " replies", Web.muted)
                     ChatMessageRow(api, workspace, agents, m, grouped, user, admin, m.id in saved, followed, onThread, onFile,
-                        collapseImages, threadBadges[m.id], flashed = flash == m.id) { item, value -> action(m, item, value) }
+                        collapseImages, threadBadges[m.id], flashed = flash == m.id, liveCard = liveCard) { item, value -> action(m, item, value) }
                 }
             }
             if (more) item(key = "older") {
@@ -178,7 +179,8 @@ private fun TimelineDivider(label: String, color: Color) {
 @Composable
 private fun ChatMessageRow(api: Api, workspace: String, agents: List<Agent>, m: Message, grouped: Boolean, user: String, admin: Boolean, saved: Boolean,
                            followed: Boolean, onThread: ((Message) -> Unit)?, onFile: (Message, Attachment) -> Unit,
-                           collapseImages: Boolean, badge: ThreadEntry?, flashed: Boolean, action: (MessageAction, String?) -> Unit) {
+                           collapseImages: Boolean, badge: ThreadEntry?, flashed: Boolean,
+                           liveCard: (@Composable (Message) -> Unit)? = null, action: (MessageAction, String?) -> Unit) {
     val system = m.authorKind == "system"
     val context = LocalContext.current
     val mine = m.authorKind == "human" && m.authorId == user
@@ -202,9 +204,12 @@ private fun ChatMessageRow(api: Api, workspace: String, agents: List<Agent>, m: 
                 }
                 if (!grouped && !system) {
                     Row(Modifier.padding(end = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        val author = if (!system) Modifier.clickable { action(MessageAction.Profile, null) } else Modifier
+                        val clickableAuthor = m.authorKind != "bot"
+                        val author = if (clickableAuthor) Modifier.clickable { action(MessageAction.Profile, null) } else Modifier
                         Text(m.authorName, author, style = MaterialTheme.typography.titleMedium)
                         if (m.authorKind == "agent") Text("AI", Modifier.background(Web.surface2, Web.control).padding(horizontal = 4.dp),
+                            color = Web.muted, style = webText(10, FontWeight.Bold, 14))
+                        else if (m.authorKind == "bot") Text("BOT", Modifier.background(Web.surface2, Web.control).padding(horizontal = 4.dp),
                             color = Web.muted, style = webText(10, FontWeight.Bold, 14))
                         Text(time(m.ts), color = Web.muted, style = MaterialTheme.typography.labelSmall)
                     }
@@ -233,23 +238,30 @@ private fun ChatMessageRow(api: Api, workspace: String, agents: List<Agent>, m: 
                         if (m.acks.isNotEmpty()) Text(m.acks.size.toString() + " acknowledged", color = Web.muted)
                     }
                     if (m.reactions.isNotEmpty()) {
+                        val customEmoji = LocalCustomEmoji.current
                         Row(Modifier.padding(top = 4.dp).horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             m.reactions.forEach { (emoji, users) ->
                                 val reacted = user in users
-                                Box(Modifier.heightIn(min = 24.dp)
+                                val customName = customEmoji.customNameOf(emoji)
+                                Row(Modifier.heightIn(min = 24.dp)
                                     .background(if (reacted) Web.accent.copy(alpha = .08f) else Web.surface2, Web.control)
                                     .border(Web.stroke, if (reacted) Web.accent else Web.border, Web.control)
                                     .semantics { contentDescription = emoji + " · " + users.joinToString() }
                                     .toggleable(reacted, role = Role.Checkbox) { action(MessageAction.React, emoji) }
-                                    .padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
-                                    Text("$emoji ${users.size}", color = if (reacted) Web.accent else Web.muted,
+                                    .padding(horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (customName != null) CustomEmojiImage(api, customName, 16.dp)
+                                    else Text(emoji, style = MaterialTheme.typography.labelMedium)
+                                    Text(users.size.toString(), color = if (reacted) Web.accent else Web.muted,
                                         style = MaterialTheme.typography.labelMedium)
                                 }
                             }
                         }
                     }
                 }
+                if (m.thread == null && liveCard != null) liveCard(m)
                 if (onThread != null && m.replies > 0) {
                     QuietButton({ onThread(m) }, contentPadding = PaddingValues(horizontal = 4.dp)) {
                         ReplyAvatars(api, agents, m)

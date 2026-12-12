@@ -72,7 +72,10 @@ internal fun ChatAvatar(api: Api, id: String, name: String, kind: String, avatar
         }
     }
     val current = bitmap
-    if (current != null) Image(current.asImageBitmap(), null, Modifier.size(size).clip(shape))
+    if (current != null) {
+        val bg = if (kind == "agent" && !path.orEmpty().endsWith(".webp")) Modifier.background(Web.avatarBg, shape) else Modifier
+        Image(current.asImageBitmap(), null, Modifier.size(size).clip(shape).then(bg))
+    }
     else Box(Modifier.size(size).background(if (kind == "system") Web.error else Web.borderStrong, shape),
         contentAlignment = Alignment.Center) {
         Text(if (kind == "system") "!" else name.ifBlank { "?" }.take(1).uppercase(),

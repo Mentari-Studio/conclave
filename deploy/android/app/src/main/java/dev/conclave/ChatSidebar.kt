@@ -83,10 +83,11 @@ internal fun ChatInputDialog(input: ChatInput, nav: Nav, close: () -> Unit) {
     }
 }
 
-internal enum class ChannelAction { Read, Favorite, Mute, Move, Link, Info, Rename, Topic, Notify, Leave, Archive }
+internal enum class ChannelAction { Read, Favorite, Mute, Move, Link, Info, Rename, Topic, ReadOnly, Notify, Leave, Archive }
 
 @Composable
 internal fun ChannelMenu(channel: Channel, prefs: SidebarPrefs, unread: Boolean, close: () -> Unit,
+                         admin: Boolean = true, guest: Boolean = false,
                          action: (ChannelAction) -> Unit) {
     val dm = channel.agentId != null
     fun run(item: ChannelAction) { close(); action(item) }
@@ -98,15 +99,18 @@ internal fun ChannelMenu(channel: Channel, prefs: SidebarPrefs, unread: Boolean,
     WebMenuItem({ Text(mute + if (dm) " conversation" else " channel") }, { run(ChannelAction.Mute) })
     WebMenuItem({ Text("Move to…") }, { run(ChannelAction.Move) })
     WebMenuItem({ Text("Copy link") }, { run(ChannelAction.Link) })
-    if (!dm && !channel.archived) {
+    if (!dm && !channel.archived && !guest) {
         WebMenuItem({ Text("Rename channel…") }, { run(ChannelAction.Rename) })
         WebMenuItem({ Text("Edit topic…") }, { run(ChannelAction.Topic) })
+    }
+    if (!dm && admin && !channel.archived && channel.id !in setOf("general", "tasks")) {
+        WebMenuItem({ Text(if (channel.readOnly) "Allow everyone to post" else "Make read-only") }, { run(ChannelAction.ReadOnly) })
     }
     WebMenuItem({ Text("Notification preferences…") }, { run(ChannelAction.Notify) })
     if (!dm && !channel.archived && channel.id != "general") {
         WebMenuItem({ Text("Leave channel") }, { run(ChannelAction.Leave) })
     }
-    if (!dm && channel.id !in setOf("general", "tasks")) {
+    if (!dm && admin && channel.id !in setOf("general", "tasks")) {
         WebMenuItem({ Text(if (channel.archived) "Unarchive channel" else "Archive channel") }, { run(ChannelAction.Archive) })
     }
 }
@@ -119,7 +123,7 @@ internal fun ChatSidebar(
     api: Api, ws: Workspace, agents: List<Agent>, channels: List<Channel>, meetings: List<Meeting>, current: String?,
     unread: Map<String, Int>, lastTs: Map<String, Long>, prefs: SidebarPrefs, drafts: Set<String>,
     status: JSONObject, mod: Modifier, onChannel: (String) -> Unit, onMeeting: (String) -> Unit, admin: Boolean,
-    onNewMeeting: () -> Unit, onSettings: () -> Unit, onNewChannel: () -> Unit, onBrowse: () -> Unit,
+    guest: Boolean = false, onSettings: () -> Unit, onNewChannel: () -> Unit, onBrowse: () -> Unit,
     update: (SidebarPrefs) -> Unit, onAction: (Channel, ChannelAction) -> Unit, ask: (ChatInput) -> Unit,
     save: suspend (SidebarPrefs) -> Unit, threadUnread: Int, saved: Int, openPanel: (String) -> Unit,
 ) {
@@ -159,22 +163,24 @@ internal fun ChatSidebar(
 
     Column(mod.background(Web.side)) {
         Row(Modifier.fillMaxWidth().height(60.dp).padding(start = 16.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).clickable(onClick = onSettings)) {
+            Column(Modifier.weight(1f).then(if (admin) Modifier.clickable(onClick = onSettings) else Modifier)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     WorkspaceLogoTile(api, ws, size = 24.dp)
-                    Text(ws.name + " ⌄", color = Color.White, style = MaterialTheme.typography.titleMedium,
+                    Text(ws.name + if (admin) " ⌄" else "", color = Color.White, style = MaterialTheme.typography.titleMedium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 val host = if (ws.host == "local") "This computer" else ws.host
                 Text(host + (ws.lead?.let { " · Lead: " + (agentById[it]?.name ?: it) }).orEmpty(),
                     color = Web.sideText, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            SideHeaderIcon("Workspace settings", Destination.Settings.icon, onSettings)
-            Spacer(Modifier.width(4.dp))
+            if (admin) {
+                SideHeaderIcon("Workspace settings", Destination.Settings.icon, onSettings)
+                Spacer(Modifier.width(4.dp))
+            }
             Box {
                 SideHeaderIcon("New message", "M16 3l5 5L9 20l-6 1 1-6zM13 6l5 5") { menu = "new" }
                 WebMenu(menu == "new", { menu = "" }) {
-                    WebMenuItem({ Text("New channel") }, { menu = ""; onNewChannel() })
+                    if (!guest) WebMenuItem({ Text("New channel") }, { menu = ""; onNewChannel() })
                     WebMenuItem({ Text("Browse channels") }, { menu = ""; onBrowse() })
                     channels.filter { it.agentId != null }.forEach { dm ->
                         WebMenuItem({ Text(dm.label) }, { menu = ""; onChannel(dm.id) })
@@ -305,7 +311,13 @@ internal fun ChatSidebar(
                                             .background(dot, circle).border(Web.stroke, Web.side, circle))
                                     }
                                 }
-                                val label = if (ch.agentId == null && ch.label.startsWith("#")) "#  " + ch.label.drop(1) else ch.label
+                                val prefix = when {
+                                    ch.agentId != null -> ""
+                                    ch.private -> "🔒  "
+                                    ch.readOnly -> "📢  "
+                                    else -> "#  "
+                                }
+                                val label = if (ch.agentId == null) prefix + ch.label.removePrefix("#") else ch.label
                                 Text(label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, color = labelColor,
                                     fontWeight = if (n > 0 || ch.id == current) FontWeight.Bold else FontWeight.Normal)
                                 ch.agentId?.let(agentById::get)?.cli?.takeIf(String::isNotBlank)?.let {
@@ -318,7 +330,7 @@ internal fun ChatSidebar(
                                 QuietButton({ menu = ch.id }, modifier = Modifier.width(24.dp).semantics { contentDescription = ch.label + " menu" },
                                     contentPadding = PaddingValues(0.dp)) { Text("⋯", color = Web.sideText) }
                                 WebMenu(menu == ch.id, { menu = "" }) {
-                                    ChannelMenu(ch, prefs, n > 0, { menu = "" }) { onAction(ch, it) }
+                                    ChannelMenu(ch, prefs, n > 0, { menu = "" }, admin = admin, guest = guest) { onAction(ch, it) }
                                     if (prefs.sort == "manual") {
                                         val index = group.channels.indexOf(ch)
                                         WebMenuItem({ Text("Move up") }, {
@@ -335,12 +347,12 @@ internal fun ChatSidebar(
                 }
                 if (group.id == "channels" && !folded && !unreads && search.isEmpty()) item {
                     Column(Modifier.padding(start = 12.dp)) {
-                        QuietButton(onNewChannel) { Text("＋  Add channel", color = Web.sideText, style = MaterialTheme.typography.bodyMedium) }
+                        if (!guest) QuietButton(onNewChannel) { Text("＋  Add channel", color = Web.sideText, style = MaterialTheme.typography.bodyMedium) }
                         QuietButton(onBrowse) { Text("⌕  Browse channels", color = Web.sideText, style = MaterialTheme.typography.bodyMedium) }
                     }
                 }
             }
-            if (!unreads && (meetings.isNotEmpty() || admin)) {
+            if (!unreads && admin && meetings.isNotEmpty()) {
                 val folded = "meetings" in prefs.collapsed
                 item {
                     Row(Modifier.padding(start = 10.dp, top = 8.dp).height(Web.rowHeight), verticalAlignment = Alignment.CenterVertically) {
@@ -350,13 +362,10 @@ internal fun ChatSidebar(
                             WebIcon(if (folded) "M9 6l6 6-6 6" else "M6 9l6 6 6-6", Web.sideText, Modifier.size(12.dp))
                             SideSectionTitle("Meetings")
                         }
-                        if (search.isEmpty()) QuietButton(onNewMeeting, Modifier.semantics { contentDescription = "Start a meeting" }) {
-                            Text("+", color = Web.sideText)
-                        }
                     }
                 }
                 if (!folded) {
-                    if (admin && "Demo meeting".contains(search, ignoreCase = true)) item(key = "meeting-demo") {
+                    if ("Demo meeting".contains(search, ignoreCase = true)) item(key = "meeting-demo") {
                         QuietButton({ onMeeting("demo") }, Modifier.padding(start = 12.dp)) {
                             Text("◷  Demo meeting", color = Web.sideText, style = MaterialTheme.typography.bodyMedium)
                         }
@@ -401,7 +410,8 @@ internal fun newCategoryInput(prefs: SidebarPrefs, channel: String? = null, save
 
 @Composable
 internal fun BrowseChannels(channels: List<Channel>, current: String, left: List<String>, close: () -> Unit,
-                            view: (Channel) -> Unit, join: (Channel) -> Unit, unarchive: (Channel) -> Unit) {
+                            view: (Channel) -> Unit, join: (Channel) -> Unit, unarchive: (Channel) -> Unit,
+                            admin: Boolean = true) {
     var query by remember { mutableStateOf("") }
     var archived by remember { mutableStateOf(false) }
     val list = channels.filter { it.agentId == null && it.archived == archived &&
@@ -420,8 +430,8 @@ internal fun BrowseChannels(channels: List<Channel>, current: String, left: List
                             Text(ch.topic.ifBlank { "No topic" }, color = Web.muted)
                         }
                         QuietButton({ view(ch) }) { Text("View") }
-                        if (archived) QuietButton({ unarchive(ch) }) { Text("Unarchive") }
-                        else if (ch.id in left) QuietButton({ join(ch) }) { Text("Join") }
+                        if (archived && admin) QuietButton({ unarchive(ch) }) { Text("Unarchive") }
+                        else if (!archived && ch.id in left) QuietButton({ join(ch) }) { Text("Join") }
                     }
                 }
             }

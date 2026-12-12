@@ -80,8 +80,13 @@ internal fun WorkspaceScreen(api: Api, live: Live, screen: Screen.Space, nav: Na
     val generation = live.generation
     var ws by remember { mutableStateOf(screen.ws) }
     var channels by remember { mutableStateOf<List<Channel>>(emptyList()) }
+    var guest by remember { mutableStateOf(false) }
     var meetings by remember { mutableStateOf<List<Meeting>>(emptyList()) }
     var agents by remember { mutableStateOf<List<Agent>>(emptyList()) }
+    val customEmojiNames = rememberCustomEmojiNames(api, generation)
+    val threadLive = rememberThreadLive(api, nav, live, enabled = account.admin || ws.membersWakeAgents)
+    var liveRoom by remember { mutableStateOf<ThreadOrigin?>(null) }
+    var pipRoom by remember { mutableStateOf<ThreadOrigin?>(null) }
     var status by remember { mutableStateOf(JSONObject()) }
     var serverPrefs by remember { mutableStateOf<JSONObject?>(null) }
     var sidebarPrefs by remember { mutableStateOf(SidebarPrefs()) }
@@ -156,8 +161,10 @@ internal fun WorkspaceScreen(api: Api, live: Live, screen: Screen.Space, nav: Na
     }
     suspend fun refreshChannels() {
         val data = api.get("$base/channels")
+        val obj = JSONObject(data)
+        guest = obj.optBoolean("guest")
         channels = Parse.channels(data)
-        val times = JSONObject(data).optJSONObject("lastTs")?.times().orEmpty()
+        val times = obj.optJSONObject("lastTs")?.times().orEmpty()
         lastTs = (lastTs.keys + times.keys).associateWith { maxOf(lastTs[it] ?: 0L, times[it] ?: 0L) }
     }
     suspend fun refreshPins() {
@@ -221,7 +228,35 @@ internal fun WorkspaceScreen(api: Api, live: Live, screen: Screen.Space, nav: Na
             jumpTarget = message.takeIf { thread == null }
         } else nav.push(Screen.Space(ws, id, message, thread))
     }
-    fun openThread(m: Message) = jump(m.channel, null, m.id)
+    fun watchLive(m: Message) {
+        val origin = ThreadOrigin(ws.id, m.channel, m.id)
+        liveRoom = origin
+        pipRoom = null
+        if (m.channel == channel && !settings) {
+            threadId = m.id
+            threadWide = desktop
+            panel = null
+        } else {
+            nav.push(Screen.Space(ws, m.channel, null, m.id))
+        }
+    }
+    fun closeThread() {
+        val activeRoom = liveRoom
+        if (activeRoom != null && activeRoom.channel == channel && activeRoom.thread == threadId) {
+            if (threadLive[activeRoom.key]?.live == true) pipRoom = activeRoom
+            liveRoom = null
+        }
+        threadId = null
+        threadWide = false
+    }
+    fun openThread(m: Message) {
+        val activeRoom = liveRoom
+        if (activeRoom != null && (activeRoom.channel != m.channel || activeRoom.thread != m.id)) {
+            if (threadLive[activeRoom.key]?.live == true) pipRoom = activeRoom
+            liveRoom = null
+        }
+        jump(m.channel, null, m.id)
+    }
     fun openFile(rows: List<Message>, message: Message, file: Attachment) {
         fileViewer = selectFile(rows.distinctBy { it.id }, message, file)
     }
@@ -251,14 +286,13 @@ internal fun WorkspaceScreen(api: Api, live: Live, screen: Screen.Space, nav: Na
         val (command, rest) = match.destructured
         when (command) {
             "help" -> notice = slashHelp.joinToString(" · ") { (usage, hint) -> "$usage: $hint" }
-            "meeting" -> nav.push(Screen.NewMeeting(ws, channel))
             "search" -> search(rest.trim().take(200))
-            "stop" -> confirm = ChatConfirmation("Emergency stop", "Emergency stop: stop every agent now?", "STOP") {
+            "stop" -> if (!account.admin) notice = "Only an admin can use /stop." else confirm = ChatConfirmation("Emergency stop", "Emergency stop: stop every agent now?", "STOP") {
                 api.post("api/agents/estop", json("on" to true, "reason" to "chat /stop"))
                 api.estopRevision++
                 notice = "Every agent is stopped. Resume from the STOP button."
             }
-            "goal", "learn" -> {
+            "goal", "learn" -> if (!account.admin) notice = "Only an admin can use /$command." else {
                 val args = Regex("""^@?([\w-]+)\s+([\s\S]+)$""").matchEntire(rest)
                 val who = args?.groupValues?.get(1)
                 val agent = agents.find { it.id.equals(who, true) || it.name.equals(who, true) }
@@ -315,6 +349,10 @@ internal fun WorkspaceScreen(api: Api, live: Live, screen: Screen.Space, nav: Na
             ChannelAction.Topic -> input = ChatInput("Topic of " + ch.label, "Topic", ch.topic, max = 200,
                 hint = "Markdown and links work. Leave empty to remove it.", allowEmpty = true) {
                 patchChannel(ch, json("topic" to it))
+            }
+            ChannelAction.ReadOnly -> request {
+                patchChannel(ch, json("readOnly" to !ch.readOnly))
+                notice = if (ch.readOnly) ch.label + " is open for posting" else ch.label + " is now read-only"
             }
             ChannelAction.Notify -> notify = ch
             ChannelAction.Leave -> confirm = ChatConfirmation("Leave channel", "Leave " + ch.label + "?", "Leave channel") {
@@ -414,8 +452,12 @@ internal fun WorkspaceScreen(api: Api, live: Live, screen: Screen.Space, nav: Na
 
     LaunchedEffect(base, generation) {
         launch { apiAttempt(nav, ::fail) { ws = Parse.workspace(JSONObject(api.get(base))); refreshChannels() } }
-        launch { apiAttempt(nav, ::fail) { meetings = Parse.meetings(api.get("$base/meetings")) } }
-        launch { apiAttempt(nav, ::fail) { agents = Parse.agents(api.get("api/agents")) } }
+        if (account.admin) launch { apiAttempt(nav, ::fail) { meetings = Parse.meetings(api.get("$base/meetings")) } }
+        launch {
+            apiAttempt(nav, ::fail) {
+                agents = Parse.agents(api.get(if (account.admin) "api/agents" else "$base/agents"))
+            }
+        }
         launch {
             apiAttempt(nav, ::fail) {
                 val data = JSONObject(api.get("api/me/prefs"))
@@ -538,7 +580,7 @@ internal fun WorkspaceScreen(api: Api, live: Live, screen: Screen.Space, nav: Na
         val key = event.keyCode
         when {
             key == KeyEvent.KEYCODE_ESCAPE && drawer -> { drawer = false; true }
-            key == KeyEvent.KEYCODE_ESCAPE && threadId != null -> { threadId = null; true }
+            key == KeyEvent.KEYCODE_ESCAPE && threadId != null -> { closeThread(); true }
             key == KeyEvent.KEYCODE_ESCAPE && panel != null -> { panel = null; true }
             (event.isCtrlPressed || event.isMetaPressed) && key == KeyEvent.KEYCODE_K -> { switcher = true; true }
             (event.isCtrlPressed || event.isMetaPressed) && event.isShiftPressed && key == KeyEvent.KEYCODE_F -> { search(); true }
@@ -568,7 +610,7 @@ internal fun WorkspaceScreen(api: Api, live: Live, screen: Screen.Space, nav: Na
     BackHandler(drawer || threadId != null || panel != null) {
         when {
             drawer -> drawer = false
-            threadId != null -> threadId = null
+            threadId != null -> closeThread()
             else -> panel = null
         }
     }
@@ -596,11 +638,22 @@ internal fun WorkspaceScreen(api: Api, live: Live, screen: Screen.Space, nav: Na
 
     val sidebar: @Composable (Modifier) -> Unit = { mod ->
         ChatSidebar(api, ws, agents, channels, meetings, activeChannel, unread, lastTs, sidebarPrefs, drafts, status, mod,
-            onChannel = ::go, onMeeting = { drawer = false; nav.push(Screen.MeetingRoom(ws, it)) }, admin = account.admin,
-            onNewMeeting = { drawer = false; nav.push(Screen.NewMeeting(ws, channel)) }, onSettings = ::goSettings,
+            onChannel = { id ->
+                val activeRoom = liveRoom
+                if (activeRoom != null && activeRoom.channel != id && threadLive[activeRoom.key]?.live == true) {
+                    pipRoom = activeRoom
+                    liveRoom = null
+                }
+                go(id)
+            }, onMeeting = { drawer = false; nav.push(Screen.MeetingRoom(ws, it)) }, admin = account.admin,
+            guest = guest, onSettings = ::goSettings,
             onNewChannel = ::addChannel, onBrowse = { browse = true }, update = { next -> request { saveSidebar(next) } },
             onAction = ::channelAction, ask = { input = it }, save = ::saveSidebar,
             threadUnread = threads.orEmpty().count { it.unread > 0 }, saved = savedRows.size, openPanel = ::workspaceAction)
+    }
+    val openAgentFromLive: (String) -> Unit = { id ->
+        val dmChannel = channels.find { it.agentId == id } ?: Channel("dm-$id", agents.find { it.id == id }?.name ?: id, "", id)
+        if (account.admin) openPanel("Info", dmChannel)
     }
     val chat: @Composable (Modifier, Boolean) -> Unit = { mod, compact ->
         Column(mod) {
@@ -608,11 +661,17 @@ internal fun WorkspaceScreen(api: Api, live: Live, screen: Screen.Space, nav: Na
                 verticalAlignment = Alignment.CenterVertically) {
                 if (compact) QuietButton({ drawer = true }) { Text("Channels") }
                 Box {
+                    val titlePrefix = when {
+                        dm -> ""
+                        ch.private -> "🔒 "
+                        ch.readOnly -> "📢 "
+                        else -> ""
+                    }
                     QuietButton({ titleMenu = true }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                        Text(ch.label + " ⌄", color = Web.text, style = MaterialTheme.typography.titleMedium)
+                        Text(titlePrefix + ch.label + " ⌄", color = Web.text, style = MaterialTheme.typography.titleMedium)
                     }
                     WebMenu(titleMenu, { titleMenu = false }) {
-                        ChannelMenu(ch, sidebarPrefs, ch.id in unread, { titleMenu = false }) { channelAction(ch, it) }
+                        ChannelMenu(ch, sidebarPrefs, ch.id in unread, { titleMenu = false }, admin = account.admin, guest = guest) { channelAction(ch, it) }
                     }
                 }
                 val favorited = ch.id in sidebarPrefs.favs
@@ -622,29 +681,28 @@ internal fun WorkspaceScreen(api: Api, live: Live, screen: Screen.Space, nav: Na
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                     when {
                         ch.archived -> Meta("Archived")
+                        ch.readOnly -> Meta("Read-only" + if (ch.topic.isNotBlank()) " · ${ch.topic}" else "")
                         dm -> Meta(agentPresence(status, ch.agentId))
                         ch.topic.isNotBlank() -> ProvideTextStyle(MaterialTheme.typography.labelMedium.copy(color = Web.muted)) {
                             ChatInline(ch.topic)
                         }
-                        else -> QuietButton({ channelAction(ch, ChannelAction.Topic) }) { Text("Add a topic") }
+                        !guest -> QuietButton({ channelAction(ch, ChannelAction.Topic) }) { Text("Add a topic") }
+                        else -> Unit
                     }
                 }
                 if (dm) QuietButton({ openPanel("Info", ch) }) { Text("About " + ch.label) }
-                else {
+                else if (account.admin) {
                     QuietButton(::goSettings, Modifier.semantics { contentDescription = "Team · " + ws.agents.size }) {
                         WebIcon(Destination.Agents.icon, Web.muted, Modifier.size(16.dp))
                         Text(ws.agents.size.toString(), Modifier.padding(start = 4.dp), color = Web.muted,
                             style = MaterialTheme.typography.bodySmall)
                     }
-                    if (ws.agents.isNotEmpty()) OutlineButton({ nav.push(Screen.NewMeeting(ws, channel)) },
-                        Modifier.height(Web.smallButtonHeight)) {
-                        Text("Start meeting", style = webText(13, FontWeight.SemiBold))
-                    }
                 }
             }
             HorizontalDivider(color = Web.border)
             val pinsTab = if (pins.isEmpty()) "Pins" else "Pins (${pins.size})"
-            val tabs = listOf("Messages", "Files and links", pinsTab) + if (dm) emptyList() else listOf("Meeting notes")
+            val hasMeetingNotes = account.admin && meetings.any { it.channel == ch.id && it.state == "ended" && (it.summary.isNotBlank() || it.decisions.isNotEmpty()) }
+            val tabs = listOf("Messages", "Files and links", pinsTab) + if (!dm && hasMeetingNotes) listOf("Meeting notes") else emptyList()
             val tab = when (panel?.kind) {
                 "Files and links" -> "Files and links"
                 "Meeting notes" -> "Meeting notes"
@@ -699,22 +757,39 @@ internal fun WorkspaceScreen(api: Api, live: Live, screen: Screen.Space, nav: Na
                     saved, follows, onOlder = ::older, onThread = ::openThread, jumpTo = jumpTarget.takeIf { loaded },
                     onJumped = { jumpTarget = null }, onAtLatest = { onLatest = it }, intro = {
                         when {
-                            loaded -> ChannelIntro(ws, ch, ::goSettings) { channelAction(ch, it) }
+                            loaded -> ChannelIntro(ws, ch, account.admin, guest, ::goSettings) { channelAction(ch, it) }
                             error == null -> Text("Loading…", Modifier.padding(16.dp), color = Web.muted)
                             else -> Unit
                         }
                     }, onFile = { m, f -> openAttachment(messages + replies, m, f) },
                     collapseImages = api.deviceInt("collapseImages") == 1,
-                    threadBadges = threads.orEmpty().associateBy { it.root.id }, action = ::messageAction)
+                    threadBadges = threads.orEmpty().associateBy { it.root.id },
+                    liveCard = { m ->
+                        threadLive[threadKey(ws.id, m.channel, m.id)]?.let { summary ->
+                            ThreadLiveCard(api, nav, summary, agents, onAgent = openAgentFromLive,
+                                onWatch = { watchLive(m) })
+                        }
+                    }, action = ::messageAction)
                 if (ch.archived) {
-                    Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("You are viewing an archived channel. New messages cannot be posted.", Modifier.weight(1f), color = Web.muted)
-                        QuietButton({ setArchive(ch) }) { Text("Unarchive") }
+                        if (account.admin) QuietButton({ setArchive(ch) }) { Text("Unarchive") }
                     }
-                } else ChatComposer(api, nav, account.username, ws.id, channel, null, "Message " + ch.label,
-                    draft(ws.id + ":" + channel), agents, channels, enabled = loaded, onDraft = onDraft, onCommand = ::slash) {
-                    applyMessage(Parse.message(it))
-                    manualUnread = false
+                } else if (ch.readOnly && !account.admin) {
+                    Text("This channel is read-only. Only admins can post here.",
+                        Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = Web.muted)
+                } else {
+                    val placeholder = when {
+                        dm -> "Message " + ch.label
+                        ch.readOnly -> "Announce in ${ch.label} (agents read, never reply)"
+                        !account.admin && (guest || !ws.membersWakeAgents) -> "Message ${ch.label} (agents answer only admins here)"
+                        else -> "Message " + ch.label
+                    }
+                    ChatComposer(api, nav, account.username, ws.id, channel, null, placeholder,
+                        draft(ws.id + ":" + channel), agents, channels, enabled = loaded, onDraft = onDraft, onCommand = ::slash) {
+                        applyMessage(Parse.message(it))
+                        manualUnread = false
+                    }
                 }
             }
         }
@@ -723,21 +798,42 @@ internal fun WorkspaceScreen(api: Api, live: Live, screen: Screen.Space, nav: Na
         Column(mod) {
             Bar("Thread", ch.label, null) {
                 if (canWiden) PanelWidthButton(threadWide) { threadWide = !threadWide }
-                ShellIcon("Close Thread", CLOSE_ICON) { threadId = null }
+                ShellIcon("Close Thread", CLOSE_ICON) { closeThread() }
             }
             key(rootId) {
                 val root = messages.find { it.id == rootId } ?: replies.find { it.id == rootId }
                 val list = listOfNotNull(root) + replies.filterNot { it.id == rootId }
+                val origin = ThreadOrigin(ws.id, channel, rootId)
+                val summary = threadLive[origin.key]
+                val watchingThisRoom = liveRoom == origin && summary != null
+                if (!dm && !ch.archived && root != null && (account.admin || (ws.membersWakeAgents && !guest))) {
+                    ThreadDiscussBar(api, nav, ws, channel, rootId, root.text, agents, list.size)
+                }
+                if (liveRoom == origin && summary != null) {
+                    val threadLink = channelLink(api, ws.id, channel) + "?m=" + enc(rootId)
+                    ThreadLiveRoom(api, nav, live, origin, summary, agents, threadLink, compact = !desktop, onClose = {
+                        if (summary.live) pipRoom = origin
+                        liveRoom = null
+                    })
+                }
                 ChatTimeline(api, ws.id, agents, list, Modifier.weight(1f), user = account.username, admin = account.admin,
                     saved = saved, follows = follows, jumpTo = replyTarget.takeIf { replies.isNotEmpty() },
                     onJumped = { replyTarget = null }, onFile = { m, f -> openAttachment(messages + list, m, f) },
                     collapseImages = api.deviceInt("collapseImages") == 1,
-                    action = ::messageAction)
+                    liveCard = if (watchingThisRoom) null else ({ m ->
+                        threadLive[threadKey(ws.id, m.channel, m.id)]?.let { s ->
+                            ThreadLiveCard(api, nav, s, agents, onAgent = openAgentFromLive,
+                                onWatch = { watchLive(m) })
+                        }
+                    }), action = ::messageAction)
                 val hint = if (channel == "tasks") {
                     val worker = taskWorker?.let { id -> agents.find { it.id == id }?.name ?: id } ?: "the worker"
                     "Your reply goes to $worker as an instruction…"
                 } else "Reply to thread…"
-                if (!ch.archived) ChatComposer(api, nav, account.username, ws.id, channel, rootId, hint,
+                if (ch.readOnly && !account.admin) {
+                    Text("This channel is read-only. Only admins can post here.",
+                        Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = Web.muted)
+                } else if (!ch.archived) ChatComposer(api, nav, account.username, ws.id, channel, rootId, hint,
                     draft(ws.id + ":" + channel + ":" + rootId), agents, channels, enabled = root != null,
                     shortcut = if (dm) null else {
                         { CheckLabel("Also send to " + ch.label, alsoSend) { alsoSend = it } }
@@ -754,7 +850,7 @@ internal fun WorkspaceScreen(api: Api, live: Live, screen: Screen.Space, nav: Na
         }
     }
 
-    CompositionLocalProvider(LocalChatLink provides ::openChatLink) {
+    CompositionLocalProvider(LocalChatLink provides ::openChatLink, LocalCustomEmoji provides CustomEmojiState(api, customEmojiNames)) {
         BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
             val sidebarMax = maxWidth * .4f
             val side = (sidebarWidth.takeIf { it > 0.dp } ?: 240.dp).coerceIn(180.dp, sidebarMax.coerceAtLeast(180.dp))
@@ -770,7 +866,7 @@ internal fun WorkspaceScreen(api: Api, live: Live, screen: Screen.Space, nav: Na
             val showPanelFull = overlay != null && (!hasSidePanel || (overlay.kind == "Threads" && threadWide))
             val channelPane: @Composable (Modifier, ChatOverlay, (String) -> Unit) -> Unit = { mod, visible, link ->
                 ChannelPane(api, nav, ws, visible.kind, visible.channel, agents, status, activeChannel, pins, messages, meetings,
-                        mod, { panel = null }, ::goSettings, { channelAction(visible.channel, it) },
+                        account.admin, guest, mod, { panel = null }, ::goSettings, { channelAction(visible.channel, it) },
                         { kind -> openPanel(kind, visible.channel) },
                         { agent -> channels.find { it.agentId == agent }?.let { openPanel("Info", it) } },
                         { m -> jump(m.channel, m.id, m.thread) }, { nav.push(Screen.MeetingRoom(ws, it.id)) },
@@ -832,6 +928,26 @@ internal fun WorkspaceScreen(api: Api, live: Live, screen: Screen.Space, nav: Na
                 }.clickable { drawer = false })
                 sidebar(Modifier.width(240.dp).fillMaxHeight())
             }
+            val minimized = pipRoom
+            val minimizedSummary = minimized?.let { threadLive[it.key] }
+            if (minimized != null && minimizedSummary != null && liveRoom != minimized) {
+                LiveRoomPip(
+                    api, minimizedSummary, agents, "#" + minimized.channel,
+                    onReturn = {
+                        pipRoom = null
+                        liveRoom = minimized
+                        if (minimized.channel == channel && !settings) {
+                            threadId = minimized.thread
+                            threadWide = desktop
+                            panel = null
+                        } else {
+                            nav.push(Screen.Space(ws, minimized.channel, null, minimized.thread))
+                        }
+                    },
+                    onClose = { pipRoom = null },
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                )
+            }
         }
     }
 
@@ -847,7 +963,7 @@ internal fun WorkspaceScreen(api: Api, live: Live, screen: Screen.Space, nav: Na
                 browse = false
                 go(joined.id)
             }
-        }, unarchive = ::setArchive)
+        }, unarchive = ::setArchive, admin = account.admin)
     input?.let { ChatInputDialog(it, nav) { input = null } }
     confirm?.let { c ->
         ActionDialog(c.title, c.button, nav, { confirm = null }, perform = c.perform) { Text(c.text) }
@@ -920,22 +1036,23 @@ private fun agentPresence(status: JSONObject, id: String?): String {
 }
 
 @Composable
-private fun ChannelIntro(ws: Workspace, channel: Channel, settings: () -> Unit, action: (ChannelAction) -> Unit) {
+private fun ChannelIntro(ws: Workspace, channel: Channel, admin: Boolean, guest: Boolean, settings: () -> Unit, action: (ChannelAction) -> Unit) {
     val dm = channel.agentId != null
     Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(if (dm) channel.label else "Beginning of " + channel.label, style = MaterialTheme.typography.titleLarge)
         val text = when {
             dm -> "This is your direct message with " + channel.label + ". Anything you write here goes to them."
             channel.id == "tasks" -> "Work agents hand to each other shows up here, one thread per task."
+            channel.readOnly -> "Read-only channel. Admins post updates here; agents can read but never reply."
             else -> "Write here to talk to the team. " +
                 (if (ws.lead != null) "Messages without a mention go to the lead; " else "") + "@mention an agent to ask them directly."
         }
         Text(text, color = Web.muted)
-        Row {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (dm) OutlineButton({ action(ChannelAction.Info) }) { Text("About " + channel.label) }
             else if (!channel.archived) {
-                OutlineButton(settings) { Text("Add agents") }
-                QuietButton({ action(ChannelAction.Topic) }) { Text(if (channel.topic.isBlank()) "Set a topic" else "Edit topic") }
+                if (admin) OutlineButton(settings) { Text("Add agents") }
+                if (!guest) QuietButton({ action(ChannelAction.Topic) }) { Text(if (channel.topic.isBlank()) "Set a topic" else "Edit topic") }
             }
         }
     }
@@ -969,6 +1086,7 @@ private fun ChannelNotifications(api: Api, nav: Nav, ws: String, target: Channel
 @Composable
 private fun ChannelPane(api: Api, nav: Nav, ws: Workspace, kind: String, ch: Channel, agents: List<Agent>,
                         status: JSONObject, current: String?, localPins: List<Message>, localMessages: List<Message>, meetings: List<Meeting>,
+                        admin: Boolean, guest: Boolean,
                         modifier: Modifier, close: () -> Unit, settings: () -> Unit, action: (ChannelAction) -> Unit,
                         view: (String) -> Unit, member: (String) -> Unit, jump: (Message) -> Unit, meeting: (Meeting) -> Unit,
                         openFile: (List<Message>, Message, Attachment) -> Unit, openLink: (String) -> Unit, muted: Boolean) {
@@ -1003,30 +1121,40 @@ private fun ChannelPane(api: Api, nav: Nav, ws: Workspace, kind: String, ch: Cha
                     agents.find { it.id == dm }?.let { Text(it.role); Text(it.cli, color = Web.muted) }
                     QuietButton({ action(ChannelAction.Link) }) { Text("Copy link") }
                 } else {
-                    Text("Link it in a message as ~" + ch.id + if (ch.archived) " · archived" else "", color = Web.muted)
+                    val flags = listOfNotNull(
+                        "private".takeIf { ch.private },
+                        "read-only".takeIf { ch.readOnly },
+                        "archived".takeIf { ch.archived },
+                    ).joinToString(" · ")
+                    Text("Link it in a message as ~" + ch.id + if (flags.isNotEmpty()) " · $flags" else "", color = Web.muted)
                     Text("Topic", style = MaterialTheme.typography.titleMedium)
                     if (ch.topic.isBlank()) Text("No topic yet.", color = Web.muted) else ChatInline(ch.topic)
                     if (!ch.archived) {
                         Row(Modifier.horizontalScroll(rememberScrollState())) {
-                            QuietButton({ action(ChannelAction.Topic) }) { Text("Edit topic") }
-                            QuietButton({ action(ChannelAction.Rename) }) { Text("Rename") }
+                            if (!guest) {
+                                QuietButton({ action(ChannelAction.Topic) }) { Text("Edit topic") }
+                                QuietButton({ action(ChannelAction.Rename) }) { Text("Rename") }
+                            }
                             QuietButton({ action(ChannelAction.Mute) }) { Text(if (muted) "Unmute" else "Mute") }
                         }
                     }
                     Text("Members (" + ws.agents.size + " agents and you)", style = MaterialTheme.typography.titleMedium)
                     ws.agents.forEach { id ->
                         val agent = agents.find { it.id == id }
-                        QuietButton({ member(id) }) {
+                        QuietButton({ if (admin) member(id) }) {
                             Text((agent?.name ?: id) + " · " + agentPresence(status, id) + (agent?.role?.let { " · $it" } ?: ""))
                         }
                     }
-                    OutlineButton(settings) { Text("Add or remove agents") }
+                    if (admin) OutlineButton(settings) { Text("Add or remove agents") }
                     Text("In this channel", style = MaterialTheme.typography.titleMedium)
                     QuietButton({ view("Pins") }) { Text("Pinned messages") }
                     QuietButton({ view("Files and links") }) { Text("Files and links") }
                     QuietButton({ action(ChannelAction.Link) }) { Text("Copy link") }
+                    if (admin && !ch.archived && ch.id !in setOf("general", "tasks")) QuietButton({ action(ChannelAction.ReadOnly) }) {
+                        Text(if (ch.readOnly) "Allow everyone to post" else "Make read-only")
+                    }
                     if (!ch.archived && ch.id != "general") QuietButton({ action(ChannelAction.Leave) }) { Text("Leave channel") }
-                    if (ch.id !in setOf("general", "tasks")) QuietButton({ action(ChannelAction.Archive) }) {
+                    if (admin && ch.id !in setOf("general", "tasks")) QuietButton({ action(ChannelAction.Archive) }) {
                         Text(if (ch.archived) "Unarchive" else "Archive channel")
                     }
                 }

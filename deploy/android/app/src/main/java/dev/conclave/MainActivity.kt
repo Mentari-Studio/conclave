@@ -46,7 +46,8 @@ class MainActivity : ComponentActivity() {
             unlocked = false
         }
         setContent {
-            ConclaveTheme {
+            val themeMode = remember(api, api.appearanceRevision) { api.deviceText("theme") ?: "light" }
+            ConclaveTheme(themeMode) {
                 Surface(Modifier.fillMaxSize()) {
                     Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
                         if (!unlocked) {
@@ -147,10 +148,10 @@ private fun App(api: Api, focused: Boolean, destination: ChatDestination?, consu
                             ProfileForm(api, nav, account, "Save and continue") { profileChanged(it) }
                         }
                         else -> when (val screen = nav.current) {
-                            Screen.Home -> HomeScreen(api, boot?.account?.displayName.orEmpty(), workspaces, loadError, unread, nav)
+                            Screen.Home -> HomeScreen(api, boot?.account?.displayName.orEmpty(), workspaces, loadError, unread, nav, account.admin)
                             is Screen.Global -> key(screen.destination) {
                                 when (screen.destination) {
-                                    Destination.Activity -> ActivityPage(api, nav, live, workspaces.orEmpty())
+                                    Destination.Activity -> ActivityPage(api, nav, live, workspaces.orEmpty(), account.admin)
                                     Destination.Tasks -> TaskBoard(api, nav, live, workspaces.orEmpty())
                                     Destination.Agents -> AgentsPage(api, nav, workspaces.orEmpty(), null, focused)
                                     Destination.Skills -> SkillsPage(api, nav, live)

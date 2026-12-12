@@ -13,8 +13,8 @@ android {
         applicationId = "dev.conclave"
         minSdk = 29 // Android 10, no Google services
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     signingConfigs {
@@ -52,4 +52,5 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("com.github.termux.termux-app:terminal-view:v0.118.3")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

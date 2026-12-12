@@ -378,9 +378,9 @@ internal fun WorkspaceSettingsPage(api: Api, nav: Nav, ws: Workspace, onChange: 
                 }, enabled = !busy && path.isNotBlank()) { Text("Add") }
             }
             WorkspaceFolderRow(mainFolder) {
-                Text("main · sessions start here", Modifier.background(Color(0xFFFFF1D6), Web.control)
-                    .padding(horizontal = 5.dp), color = Color(0xFF8A5A00), style = webText(10, FontWeight.Bold, 16))
-                Text("Editable", Modifier.background(Color(0xFFF1F5F9), CircleShape)
+                Text("main · sessions start here", Modifier.background(Web.warnFill, Web.control)
+                    .padding(horizontal = 5.dp), color = Web.warnInk, style = webText(10, FontWeight.Bold, 16))
+                Text("Editable", Modifier.background(Web.surface2, CircleShape)
                     .padding(horizontal = 10.dp, vertical = 3.dp), style = webText(12, FontWeight.Bold, 17))
             }
             folders.forEachIndexed { index, folder ->
@@ -396,8 +396,8 @@ internal fun WorkspaceSettingsPage(api: Api, nav: Nav, ws: Workspace, onChange: 
                 }
             }
             Text("Read-only is enforced where the coding agent supports a deny rule (Claude Code). Elsewhere it is a request in the agent's instructions, not a sandbox.",
-                Modifier.fillMaxWidth().padding(top = 14.dp).background(Color(0xFFFFF6E0), Web.control)
-                    .padding(horizontal = 12.dp, vertical = 8.dp), style = webText(14, line = 19))
+                Modifier.fillMaxWidth().padding(top = 14.dp).background(Web.warnFill, Web.control)
+                    .padding(horizontal = 12.dp, vertical = 8.dp), color = Web.warnInk, style = webText(14, line = 19))
         }
         WorkspaceCard("Cost") {
             CheckLabel("Free mode: only the lead uses paid plans", current.optBoolean("freeMode"), !busy) {
@@ -469,7 +469,7 @@ private fun WorkspaceSectionHeading(title: String, description: String, action: 
 private fun WorkspaceFolderRow(path: String, actions: @Composable RowScope.() -> Unit) {
     Row(Modifier.fillMaxWidth().border(Web.stroke, Web.border, Web.panel).padding(horizontal = 16.dp, vertical = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(path, Modifier.weight(1f).background(Color(0xFFF1F5F9), Web.row).border(Web.stroke, Web.border, Web.row)
+        Text(path, Modifier.weight(1f).background(Web.surface2, Web.row).border(Web.stroke, Web.border, Web.row)
             .padding(horizontal = 6.dp, vertical = 2.dp), style = webText(13).copy(fontFamily = Web.mono))
         actions()
     }

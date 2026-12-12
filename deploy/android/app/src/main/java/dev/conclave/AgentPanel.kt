@@ -34,16 +34,38 @@ internal fun AgentPanel(api: Api, nav: Nav, live: Live, ws: Workspace, agentId: 
                 val session = workData(nav, api, ws.id, agentId, poll = 5000L) {
                     JSONObject(api.get("api/workspaces/${enc(ws.id)}/agents/${enc(agentId)}/session"))
                 }
+                val runningTasks = workData(nav, api, ws.id, agentId, poll = 5000L) {
+                    api.get("api/tasks").rows().filter {
+                        it.optString("to") == agentId && it.optString("state") == "running" && !it.str("workerSessionId").isNullOrBlank()
+                    }
+                }
+                var pickedSession by remember(agentId) { mutableStateOf<String?>(null) }
                 WorkResult(session) { s ->
-                    val id = s.str("sessionId")
-                    if (id == null) {
-                        Column(Modifier.padding(12.dp)) { Meta("$name has no chat session in this workspace yet. Send them a message and it starts.") }
-                    } else {
-                        Column(Modifier.padding(8.dp)) {
-                            Meta("${if (s.optBoolean("working")) "Working" else "Idle"} · typing here goes straight to ${name}'s terminal")
+                    data class TermOption(val id: String, val label: String, val working: Boolean)
+                    val options = buildList {
+                        s.str("sessionId")?.let { add(TermOption(it, "Chat", s.optBoolean("working"))) }
+                        runningTasks.value.orEmpty().forEach { t ->
+                            t.str("workerSessionId")?.let { wid ->
+                                add(TermOption(wid, "Task: " + t.optString("title").take(32), true))
+                            }
                         }
-                        key(id) {
-                            TerminalScreen(api, SessionInfo(id, name, agent?.cli.orEmpty(), "", s.optBoolean("working"), ""),
+                    }
+                    if (options.isEmpty()) {
+                        Column(Modifier.padding(12.dp)) { Meta("$name has no chat session or running task in this workspace. Send them a message and it starts.") }
+                    } else {
+                        val current = options.find { it.id == pickedSession } ?: options.find { it.working } ?: options.first()
+                        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (options.size > 1) {
+                                Actions {
+                                    options.forEach { opt ->
+                                        WorkButton(opt.label, primary = opt.id == current.id) { pickedSession = opt.id }
+                                    }
+                                }
+                            }
+                            Meta("${if (current.working) "Working" else "Idle"} · typing here goes straight to ${name}'s terminal")
+                        }
+                        key(current.id) {
+                            TerminalScreen(api, SessionInfo(current.id, name, agent?.cli.orEmpty(), "", current.working, ""),
                                 null, nav::signedOut, showHeader = false)
                         }
                     }
