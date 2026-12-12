@@ -29,6 +29,8 @@
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { threadTokens, setThreadTokenLimit } from '../../agents/thread-tokens.js';
+import type { TaskOrigin } from '../../agents/task-store.js';
 import { AGENT_ID_PATTERN, AgentStoreError, getAgent } from '../../agents/agent-store.js';
 import { MAX_SCHEDULED, cancelScheduled, schedulePost, scheduledFor, takeDue } from '../../agents/scheduled-posts.js';
 import {
@@ -147,7 +149,7 @@ const PostSchema = z
   })
   .strict();
 const AgentPostSchema = PostSchema.omit({ files: true, priority: true, requestAck: true, at: true })
-  .extend({ channel: channelParam })
+  .extend({ channel: channelParam, discussionTurn: z.string().min(1).max(120).optional() })
   .strict();
 const MAX_REMIND_AHEAD_MS = 365 * 24 * 3600_000;
 const MAX_SCHEDULE_AHEAD_MS = 30 * 24 * 3600_000;
@@ -266,7 +268,8 @@ async function rejectFreeTierHistoryRead(req: FastifyRequest): Promise<void> {
 export function registerChatRoutes(
   app: FastifyInstance,
   chat: ChatService,
-  broadcastRead: (e: { user: string; workspace: string; channel: string; ts: number }) => void = () => {}
+  broadcastRead: (e: { user: string; workspace: string; channel: string; ts: number }) => void = () => {},
+  tokenLimitChanged?: (origin: TaskOrigin, crossed: boolean) => Promise<void>
 ): void {
   type P = { Params: { id: string; ch?: string }; Querystring: { before?: string; limit?: string; thread?: string } };
   registerChatAccessRoutes(app, chat);
@@ -804,6 +807,39 @@ export function registerChatRoutes(
     channel: channelParam.parse(req.params.ch),
     thread: z.string().regex(MESSAGE_ID_PATTERN).parse(req.params.root),
   });
+  async function tokenThread(req: FastifyRequest<D>) {
+    const origin = discussionAt(req, await workspace(req.params.id));
+    if (!(await readThread(origin.workspace, origin.channel, origin.thread)).length)
+      throw new AgentStoreError('Thread not found', 'not_found');
+    return origin;
+  }
+  const tokenPath = '/api/workspaces/:id/channels/:ch/threads/:root/token-budget';
+  app.get<D>(tokenPath, async (req, reply) => {
+    if (!chatGate(req, reply)) return;
+    try {
+      humanOnly(req, 'reads thread token usage');
+      return { success: true, data: threadTokens(await tokenThread(req)) };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+  app.put<D>(tokenPath, async (req, reply) => {
+    if (!chatGate(req, reply)) return;
+    try {
+      humanOnly(req, 'sets a thread token limit');
+      if (!isAdmin(req)) throw new AgentStoreError('Only an admin can set a thread token limit', 'forbidden');
+      const { limit } = z
+        .object({ limit: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).nullable() })
+        .strict()
+        .parse(req.body);
+      const origin = await tokenThread(req);
+      const { crossed, ...usage } = setThreadTokenLimit(origin, limit);
+      void tokenLimitChanged?.(origin, crossed).catch((error) => req.log.warn(error, 'thread token limit update'));
+      return { success: true, data: usage };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
   const DiscussSchema = z
     .object({
       topic: z.string().trim().min(1).max(500),
@@ -1304,7 +1340,7 @@ export function registerChatRoutes(
       if (body.channel.startsWith('dm-') && body.channel !== `dm-${who.id}`)
         throw new AgentStoreError('You can only post in your own DM with the user', 'forbidden');
       const agent = await getAgent(who.id);
-      const msg = await chat.postAgent(ws, { id: who.id, name: agent?.name ?? who.id }, body);
+      const msg = await chat.postAgent(ws, { id: who.id, name: agent?.name ?? who.id, sessionId: who.sessionId }, body);
       reply.code(201);
       return { success: true, data: { id: msg.id, channel: msg.channel, thread: msg.thread } };
     } catch (err) {

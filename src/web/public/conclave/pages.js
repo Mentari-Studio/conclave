@@ -5,6 +5,7 @@
  * GET/PUT /api/agents/quota). Everything an agent or a pane supplied renders as text.
  */
 import { html, useEffect, useState } from './vendor/htm-preact-standalone-3.1.1.js';
+import { ActionDot, actionLabel, taskNeedsAction } from './action-dot.js';
 import { api, errorText } from './api.js';
 import { ActionStatus, actionRequest, Empty, PageHead, RowMenu, usePageAction } from './page-controls.js';
 import { BASE, link, markSaved, navigate } from './router.js';
@@ -146,7 +147,7 @@ function ApprovalCard({ a, onDone }) {
   const answer = (body) => respond('answer', body);
   return html`<li class="pg-card pg-ask">
     <div class="pg-card-head">
-      <strong>${a.sessionName}</strong>
+      <strong><${ActionDot} /> ${a.sessionName}</strong>
       <span class="meta"
         >${a.kind === 'permission' ? 'Permission' : a.kind === 'question' ? 'Question' : 'Waiting'} ·
         ${ago(a.createdAt)}${a.cwd ? ` · ${a.cwd}` : ''}</span
@@ -206,12 +207,16 @@ export function ActivityPage() {
   const [reminders, reloadReminders] = useApi('api/me/reminders');
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 30_000);
+    const t = setInterval(() => setNow(Date.now()), 10_000);
     return () => clearInterval(t);
   }, []);
   const due = (Array.isArray(reminders) ? reminders : []).filter((r) => r.due <= now).sort((a, b) => b.due - a.due);
   const later = (Array.isArray(reminders) ? reminders : []).filter((r) => r.due > now).sort((a, b) => a.due - b.due);
-  const doneReminder = (rid) => api(`api/me/reminders/${enc(rid)}`, { method: 'DELETE' }).then(reloadReminders);
+  const doneReminder = async (rid) => {
+    const r = await api(`api/me/reminders/${enc(rid)}`, { method: 'DELETE' });
+    if (r.ok) window.dispatchEvent(new Event('conclave:reminders-changed'));
+    return reloadReminders();
+  };
   const [chat, setChat] = useState([]); // agents' answers in DMs + meetings, every workspace
   useEffect(() => {
     api('api/workspaces').then(async (r) => {
@@ -292,7 +297,9 @@ export function ActivityPage() {
     .slice(0, 40);
   return html`<main class="page wide">
     <${PageHead} title="Activity" lead="Everything that needs you, from every workspace. Approvals first." />
-    <h2>Needs your approval${items.length ? ` · ${items.length}` : ''}</h2>
+    <h2>
+      ${items.length > 0 && html`<${ActionDot} />`} Needs your approval${items.length ? ` · ${items.length}` : ''}
+    </h2>
     ${loading(appr)}${failed(appr)}
     ${appr &&
     !appr.error &&
@@ -316,7 +323,8 @@ export function ActivityPage() {
                 onClick=${link(`/w/${enc(r.ws)}/c/${enc(r.channel)}?m=${enc(r.thread ?? r.id)}`)}
               >
                 <span class="name"
-                  >${r.due <= now
+                  >${r.due <= now && html`<${ActionDot} />`}
+                  ${r.due <= now
                     ? '⏰ Reminder'
                     : '⏰ ' +
                       new Date(r.due).toLocaleString([], {
@@ -374,7 +382,7 @@ export function ActivityPage() {
 const COLUMNS = [
   ['Queued', (t) => t.state === 'queued'],
   ['Running', (t) => t.state === 'running'],
-  ['Needs you', (t) => t.state === 'failed' || t.state === 'review'],
+  ['Needs you', taskNeedsAction],
   ['Done', (t) => t.state === 'done' || t.state === 'cancelled'],
 ];
 
@@ -400,7 +408,7 @@ function BoardTask({ t, agents, w, reload, action, active, setActive }) {
   const threadPath = w ? `/w/${enc(w.id)}/c/tasks${threadRef ? `?m=${enc(threadRef)}` : ''}` : '';
   return html`<article key=${t.id} class="pg-card">
     <div class="row-head">
-      <strong>${t.title}</strong>
+      <strong>${taskNeedsAction(t) && html`<${ActionDot} />`} ${t.title}</strong>
       ${t.state === 'review' && html`<span class="badge warn">Needs lead check</span>`}
       ${t.state === 'cancelled' && html`<span class="badge">Cancelled</span>`}
     </div>
@@ -486,7 +494,7 @@ export function TaskBoardPage() {
               class=${'pg-col col-' + name.split(' ')[0].toLowerCase()}
               aria-label=${name}
             >
-              <h2>${name} · ${col.length}</h2>
+              <h2>${test === taskNeedsAction && col.length > 0 && html`<${ActionDot} />`} ${name} · ${col.length}</h2>
               ${Array.isArray(tasks) && col.length === 0 && html`<p class="hint">No tasks here.</p>`}
               ${col.map(
                 (t) =>
@@ -1310,7 +1318,7 @@ function AgentDetail({ id, initialTab, onChanged }) {
 // ------------------------------------------------------------------------------------------- Skills
 
 /** Every skill of every agent (own + shared, shared ones once), with the agent it belongs to. */
-function useAllSkills(agents, directory) {
+function useAllSkills(agents, directory, waitingCount) {
   const [all, setAll] = useState(null);
   const [error, setError] = useState('');
   const load = async () => {
@@ -1330,7 +1338,7 @@ function useAllSkills(agents, directory) {
   };
   useEffect(() => {
     if (Array.isArray(directory)) void load();
-  }, [directory]);
+  }, [directory, waitingCount]);
   return [all, load, error];
 }
 
@@ -1339,6 +1347,7 @@ function skillActions(s, reload, action) {
   const state = (body) =>
     action.run('Updating skill…', async () => {
       await actionRequest(`${path}/state`, { method: 'POST', body }, 'Review the skill and try again.');
+      window.dispatchEvent(new Event('conclave:skills-changed'));
       await reload();
       if (body.status === 'active') return `${s.name} is active. Agents can use it now.`;
       if (body.status === 'archived') return `${s.name} was archived. Find it under Archived.`;
@@ -1370,7 +1379,11 @@ function SkillView({ s, onClose }) {
     ${loading(v)}${failed(v)}
     ${v &&
     !v.error &&
-    html`<pre class="pg-pre">${v.body}</pre>
+    html`${v.sourceUrl &&
+      html`<p class="meta">
+        <a href=${v.sourceUrl} target="_blank" rel="noopener noreferrer">Source version on GitHub</a>
+      </p>`}
+      <pre class="pg-pre">${v.body}</pre>
       ${(v.files ?? []).map((f) => html`<${SkillFile} key=${f} s=${s} file=${f} />`)}`}
   </div>`;
 }
@@ -1424,10 +1437,14 @@ function WaitingCard({ s, reload, action }) {
       </span>
     </div>
     <p class="meta">${s.description}</p>
+    ${s.sourceUrl &&
+    html`<p class="meta">
+      <a href=${s.sourceUrl} target="_blank" rel="noopener noreferrer">Source version on GitHub</a>
+    </p>`}
     ${s.blocked && html`<p class="pg-note">${s.blocked}</p>`}
     <div class="pg-actions">
       <button class="btn small" aria-expanded=${open} onClick=${() => setOpen(!open)}>
-        ${open ? 'Hide review' : 'Read and edit'}
+        ${open ? 'Hide review' : 'Read and edit'} ${!open && html`<${ActionDot} />`}
       </button>
     </div>
     ${open &&
@@ -1596,12 +1613,59 @@ function TeachSkill({ agents, onDone, onClose }) {
   </section>`;
 }
 
-export function SkillsPage() {
+function ImportSkillLink({ agents, action, onDone, onClose }) {
+  const [url, setUrl] = useState('');
+  const [destination, setDestination] = useState(agents[0]?.id ?? '');
+  const agent = agents.find((a) => a.id === destination) ?? agents[0];
+  return html`<form
+    class="pg-box"
+    aria-label="Import from Skills.sh"
+    onSubmit=${(event) => {
+      event.preventDefault();
+      if (!agent) return;
+      void action.run('Importing skill…', async () => {
+        const r = await actionRequest(`api/agents/${enc(agent.id)}/skills/import-link`, {
+          method: 'POST',
+          body: { url: url.trim(), shared: destination === '' },
+        });
+        await onDone();
+        return `${r.json.data.name} is waiting for your OK.`;
+      });
+    }}
+  >
+    <h2>Import from Skills.sh</h2>
+    <label class="field">
+      <span>Skill link</span>
+      <input
+        type="url"
+        required
+        maxlength="250"
+        placeholder="https://skills.sh/owner/repo/skill"
+        value=${url}
+        onInput=${(event) => setUrl(event.currentTarget.value)}
+      />
+    </label>
+    <label class="field">
+      <span>Save to</span>
+      <select value=${destination} onChange=${(event) => setDestination(event.currentTarget.value)}>
+        ${agents.map((a) => html`<option key=${a.id} value=${a.id}>${a.name}</option>`)}
+        <option value="">Shared Library</option>
+      </select>
+    </label>
+    <div class="pg-actions">
+      <button class="btn primary small" disabled=${!agent || !url.trim() || !!action.busy}>Import draft</button>
+      <button type="button" class="btn small" disabled=${!!action.busy} onClick=${onClose}>Close</button>
+    </div>
+  </form>`;
+}
+
+export function SkillsPage({ waitingCount }) {
   const [agents, , , directory] = useAgents();
   const action = usePageAction();
-  const [all, reload, error] = useAllSkills(agents, directory);
+  const [all, reload, error] = useAllSkills(agents, directory, waitingCount);
   const [filter, setFilter] = useState('All');
   const [teach, setTeach] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [uses, setUses] = useState({});
   useEffect(() => {
     if (!agents.length) return;
@@ -1628,6 +1692,10 @@ export function SkillsPage() {
       title="Skills"
       lead="Procedures agents reuse. New ones an agent learns stay off until you approve them."
     >
+      ${agents.length > 0 &&
+      html`<button class="btn" aria-expanded=${importing} onClick=${() => setImporting(!importing)}>
+        Import from Skills.sh
+      </button>`}
       ${(all === null || skills.length > 0) &&
       html`<button class="btn" aria-expanded=${teach} onClick=${() => setTeach(!teach)}>
         Teach a skill (/learn)
@@ -1635,6 +1703,18 @@ export function SkillsPage() {
     <//>
     <${ActionStatus} action=${action} />
     ${failed(directory)} ${error && html`<p class="error" role="alert">${error}</p>`}
+    ${importing &&
+    html`<${ImportSkillLink}
+      agents=${agents}
+      action=${action}
+      onClose=${() => setImporting(false)}
+      onDone=${async () => {
+        setImporting(false);
+        setQ('');
+        setFilter('Waiting for OK');
+        await reload();
+      }}
+    />`}
     ${teach && html`<${TeachSkill} agents=${agents} onDone=${reload} onClose=${() => setTeach(false)} />`}
     ${(all === null || skills.length > 0) &&
     html`<div class="pg-chips" role="group" aria-label="Skill filter">
@@ -1647,6 +1727,7 @@ export function SkillsPage() {
             onClick=${() => setFilter(k)}
           >
             ${k} <span class="n">${skills.filter(test).length}</span>
+            ${k === 'Waiting for OK' && skills.some(test) && html`<${ActionDot} />`}
           </button>`
       )}
       <input
@@ -1673,7 +1754,7 @@ export function SkillsPage() {
           <//>`
         : html`${showWaiting &&
           html`<section class="pg-sec" aria-labelledby="sk-wait">
-            <h2 id="sk-wait">Waiting for your OK</h2>
+            <h2 id="sk-wait">${waiting.length > 0 && html`<${ActionDot} />`} Waiting for your OK</h2>
             ${waiting.length
               ? html`<ul class="pg-cards grid pg-skill-waiting">
                   ${waiting.map(
@@ -1837,7 +1918,7 @@ function TeamKnowledge({ agents, directory, onPick }) {
   </section>`;
 }
 
-export function LearningPage() {
+export function LearningPage({ waitingCount }) {
   const [agents, byId, , agentData] = useAgents();
   const [pick, setPick] = useState('');
   const [period, setPeriod] = useState(7);
@@ -1890,7 +1971,12 @@ export function LearningPage() {
           <option value="0">All time</option>
         </select>
       </div>
-      <a href=${BASE + 'skills'} onClick=${link('/skills')}>Review waiting skills</a>
+      <a
+        href=${BASE + 'skills'}
+        onClick=${link('/skills')}
+        aria-label=${actionLabel('Review waiting skills', waitingCount)}
+        >Review waiting skills ${waitingCount > 0 && html`<${ActionDot} />`}</a
+      >
       ${loading(learned)}${failed(learned)}
       ${Array.isArray(learned) &&
       (shown.length

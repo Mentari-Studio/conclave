@@ -9,7 +9,13 @@ import { createChatService } from '../src/web/chat-service.js';
 import { registerChatRoutes } from '../src/web/routes/chat-routes.js';
 import { installRouteErrorHandler } from '../src/web/route-error-handler.js';
 import { resetConclaveDbForTests } from '../src/agents/conclave-db.js';
-import { endDiscussion, nextTurn, startDiscussion, turnPrompt } from '../src/agents/thread-discussion.js';
+import {
+  discussionTurnId,
+  endDiscussion,
+  nextTurn,
+  startDiscussion,
+  turnPrompt,
+} from '../src/agents/thread-discussion.js';
 
 const o = { workspace: 'w', channel: 'general', thread: 'm-1' };
 
@@ -28,12 +34,12 @@ describe('discussion turns (pure)', () => {
     expect(d.endedReason).toBe('finished');
   });
 
-  it('refuses too few or too many agents, clamps rounds, drops a summarizer who is not in it', () => {
+  it('refuses invalid participant counts, clamps rounds and picks a summarizer from the participants', () => {
     expect(() => startDiscussion({ ...o, topic: 't', participants: ['a', 'a'], rounds: 1 }, 0)).toThrow();
     expect(() => startDiscussion({ ...o, topic: 't', participants: 'abcdefg'.split(''), rounds: 1 }, 0)).toThrow();
     const d = startDiscussion({ ...o, topic: 't', participants: ['a', 'b'], rounds: 9, summarizer: 'z' }, 0);
     expect(d.rounds).toBe(3);
-    expect(d.summarizer).toBeUndefined();
+    expect(d.summarizer).toBe('b');
     expect(nextTurn(endDiscussion(d, 'stopped'), 1).phase).toBe('ended');
   });
 
@@ -49,6 +55,7 @@ describe('discussion turns (pure)', () => {
     ]);
     expect(p).toContain('Topic: Pick a font');
     expect(p).toContain('Round 1 of 1');
+    expect(p).not.toContain('one short sentence stating the outcome');
     expect(p).toContain('- A: Serif.');
     expect(p).toContain('- Boss (the user): Keep it readable');
     expect(p).not.toContain('old');
@@ -60,6 +67,7 @@ describe('discussion turns (pure)', () => {
 describe('discussion in the chat service', () => {
   let ws: Workspace;
   let prompts: { agent: string; text: string }[];
+  let broadcast: string[];
   let clock = 1_000_000;
   const boss = { kind: 'human' as const, id: 'boss', name: 'Boss' };
   const settle = (ms = 30) => new Promise((r) => setTimeout(r, ms));
@@ -72,7 +80,7 @@ describe('discussion in the chat service', () => {
       send: async (id, prompt) => void prompts.push({ agent: id.slice(2), text: prompt }),
       alive: () => true,
       working: () => false,
-      broadcast: () => {},
+      broadcast: (_ws, msg) => void broadcast.push(msg.text),
       discussionTurnMs: turnMs,
       now: () => clock,
       sleep: async (ms) => {
@@ -93,42 +101,122 @@ describe('discussion in the chat service', () => {
       await createAgent({ id, name });
     ws = await createWorkspace({ name: 'Shop', caseName: 'shop-d', lead: 'mira', agents: ['lena', 'theo'] });
     prompts = [];
+    broadcast = [];
   });
 
-  it('hands turns on as the speaker posts, sums up, ends, and keeps the user reply out of the turns', async () => {
+  it('passes technical turns privately and publishes one summary, even without the lead', async () => {
     const chat = make();
     const root = await chat.postHuman(ws, { channel: 'general', text: '@Lena hi' }, boss);
     const at = { workspace: ws.id, channel: 'general', thread: root.id };
     await chat.startDiscussion(ws, { ...at, topic: 'Menu layout', participants: ['lena', 'theo'], rounds: 1 });
     await settle();
     expect(said()).toEqual(['lena']);
-    await chat.postAgent(
-      ws,
-      { id: 'theo', name: 'Theo' },
-      { channel: 'general', thread: root.id, text: 'out of turn' }
-    );
+    const first = discussionTurnId(chat.discussion(at)!);
+    await expect(
+      chat.postAgent(
+        ws,
+        { id: 'theo', name: 'Theo' },
+        {
+          channel: 'general',
+          thread: root.id,
+          text: 'out of turn',
+          discussionTurn: first,
+        }
+      )
+    ).rejects.toThrow(/no longer accepting/);
+    await expect(
+      chat.postAgent(
+        ws,
+        { id: 'lena', name: 'Lena' },
+        {
+          channel: 'general',
+          thread: root.id,
+          text: 'forgot the turn id',
+        }
+      )
+    ).rejects.toThrow(/discussion_turn/);
     await settle();
     expect(said()).toEqual(['lena']); // only the speaker moves it on
-    expect((await chat.postHuman(ws, { channel: 'general', thread: root.id, text: 'two columns?' }, boss)).to).toEqual(
-      []
-    );
+    expect(
+      (await chat.postHuman(ws, { channel: 'general', thread: root.id, text: '@Theo two columns?' }, boss)).to
+    ).toEqual([]);
     await chat.postAgent(
       ws,
       { id: 'lena', name: 'Lena' },
-      { channel: 'general', thread: root.id, text: 'Two columns.' }
+      {
+        channel: 'general',
+        thread: root.id,
+        text: 'Two columns. ' + 'Implementation detail. '.repeat(130),
+        discussionTurn: first,
+      }
     );
     await settle();
     expect(said()).toEqual(['lena', 'theo']);
-    expect(prompts.at(-1)!.text).toContain('Boss (the user): two columns?');
+    expect(prompts.at(-1)!.text).toContain('Boss (the user): @Theo two columns?');
+    expect(prompts.at(-1)!.text).toContain('Implementation detail. '.repeat(130));
     expect(chat.discussion(at)?.current).toBe('theo');
-    await chat.postAgent(ws, { id: 'theo', name: 'Theo' }, { channel: 'general', thread: root.id, text: 'Agree.' });
+    await chat.postAgent(
+      ws,
+      { id: 'theo', name: 'Theo' },
+      {
+        channel: 'general',
+        thread: root.id,
+        text: 'Agree, use a single column on phones.',
+        discussionTurn: discussionTurnId(chat.discussion(at)!),
+      }
+    );
     await settle();
-    expect(chat.discussion(at)?.phase).toBe('ended'); // the lead (Mira) is not in it: nobody sums up
-    const notes = (await readThread(ws.id, 'general', root.id))
-      .filter((m) => m.author.kind === 'system')
-      .map((m) => m.text);
-    expect(notes[0]).toMatch(/^\*\*Discussion started\*\* · Menu layout/);
-    expect(notes.at(-1)).toBe('**Discussion ended** · 1 round');
+    expect(said()).toEqual(['lena', 'theo', 'theo']);
+    expect(chat.discussion(at)?.phase).toBe('summary');
+    expect(prompts.at(-1)?.text).toContain('Agree, use a single column on phones.');
+    expect((await readThread(ws.id, 'general', root.id)).map((m) => m.text)).toEqual([
+      '@Lena hi',
+      '@Theo two columns?',
+    ]);
+    const final = {
+      channel: 'general',
+      thread: root.id,
+      text: 'Use two columns on desktop and one on phones.',
+      discussionTurn: discussionTurnId(chat.discussion(at)!),
+    };
+    await expect(chat.postAgent(ws, { id: 'theo', name: 'Theo' }, final)).resolves.toMatchObject({
+      discussionSummary: true,
+    });
+    await expect(chat.postAgent(ws, { id: 'theo', name: 'Theo' }, final)).rejects.toThrow(/no longer accepting/);
+    await expect(
+      chat.postAgent(
+        ws,
+        { id: 'theo', name: 'Theo', sessionId: 's-theo' },
+        {
+          channel: 'general',
+          thread: root.id,
+          text: 'late internal detail',
+        }
+      )
+    ).rejects.toThrow(/discussion_turn/);
+    const published = '**Discussion summary**\n\n' + final.text;
+    expect(chat.discussion(at)?.phase).toBe('ended');
+    expect((await readThread(ws.id, 'general', root.id)).map((m) => m.text)).toEqual([
+      '@Lena hi',
+      '@Theo two columns?',
+      published,
+    ]);
+    expect(broadcast).toEqual(['@Lena hi', '@Theo two columns?', published]);
+    expect((await chat.postHuman(ws, { channel: 'general', thread: root.id, text: '@Theo thanks' }, boss)).to).toEqual([
+      'theo',
+    ]);
+    await settle();
+    await expect(
+      chat.postAgent(
+        ws,
+        { id: 'theo', name: 'Theo', sessionId: 's-theo' },
+        {
+          channel: 'general',
+          thread: root.id,
+          text: 'You are welcome.',
+        }
+      )
+    ).resolves.toMatchObject({ text: 'You are welcome.' });
   });
 
   it('skips a speaker who does not answer in time, and Stop ends it', async () => {
@@ -143,9 +231,8 @@ describe('discussion in the chat service', () => {
     ).rejects.toThrow(/already running/);
     await chat.stopDiscussion(ws, at);
     expect(chat.discussion(at)?.phase).toBe('ended');
-    const notes = (await readThread(ws.id, 'general', root.id)).map((m) => m.text);
-    expect(notes.some((t) => /did not answer in time\. Skipped\./.test(t))).toBe(true);
-    expect(notes.at(-1)).toBe('**Discussion stopped**');
+    expect(chat.discussion(at)?.endedReason).toBe('stopped');
+    expect((await readThread(ws.id, 'general', root.id)).map((m) => m.text)).toEqual(['@Lena hi']);
   });
 });
 

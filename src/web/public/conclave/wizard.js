@@ -213,9 +213,12 @@ export function isFreeTierAgent(agent, endpoints = []) {
  * models run through OpenCode, so Free and Local need it installed. Option value = a stable key,
  * `choice` = the agent's chain entry.
  */
-export function tierOptions(clis, endpoints, zenModels = []) {
+export function tierOptions(clis, endpoints, zenModels = [], { verifiedSubscriptions = false } = {}) {
   const out = { subscription: [], free: [], local: [] };
-  for (const c of clis) out.subscription.push({ value: `cli:${c.id}`, label: c.label, choice: { cli: c.id } });
+  for (const c of clis) {
+    if (verifiedSubscriptions && c.auth?.state !== 'signed-in') continue;
+    out.subscription.push({ value: `cli:${c.id}`, label: c.label, choice: { cli: c.id } });
+  }
   if (!clis.some((c) => c.id === 'opencode')) return out;
   for (const ep of endpoints) {
     const host = hostOf(ep.baseUrl);
@@ -412,37 +415,59 @@ function RoleStep({ role, setRole, member, onJoined }) {
 
 // ---------------------------------------------------------------- step 1: coding agents
 
-export function AgentsStep() {
+const HARNESS_AUTH_LABELS = {
+  'signed-in': 'Signed in',
+  'signed-out': 'Sign-in required',
+  'plan-required': 'Signed in',
+  unknown: 'Login unverified',
+};
+
+function HarnessStatus({ showInstall = false }) {
   const [clis, setClis] = useState(null);
   const action = usePageAction();
   const load = () =>
     action.run('Checking…', async () => {
-      const r = await actionRequest('api/clis', undefined, 'Select Check again to retry.');
+      setClis(null);
+      const r = await actionRequest('api/clis?readiness=1', undefined, 'Select Check again to retry.');
       setClis(r.json.data.filter((c) => c.kind === 'agent'));
-      return 'Coding agents checked.';
     });
   useEffect(() => void load(), []);
-  return html` <p class="lead">
-      Coding agents found on this computer. Each one signs in by itself; Conclave never stores or sends their logins.
-    </p>
-    <div class="pg-actions"><button class="btn" disabled=${!!action.busy} onClick=${load}>Check again</button></div>
+  return html` <div class="pg-actions">
+      <button class="btn" disabled=${!!action.busy} onClick=${load}>Check again</button>
+    </div>
     <${ActionStatus} action=${action} />
-    ${clis?.length === 0 &&
-    html`<p class="pg-none">No coding agents found. Install one on this computer, then check again.</p>`}
+    ${clis?.length === 0 && html`<p class="pg-none">No harness status is available for this account.</p>`}
     ${clis &&
-    html`<ul class="engine-list" aria-label="Coding agents">
-      ${[...clis.filter((c) => c.installed), ...clis.filter((c) => !c.installed)].map(
-        (c) =>
-          html`<li key=${c.id}>
-            <span class="name">${c.label}</span>
-            ${c.installed
-              ? html`<span class="badge good">Installed</span>`
-              : html`<span class="badge">Not installed</span>`}
-            ${!c.installed && c.installCommand && html`<${InstallCommand} cmd=${c.installCommand} />`}
-          </li>`
-      )}
+    html`<ul class="engine-list" aria-label="Harness status">
+      ${[...clis.filter((c) => c.installed), ...clis.filter((c) => !c.installed)].map((c) => {
+        const auth = c.auth?.state ?? 'unknown';
+        const signedIn = auth === 'signed-in' || auth === 'plan-required';
+        return html`<li key=${c.id}>
+          <span class="name">${c.label}</span>
+          ${!c.enabled
+            ? html`<span class="badge">Disabled</span>`
+            : c.installed && auth === 'signed-in' && html`<span class="badge good">Ready to try</span>`}
+          <div class="engine-status">
+            <span class=${c.installed ? 'badge good' : 'badge'}>${c.installed ? 'Installed' : 'Not installed'}</span>
+            <span class=${!c.installed ? 'badge' : signedIn ? 'badge good' : 'badge warn'}>
+              ${c.installed ? HARNESS_AUTH_LABELS[auth] : 'Login not checked'}
+            </span>
+            ${auth === 'plan-required' && html`<span class="badge warn">Plan required</span>`}
+            ${c.auth?.access && html`<span class="badge">${c.auth.access}</span>`}
+          </div>
+          ${showInstall && !c.installed && c.installCommand && html`<${InstallCommand} cmd=${c.installCommand} />`}
+        </li>`;
+      })}
     </ul>`}
-    <p class="hint">Installing is up to you: run the command in a terminal, then select Check again.</p>`;
+    <p class="hint">
+      Sign in through your harness, then select Check again. The provider checks model access and quota when you run it.
+    </p>
+    ${showInstall && html`<p class="hint">Run the install command in a terminal for any harness you want to add.</p>`}`;
+}
+
+export function AgentsStep() {
+  return html`<p class="lead">Check installation and sign-in on this computer.</p>
+    <${HarnessStatus} showInstall />`;
 }
 
 // ---------------------------------------------------------------- step 2: models
@@ -583,7 +608,11 @@ export function ModelsStep({ inWizard = false }) {
   }, []);
   const saved = (res) => (void load(), res);
   const byId = new Map((list ?? []).map((h) => [h.id, h]));
-  return html` <p class="lead">
+  return html` <section class="stack" aria-label="Harness status">
+      <h3>Harness status</h3>
+      <${HarnessStatus} />
+    </section>
+    <p class="lead">
       Optional. Extra models for agents that should not use your paid plans. Free cloud tiers are worker-only and never
       run in sensitive workspaces.
     </p>
@@ -839,7 +868,7 @@ const newRow = (t) => ({ ...t, key: t.key ?? `r${++rowSeq}` });
  * the auto-router picks inside it by quota left.
  */
 function TeamStep({ onNext }) {
-  const [clis, setClis] = useState([]);
+  const [clis, setClis] = useState(null);
   const [endpoints, setEndpoints] = useState([]);
   const [zenModels, setZenModels] = useState([]);
   const [existing, setExisting] = useState(null);
@@ -851,13 +880,15 @@ function TeamStep({ onNext }) {
   const [err, setErr] = useState('');
 
   useEffect(() => {
-    api('api/clis').then((r) => r.ok && setClis(r.json.data.filter((c) => c.kind === 'agent' && c.installed)));
+    api('api/clis?readiness=1').then((r) =>
+      setClis(r.ok ? r.json.data.filter((c) => c.kind === 'agent' && c.installed && c.enabled) : [])
+    );
     api('api/model-endpoints').then((r) => r.ok && setEndpoints(r.json.data));
     api('api/model-endpoints/opencode-zen/models').then((r) => r.ok && setZenModels(r.json?.data?.models ?? []));
     api('api/agents').then((r) => setExisting(r.ok ? r.json.data : []));
   }, []);
 
-  const options = tierOptions(clis, endpoints, zenModels);
+  const options = tierOptions(clis ?? [], endpoints, zenModels, { verifiedSubscriptions: true });
   const set = (key, patch) =>
     setRows((rs) =>
       rs.map((r) => {
@@ -952,8 +983,9 @@ function TeamStep({ onNext }) {
       Start with a small team. The lead plans and hands work to the others. Conclave picks the model for each task
       inside the agent's tier, by quota left.
     </p>
-    ${clis.length === 0 &&
-    html`<p class="error" role="alert">No coding agent is installed yet. Go back one step, or skip this one.</p>`}
+    ${clis &&
+    options.subscription.length === 0 &&
+    html`<p class="hint">Install and sign in to a supported harness in AI Engines to use the Subscription tier.</p>`}
     <div class="field">
       <label for="tm-preset">Kind of project</label>
       <select

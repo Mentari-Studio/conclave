@@ -9,32 +9,48 @@
  * worker sessions travel on the room's meeting object, so nothing is kept between reads.
  */
 import type { Meeting } from '../agents/meeting-store.js';
+import type { Discussion } from '../agents/thread-discussion.js';
 import type { Task, TaskOrigin } from '../agents/task-store.js';
 import { canSeeChannel, isWorkspaceMember } from '../agents/chat-access.js';
 
-const ID = /^live~([A-Za-z0-9_-]{1,80})~([a-z0-9][a-z0-9-]{0,80})~([A-Za-z0-9_-]{1,80})$/;
+type LiveRoomScope = Omit<TaskOrigin, 'thread'> & { thread?: string };
+const ID = /^live~([A-Za-z0-9_-]{1,80})~([a-z0-9][a-z0-9-]{0,80})~(?:([A-Za-z0-9_-]{1,80})|\*)$/;
 
-export const liveRoomId = (o: TaskOrigin): string => `live~${o.workspace}~${o.channel}~${o.thread}`;
+export const liveRoomId = (o: LiveRoomScope): string => `live~${o.workspace}~${o.channel}~${o.thread ?? '*'}`;
 
-export function parseLiveRoomId(mid: string): TaskOrigin | null {
+export function parseLiveRoomId(mid: string): LiveRoomScope | null {
   const m = ID.exec(mid);
-  return m ? { workspace: m[1], channel: m[2], thread: m[3] } : null;
+  return m ? { workspace: m[1], channel: m[2], ...(m[3] ? { thread: m[3] } : {}) } : null;
 }
 
-/** Pure: the room's meeting and each agent's worker session, or undefined when no task came from the thread. */
+export function matchesLiveRoomTask(scope: LiveRoomScope, task: Task): boolean {
+  return (
+    task.origin?.workspace === scope.workspace &&
+    task.origin.channel === scope.channel &&
+    (scope.thread ? task.origin.thread === scope.thread : task.state === 'queued' || task.state === 'running')
+  );
+}
+
+/** Pure: the room's meeting and worker sessions for its tasks and any active discussion. */
 export function liveRoomMeeting(
   mid: string,
-  tasks: Task[]
+  tasks: Task[],
+  discussion?: Discussion
 ): { meeting: Meeting; workers: Map<string, string> } | undefined {
   const o = parseLiveRoomId(mid);
   if (!o) return undefined;
-  const mine = tasks
-    .filter(
-      (t) => t.origin?.workspace === o.workspace && t.origin.channel === o.channel && t.origin.thread === o.thread
-    )
-    .sort((a, b) => a.createdAt - b.createdAt);
-  if (!mine.length) return undefined;
-  const participants = [...new Set(mine.flatMap((t) => [t.from, t.to]))];
+  const mine = tasks.filter((task) => matchesLiveRoomTask(o, task)).sort((a, b) => a.createdAt - b.createdAt);
+  const discussing =
+    discussion?.phase !== 'ended' &&
+    discussion?.workspace === o.workspace &&
+    discussion.channel === o.channel &&
+    discussion.thread === o.thread
+      ? discussion
+      : undefined;
+  if (!mine.length && !discussing) return undefined;
+  const participants = [
+    ...new Set([...(discussing?.participants ?? []), ...mine.flatMap((t) => [t.from, t.to])]),
+  ].filter((id) => id !== 'human');
   const workers = new Map<string, string>();
   for (const t of mine) {
     if (!t.workerSessionId) continue;
@@ -42,7 +58,7 @@ export function liveRoomMeeting(
     const heldRunning = held && mine.some((x) => x.workerSessionId === held && x.state === 'running');
     if (!heldRunning || t.state === 'running') workers.set(t.to, t.workerSessionId);
   }
-  const start = mine[0].createdAt;
+  const start = Math.min(mine[0]?.createdAt ?? Infinity, discussing?.startedAt ?? Infinity);
   const meeting = {
     id: mid,
     workspace: o.workspace,
@@ -66,8 +82,8 @@ export function liveRoomMeeting(
 }
 
 /** The room for `mid` from the current task list; its worker sessions ride on it for `liveWorker`. */
-export function loadLiveRoom(mid: string, tasks: Task[]): Meeting | undefined {
-  const room = liveRoomMeeting(mid, tasks);
+export function loadLiveRoom(mid: string, tasks: Task[], discussion?: Discussion): Meeting | undefined {
+  const room = liveRoomMeeting(mid, tasks, discussion);
   return room && Object.assign(room.meeting, { liveWorkers: Object.fromEntries(room.workers) });
 }
 
@@ -81,7 +97,7 @@ export const liveWorker = (meeting: Meeting, agent: string): string | undefined 
  */
 export function canWatchLiveRoom(
   user: { username: string; role: string; disabled?: boolean; mustChangePassword?: boolean } | undefined,
-  origin: TaskOrigin
+  origin: LiveRoomScope
 ): boolean {
   if (!user || user.disabled || user.mustChangePassword) return false;
   if (user.role === 'admin') return true;

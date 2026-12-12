@@ -4,6 +4,7 @@
  * chat with quick-brief prompt chips, upcoming reminders, pending approvals, and cross-workspace scope.
  */
 import { html, useEffect, useRef, useState } from './vendor/htm-preact-standalone-3.1.1.js';
+import { ActionDot, actionLabel } from './action-dot.js';
 import { api, errorText } from './api.js';
 import { subscribe } from './events.js';
 import { ActionStatus, actionRequest, Empty, PageHead, usePageAction } from './page-controls.js';
@@ -177,7 +178,8 @@ export function AssistantPage() {
   };
 
   const doneReminder = async (rid) => {
-    await api(`api/me/reminders/${enc(rid)}/done`, { method: 'POST', body: {} });
+    const done = await api(`api/me/reminders/${enc(rid)}`, { method: 'DELETE' });
+    if (done.ok) window.dispatchEvent(new Event('conclave:reminders-changed'));
     const r = await api('api/me/reminders');
     if (r.ok) setReminders(list(r));
   };
@@ -321,8 +323,13 @@ export function AssistantPage() {
                         ${approvals.length} pending request${approvals.length === 1 ? '' : 's'} waiting across your
                         workspaces.
                       </p>
-                      <a class="btn small primary" href=${BASE + 'activity'} onClick=${link('/activity')}>
-                        Review in Activity
+                      <a
+                        class="btn small primary"
+                        href=${BASE + 'activity'}
+                        onClick=${link('/activity')}
+                        aria-label=${actionLabel('Review in Activity', approvals.length)}
+                      >
+                        Review in Activity <${ActionDot} />
                       </a>`
                   : html`<p class="hint">All caught up.</p>`}
               </section>
@@ -339,7 +346,8 @@ export function AssistantPage() {
                           html`<li key=${r.rid} class=${'row reminder' + (r.due <= now ? ' due' : '')}>
                             <span class="grow">
                               <span class="name"
-                                >${r.due <= now
+                                >${r.due <= now && html`<${ActionDot} />`}
+                                ${r.due <= now
                                   ? '⏰ Due now'
                                   : new Date(r.due).toLocaleString([], {
                                       weekday: 'short',

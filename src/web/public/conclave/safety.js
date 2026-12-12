@@ -1,4 +1,5 @@
 import { html, useEffect, useState } from './vendor/htm-preact-standalone-3.1.1.js';
+import { ActionDot } from './action-dot.js';
 import { api } from './api.js';
 import { BASE, link } from './router.js';
 import { PageHead } from './page-controls.js';
@@ -58,7 +59,9 @@ export function SafetyNetPill() {
     : 'Safety Net needs attention — click to inspect and repair';
 
   return html`<a class=${cls} href=${BASE + 'safety'} onClick=${link('/safety')} title=${title} aria-label=${title}>
-    <span class="g-safety-dot" aria-hidden="true"></span>
+    ${!state.loading && !state.active
+      ? html`<${ActionDot} />`
+      : html`<span class="g-safety-dot" aria-hidden="true"></span>`}
     <${ShieldIcon} size=${14} />
     <span class="g-safety-label">${label}</span>
   </a>`;

@@ -377,7 +377,10 @@ import { startCuratorScheduler, stopCuratorScheduler } from '../agents/learning.
 import { createChatService } from './chat-service.js';
 import { registerChatRoutes } from './routes/chat-routes.js';
 import { readingsFromPlanUsage } from '../agents/usage-monitor.js';
-import { listTasks as listAgentTasks } from '../agents/task-store.js';
+import { listTasks as listAgentTasks, type TaskOrigin } from '../agents/task-store.js';
+import { tick as tickDelegation } from '../agents/delegation.js';
+import { threadTokens, THREAD_TOKEN_LIMIT } from '../agents/thread-tokens.js';
+import { createThreadTokenTracker } from './thread-token-tracker.js';
 import { canWatchLiveRoom, loadLiveRoom, liveWorker, parseLiveRoomId } from './live-room.js';
 import { createMeetingActivity } from './meeting-activity.js';
 import { isActivityFormat, resolveActivitySource } from './meeting-activity-readers.js';
@@ -621,6 +624,7 @@ export class WebServer extends EventEmitter {
   // Cached sessions list for getLightSessionsState() (avoids re-serializing all sessions on every call)
   private cachedSessionsList: { data: unknown[]; timestamp: number } | null = null;
   private chatIdleListener?: (sessionId: string) => void;
+  private closeThreadTokenSession?: (sessionId: string) => Promise<void>;
   // Token recording for daily stats (track what's been recorded to avoid double-counting)
   private lastRecordedTokens: Map<string, { input: number; output: number }> = new Map();
   private codexUsageRefreshInFlight = false;
@@ -1659,6 +1663,63 @@ export class WebServer extends EventEmitter {
           return muxName ? (this.mux.capturePaneText?.(muxName) ?? null) : null;
         },
       });
+      const transcript = (s: Session) => {
+        const format = getCli(s.mode)?.capabilities.transcript;
+        if (!isActivityFormat(format)) return;
+        const conversation =
+          format === 'claude-jsonl'
+            ? s.claudeSessionIdIsFirstHand
+              ? (s.claudeSessionId ?? s.id)
+              : s.id
+            : s.activityConversationId;
+        return {
+          id: s.id,
+          format,
+          conversation,
+          cwd: s.workingDir,
+          createdAt: s.createdAt,
+          env: s.getEnvOverridesForPersist(),
+        };
+      };
+      const notifyTokenLimit = async (origin: TaskOrigin) => {
+        const ws = await getWorkspace(origin.workspace);
+        if (!ws) return;
+        const note = await appendMessage(ws, {
+          channel: origin.channel,
+          thread: origin.thread,
+          author: { kind: 'system', id: 'conclave', name: 'Conclave' },
+          text: `**${THREAD_TOKEN_LIMIT}.** Raise or remove the limit in this thread to continue.`,
+        });
+        this.broadcast(SseEvent.ChatMessage, { workspace: ws.id, message: note });
+      };
+      const usage = createThreadTokenTracker({
+        session: (id) => {
+          const s = this.sessions.get(id);
+          return s && !s.remote && !s.docker && !s.adopt ? transcript(s) : undefined;
+        },
+        crossed: notifyTokenLimit,
+        interrupt: async (id, stillCurrent) => {
+          const s = this.sessions.get(id);
+          if (!s?.muxName || !s.isWorking) return false;
+          let sent = false;
+          await s
+            .performAuxiliaryInput(async () => {
+              if (!stillCurrent() || !s.isWorking || !s.muxName) return;
+              await promisify(execFile)('tmux', ['-L', this.mux.muxSocket, 'send-keys', '-t', s.muxName, 'C-c'], {
+                timeout: 5000,
+              });
+              sent = true;
+            })
+            .catch(() => {});
+          return sent;
+        },
+      });
+      this.app.addHook('onClose', usage.dispose);
+      const threadBudgetReached = (origin: TaskOrigin) => threadTokens(origin).reached;
+      rt.deps.threadBudgetReached = threadBudgetReached;
+      rt.deps.trackWorker = (id, origin, at) => usage.track(id, origin, at, true);
+      rt.deps.refreshThreadUsage = usage.refresh;
+      this.closeThreadTokenSession = usage.close;
       // Conclave chat (BRAINSTORM L step 4): agents get messages in their chat session, and
       // delegation shows up as threads in #tasks.
       const injectJson = async (url: string, payload: unknown) => {
@@ -1673,6 +1734,8 @@ export class WebServer extends EventEmitter {
         return json.data ?? {};
       };
       const chat = createChatService({
+        threadBudgetReached,
+        trackTurn: usage.track,
         start: async (ws, agent, prompt) => {
           // An agent whose first choice is a custom endpoint (e.g. OpenRouter through opencode) chats on it,
           // as its task workers do. shortcut: only the first entry; no fallback down the chain for chat.
@@ -1759,7 +1822,15 @@ export class WebServer extends EventEmitter {
       };
       registerAgentOrgRoutes(this.app, rt.deps, rt.monitor);
       this.chatIdleListener = (sessionId) => chat.notifyIdle(sessionId);
-      registerChatRoutes(this.app, chat, (e) => this.broadcast(SseEvent.ChatRead, e));
+      registerChatRoutes(
+        this.app,
+        chat,
+        (e) => this.broadcast(SseEvent.ChatRead, e),
+        async (origin, crossed) => {
+          if (crossed) await notifyTokenLimit(origin);
+          await tickDelegation(rt.deps);
+        }
+      );
       if (!this.testMode) {
         const sweepOrphans = async () => {
           const all = await listWorkspaces().catch(() => []);
@@ -1817,7 +1888,12 @@ export class WebServer extends EventEmitter {
         return this.sse.meetingViewer(viewer.clientId, viewer.username);
       };
       const activity = createMeetingActivity({
-        meeting: async (mid) => (parseLiveRoomId(mid) ? loadLiveRoom(mid, await listAgentTasks()) : getMeeting(mid)),
+        meeting: async (mid) => {
+          const scope = parseLiveRoomId(mid);
+          if (!scope) return getMeeting(mid);
+          const discussion = scope.thread ? chat.discussion({ ...scope, thread: scope.thread }) : undefined;
+          return loadLiveRoom(mid, await listAgentTasks(), discussion);
+        },
         workspace: getWorkspace,
         tasks: listAgentTasks,
         connected: (viewer) => !!meetingViewer(viewer),
@@ -1833,18 +1909,13 @@ export class WebServer extends EventEmitter {
           if (reply) this.sse.sendMeetingActivity(reply, payload);
         },
         session: (ws, agent, meeting) => {
-          const id = liveWorker(meeting, agent) ?? chat.sessionOf(ws.id, agent);
+          const scope = parseLiveRoomId(meeting.id);
+          const id = liveWorker(meeting, agent) ?? (scope && !scope.thread ? undefined : chat.sessionOf(ws.id, agent));
           const s = id && this.sessions.get(id);
           if (!s || s.remote || s.docker || s.adopt || s.paneExit) return;
-          const format = getCli(s.mode)?.capabilities.transcript;
-          if (!isActivityFormat(format)) return;
-          const conversation =
-            format === 'claude-jsonl'
-              ? s.claudeSessionIdIsFirstHand
-                ? (s.claudeSessionId ?? s.id)
-                : s.id
-              : s.activityConversationId;
-          const env = s.getEnvOverridesForPersist();
+          const source = transcript(s);
+          if (!source && !scope) return;
+          const { env, conversation } = source ?? {};
           const plan =
             !s.customModel &&
             !env?.CLAUDE_CONFIG_DIR &&
@@ -1857,20 +1928,13 @@ export class WebServer extends EventEmitter {
             id: s.id,
             identity: s.id + ':' + (conversation ?? ''),
             busy: s.isWorking,
+            harness: scope ? s.mode : undefined,
             model: s.displayModel?.model,
             context: s.contextUsedPercent,
             planRemaining: plan ? plan.remainingPct : undefined,
             needsApproval:
               s.screenBlocked || approvalInbox.listPending().some((a) => a.sessionId === s.id && a.kind !== 'idle'),
-            resolve: () =>
-              resolveActivitySource({
-                id: s.id,
-                format,
-                conversation,
-                cwd: s.workingDir,
-                createdAt: s.createdAt,
-                env,
-              }),
+            resolve: async () => (source ? resolveActivitySource(source) : undefined),
           };
         },
       });
@@ -2303,6 +2367,7 @@ export class WebServer extends EventEmitter {
     session?.markClosing(true);
 
     try {
+      if (killMux) await this.closeThreadTokenSession?.(sessionId).catch(() => {});
       await this._doCleanupSession(sessionId, killMux, reason);
     } finally {
       this.cleaningUp.delete(sessionId);

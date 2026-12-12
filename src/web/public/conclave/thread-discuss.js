@@ -1,34 +1,43 @@
 /**
  * @fileoverview Discuss in a thread (Live Room phase 6): the bar at the top of a channel thread. Start
  * picks a topic, the agents (in speaking order) and the rounds; the server's engine then hands out turns,
- * each one a reply in this thread (src/agents/thread-discussion.ts). While it runs the bar says whose turn
- * it is and offers Stop. Agent names render as text.
+ * followed by a single summary in the thread. While the agents talk, the bar shows progress and offers Stop.
  */
-import { html, useEffect, useState } from './vendor/htm-preact-standalone-3.1.1.js';
+import { html, useEffect, useRef, useState } from './vendor/htm-preact-standalone-3.1.1.js';
 import { api, errorText } from './api.js';
 
 const enc = encodeURIComponent;
 
-export function DiscussBar({ wsId, channel, thread, rootText, agentIds, agents, lead, seen }) {
+export function DiscussBar({ wsId, channel, thread, rootText, agentIds, agents, lead, seen, onWatch }) {
   const url = `api/workspaces/${enc(wsId)}/channels/${enc(channel)}/threads/${enc(thread)}/discussion`;
   const [d, setD] = useState(null);
   const [open, setOpen] = useState(false);
   const [err, setErr] = useState('');
+  const revision = useRef(0);
   const name = (id) => agents.get(id)?.name ?? id;
-  // Re-read whenever the thread moves (a turn posted, a note): no event of its own.
+  // Internal turns do not publish chat events, so poll progress while the thread panel is open.
   useEffect(() => {
+    if (channel.startsWith('dm-')) return;
     let stop = false;
-    api(url).then((r) => !stop && r.ok && setD(r.json.data));
+    const read = async () => {
+      const request = ++revision.current;
+      const r = await api(url);
+      if (!stop && r.ok && request === revision.current) setD(r.json.data);
+    };
+    read();
+    const timer = setInterval(read, 3000);
     return () => {
       stop = true;
+      clearInterval(timer);
     };
-  }, [url, seen]);
+  }, [url, channel, seen]);
   if (channel.startsWith('dm-')) return null;
   const running = d && d.phase !== 'ended';
   const stopIt = async () => {
     setErr('');
     const r = await api(url + '/stop', { method: 'POST' });
     if (!r.ok) return setErr(errorText(r, 'Could not stop it.'));
+    revision.current++;
     setD(r.json.data);
   };
   if (running)
@@ -40,13 +49,21 @@ export function DiscussBar({ wsId, channel, thread, rootText, agentIds, agents, 
           : `Round ${d.round} of ${d.rounds} · ${name(d.current)}'s turn`}
       </span>
       <span class="spacer"></span>
+      ${onWatch && html`<button type="button" class="btn small" onClick=${() => onWatch(d)}>Watch discussion</button>`}
       <button type="button" class="btn small" onClick=${stopIt}>Stop</button>
       ${err && html`<p class="live-error" role="alert">${err}</p>`}
     </div>`;
   return html`<div class="discuss-bar">
     ${!open
       ? html`<button type="button" class="btn small" onClick=${() => setOpen(true)}>Discuss</button>
-          <span class="meta">Agents take turns on a topic, right in this thread.</span>`
+          <span class="meta">
+            ${d?.endedReason && d.endedReason !== 'finished'
+              ? 'Discussion ended without a summary.'
+              : 'Agents discuss a topic and post one summary here.'}
+          </span>
+          ${d?.phase === 'ended' &&
+          onWatch &&
+          html`<button type="button" class="btn small" onClick=${() => onWatch(d)}>Watch recap</button>`}`
       : html`<${DiscussForm}
           rootText=${rootText}
           agentIds=${agentIds}
@@ -56,6 +73,7 @@ export function DiscussBar({ wsId, channel, thread, rootText, agentIds, agents, 
           onStart=${async (body) => {
             const r = await api(url, { method: 'POST', body });
             if (!r.ok) return errorText(r, 'Could not start the discussion.');
+            revision.current++;
             setD(r.json.data);
             setOpen(false);
             return '';
@@ -73,6 +91,7 @@ function DiscussForm({ rootText, agentIds, lead, name, onCancel, onStart }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const who = ordered.filter((a) => picked.has(a));
+  const summarizer = who.includes(lead) ? lead : who.at(-1);
   const ok = topic.trim() && who.length >= 2 && who.length <= 6;
   const submit = async (e) => {
     e.preventDefault();
@@ -105,7 +124,7 @@ function DiscussForm({ rootText, agentIds, lead, name, onCancel, onStart }) {
                 setPicked(next);
               }}
             />
-            ${name(a)}${a === lead ? ' (sums up)' : ''}</label
+            ${name(a)}${a === summarizer ? ' (sums up)' : ''}</label
           >`
       )}
     </fieldset>

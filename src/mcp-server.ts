@@ -659,12 +659,18 @@ const AGENT_TOOL_DEFINITIONS: ToolDefinition[] = [
     title: 'Post in the workspace chat',
     description:
       'Post a message in your workspace chat, which is where the user reads you (they do not see your ' +
-      'terminal). Use the channel and thread named in the message you are answering. Markdown is shown as text.',
+      'terminal). Use the channel and thread named in the message you are answering. Markdown supports paragraphs, ' +
+      'headings, lists, and fenced code blocks.',
     inputSchema: {
       type: 'object',
       properties: {
         channel: { type: 'string', maxLength: 44, description: 'e.g. "general", "tasks", or your DM "dm-<your id>"' },
         thread: { type: 'string', maxLength: 30, description: 'The thread id to reply in; omit for a new message' },
+        discussion_turn: {
+          type: 'string',
+          maxLength: 120,
+          description: 'The exact turn ID supplied in a Discuss prompt',
+        },
         text: { type: 'string', minLength: 1, maxLength: 8000 },
       },
       required: ['channel', 'text'],
@@ -1441,10 +1447,12 @@ export function createToolRunner(deps: ToolRunnerDeps) {
     },
     async post_message(args, signal) {
       const thread = readString(args, 'thread', { max: 30 });
+      const discussionTurn = readString(args, 'discussion_turn', { max: 120 });
       const body: Record<string, unknown> = {
         channel: readString(args, 'channel', { required: true, max: 44 }),
         text: readString(args, 'text', { required: true, max: 8000 }),
         ...(thread ? { thread } : {}),
+        ...(discussionTurn ? { discussionTurn } : {}),
       };
       return agentCall({ method: 'POST', path: '/api/agents/self/post', body }, signal);
     },

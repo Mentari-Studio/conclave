@@ -93,6 +93,9 @@ export class JsonlTail {
   private skipLine = false;
   private generation = 0;
   private anchor = Buffer.alloc(0);
+  more = false;
+
+  constructor(private readonly fromStart = false) {}
 
   async read(path: string) {
     const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -106,7 +109,7 @@ export class JsonlTail {
         rotated = !check.equals(this.anchor);
       }
       if (rotated) {
-        this.offset = Math.max(0, st.size - READ_BYTES);
+        this.offset = this.fromStart ? 0 : Math.max(0, st.size - READ_BYTES);
         this.skipLine = this.offset > 0;
         if (this.skipLine) {
           const before = Buffer.alloc(1);
@@ -119,6 +122,7 @@ export class JsonlTail {
         this.generation++;
       }
       const len = Math.min(READ_BYTES, st.size - this.offset);
+      this.more = st.size > this.offset + len;
       if (len <= 0) return [];
       const bytes = Buffer.alloc(len);
       const { bytesRead } = await handle.read(bytes, 0, len, this.offset);
@@ -145,17 +149,21 @@ export class JsonlTail {
   }
 }
 
-export function createActivityReader(source: ActivitySource, since: number) {
-  const tail = new JsonlTail();
+export function createActivityReader(source: ActivitySource, since: number, fromStart = false) {
+  const tail = new JsonlTail(fromStart);
   let db: Db | undefined;
   let file: string | undefined;
   let cursor = [since - 1, '', 0] as [number, string, number];
+  let moreSqliteRows = false;
   let closed = false;
   const closeDb = () => {
     db?.close();
     db = undefined;
   };
   return {
+    get more() {
+      return source.format === 'opencode-sqlite' ? moreSqliteRows : tail.more;
+    },
     async read() {
       if (closed) return [];
       if (source.format !== 'opencode-sqlite') {
@@ -213,6 +221,7 @@ export function createActivityReader(source: ActivitySource, since: number) {
           ...cursor,
           SQLITE_ROWS
         );
+      moreSqliteRows = rows.length === SQLITE_ROWS;
       return rows.flatMap((row) => {
         cursor = [Number(row.updated), String(row.source), Number(row.seq)];
         return openCodeRow(row)

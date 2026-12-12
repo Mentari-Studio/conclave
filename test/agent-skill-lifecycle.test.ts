@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -134,6 +134,66 @@ describe('curator + learn', () => {
 });
 
 describe('skill lifecycle routes', () => {
+  it('imports a pinned Skills.sh folder as a draft after validating all of its files', async () => {
+    const { app } = await createRouteTestHarness((a) => registerAgentSkillRoutes(a));
+    await createAgent({ id: 'link-import', name: 'Link import' });
+    await recordAgentSession('sess-link-import', { agentId: 'link-import', startedAt: 1, mode: 'claude' });
+    const revision = 'a'.repeat(40);
+    const treeSha = 'b'.repeat(40);
+    const folder = 'skills/docs';
+    const api = 'https://api.github.com/repos/example/skills';
+    const raw = `https://raw.githubusercontent.com/example/skills/${revision}/${folder}`;
+    const sourceUrl = `https://github.com/example/skills/blob/${revision}/${folder}/SKILL.md`;
+    const file = (path: string) => ({ path: `${folder}/${path}`, mode: '100644', type: 'blob', size: 80 });
+    let unsupported = true;
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      switch (url) {
+        case `${api}/commits/HEAD`:
+          return Response.json({ sha: revision, commit: { tree: { sha: treeSha } } });
+        case `${api}/git/trees/${treeSha}?recursive=1`:
+          return Response.json({
+            truncated: false,
+            tree: [file('SKILL.md'), file(unsupported ? 'assets/example.txt' : 'references/example.md')],
+          });
+        case `${raw}/SKILL.md`:
+          return new Response('---\nname: docs\ndescription: Write docs\nstatus: active\n---\nUse short examples.');
+        case `${raw}/references/example.md`:
+          return new Response('A short example.');
+        default:
+          throw new Error(`Unexpected request ${url}`);
+      }
+    });
+    try {
+      const url = '/api/agents/link-import/skills/import-link';
+      const payload = { url: 'https://skills.sh/example/skills/docs' };
+      const agentRequest = await app.inject({
+        method: 'POST',
+        url: '/api/agents/self/skills/import-link',
+        headers: { 'x-conclave-parent-session': 'sess-link-import' },
+        payload,
+      });
+      expect(agentRequest.statusCode).toBe(403);
+      const invalid = await app.inject({ method: 'POST', url, payload: { url: 'https://skills.sh.evil.test/a/b/c' } });
+      expect(invalid.statusCode).toBe(400);
+      expect(fetch).not.toHaveBeenCalled();
+
+      const refused = await app.inject({ method: 'POST', url, payload });
+      expect(refused.statusCode).toBe(400);
+      expect(refused.body).toContain('Unsupported skill file');
+      expect(await getSkill('link-import', 'docs')).toBeUndefined();
+
+      unsupported = false;
+      const imported = await app.inject({ method: 'POST', url, payload: { ...payload, shared: true } });
+      expect(imported.statusCode).toBe(200);
+      expect(imported.json().data).toMatchObject({ name: 'docs', status: 'draft', shared: true, sourceUrl });
+      expect(await getSkill('link-import', 'docs')).toMatchObject({ status: 'draft', sourceUrl });
+      expect(await readReferences(null, 'docs')).toEqual({ 'references/example.md': 'A short example.\n' });
+    } finally {
+      fetch.mockRestore();
+      await app.close();
+    }
+  });
+
   it('agents count uses and write their support files; humans alone revert, import and learn from a path', async () => {
     const { app } = await createRouteTestHarness((a) => {
       registerAgentKnowledgeRoutes(a);

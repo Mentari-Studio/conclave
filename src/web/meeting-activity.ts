@@ -4,6 +4,7 @@ import { type Task } from '../agents/task-store.js';
 import { safeText } from './meeting-activity-formats.js';
 import { createActivityReader, type ActivitySource } from './meeting-activity-readers.js';
 import { ActivityBuffer } from './meeting-activity-rules.js';
+import { matchesLiveRoomTask, parseLiveRoomId } from './live-room.js';
 
 export const ACTIVITY_LEASE_MS = 45_000;
 const READ_INTERVAL_MS = 2500;
@@ -25,6 +26,7 @@ interface ActivitySession {
   identity: string;
   busy: boolean;
   model?: string;
+  harness?: string;
   planRemaining?: number;
   context?: number;
   needsApproval?: boolean;
@@ -93,14 +95,15 @@ export function createMeetingActivity(deps: Deps) {
         feed.source = source;
       }
     }
-    if (!feed.reader) return;
-    const rows = await feed.reader.read().catch(() => undefined);
+    if (!feed.reader && !session.harness) return;
+    const rows = await feed.reader?.read().catch(() => undefined);
     if (!sweep(mid, room)) return;
     for (const { key, event } of rows ?? []) feed.buffer.add(key, event);
     const summary = feed.buffer.snapshot(session.busy && !!rows, now());
     return {
       ...summary,
       sessionId: session.id,
+      harness: session.harness,
       model: summary.model ?? safeText(session.model, 100),
       context: session.context ?? summary.context,
       planRemaining: session.planRemaining,
@@ -139,14 +142,16 @@ export function createMeetingActivity(deps: Deps) {
         changed[agent] = value ?? null;
       }
     }
+    const scope = parseLiveRoomId(mid);
     const tasks = (await deps.tasks())
-      .filter(
-        (t) =>
-          t.caseName === ws.caseName &&
-          ws.agents.includes(t.from) &&
-          ws.agents.includes(t.to) &&
-          (participants.includes(t.from) || participants.includes(t.to)) &&
-          (t.createdAt >= (meeting.startedAt ?? meeting.createdAt) || t.state === 'queued' || t.state === 'running')
+      .filter((t) =>
+        scope
+          ? matchesLiveRoomTask(scope, t)
+          : t.caseName === ws.caseName &&
+            ws.agents.includes(t.from) &&
+            ws.agents.includes(t.to) &&
+            (participants.includes(t.from) || participants.includes(t.to)) &&
+            (t.createdAt >= (meeting.startedAt ?? meeting.createdAt) || t.state === 'queued' || t.state === 'running')
       )
       .slice(0, 80)
       .map(({ id, from, to, state, title }) => ({ id, from, to, state, title: safeText(title, 180) }));
@@ -173,6 +178,7 @@ export function createMeetingActivity(deps: Deps) {
   };
 
   return {
+    meeting: deps.meeting,
     lease(meeting: Meeting, viewer: ActivityViewer, open: boolean, local?: LocalActivityViewer) {
       const mid = meeting.id;
       let room = rooms.get(mid);

@@ -55,6 +55,7 @@ export const MessageSchema = z
     /** Agent ids the message was delivered to (human messages only). */
     to: z.array(z.string()).max(50).optional(),
     taskId: z.string().max(60).optional(),
+    discussionSummary: z.literal(true).optional(),
     files: z.array(ChatFileSchema).max(10).optional(),
     /** Emoji → ids of the people who reacted with it. */
     reactions: z.record(z.string().max(34), z.array(z.string().max(64)).max(100)).optional(),
@@ -146,6 +147,7 @@ export interface AppendInput {
   text: string;
   to?: string[];
   taskId?: string;
+  discussionSummary?: true;
   files?: ChatMessage['files'];
   priority?: ChatMessage['priority'];
   requestAck?: boolean;

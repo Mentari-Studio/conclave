@@ -4,8 +4,9 @@
  * says who is working on what, who needs the user, how far the work is, and offers Stop all. Data: the
  * task list plus pending approvals, kept current by `agent:task` and `approval:*` events.
  */
-import { html, useEffect, useState } from './vendor/htm-preact-standalone-3.1.1.js';
-import { api } from './api.js';
+import { html, useEffect, useRef, useState } from './vendor/htm-preact-standalone-3.1.1.js';
+import { ActionDot } from './action-dot.js';
+import { api, errorText } from './api.js';
 import { subscribe } from './events.js';
 import { agentAvatar } from './wizard.js';
 import { parseTestOutput } from './meeting-screen-logic.js';
@@ -29,11 +30,14 @@ export const threadKey = (o) => `${o.workspace}:${o.channel}:${o.thread}`;
  * waiting on a human. Each agent shows its most urgent state; a task's sender with no task of its own
  * shows as waiting on the team while work is open.
  */
-export function threadSummaries(tasks, waiting = new Set()) {
+export function threadSummaries(tasks, waiting = new Set(), byChannel = false) {
   const byThread = new Map();
   for (const t of tasks) {
     if (!t.origin?.workspace || !t.origin.channel || !t.origin.thread) continue;
-    const key = threadKey(t.origin);
+    if (byChannel && !OPEN.has(t.state)) continue;
+    const key = byChannel
+      ? liveRoomId({ workspace: t.origin.workspace, channel: t.origin.channel })
+      : threadKey(t.origin);
     if (!byThread.has(key)) byThread.set(key, []);
     byThread.get(key).push(t);
   }
@@ -137,7 +141,7 @@ async function openPreview(workspace, path) {
 }
 
 /** The room id the server knows (src/web/live-room.ts `liveRoomId`). */
-export const liveRoomId = (o) => `live~${o.workspace}~${o.channel}~${o.thread}`;
+export const liveRoomId = (o) => `live~${o.workspace}~${o.channel}~${o.thread ?? '*'}`;
 
 /**
  * Pure: the session each agent is watched in. A worker's running task has a session of its own, which
@@ -202,7 +206,69 @@ export function useThreadLive() {
       offs.forEach((off) => off());
     };
   }, []);
-  return threadSummaries(tasks, waiting);
+  return { live: threadSummaries(tasks, waiting), channels: threadSummaries(tasks, waiting, true) };
+}
+
+export function ThreadTokenBudget({ workspace, channel, thread, canEdit }) {
+  const path = `api/workspaces/${encodeURIComponent(workspace)}/channels/${encodeURIComponent(channel)}/threads/${encodeURIComponent(thread)}/token-budget`;
+  const [usage, setUsage] = useState(null);
+  const [draft, setDraft] = useState(null);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const revision = useRef(0);
+  useEffect(() => {
+    let closed = false;
+    const read = async () => {
+      const started = revision.current;
+      const result = await api(path);
+      if (!closed && result.ok && started === revision.current) setUsage(result.json.data);
+    };
+    read();
+    const timer = setInterval(read, 8000);
+    return () => {
+      closed = true;
+      clearInterval(timer);
+    };
+  }, [path]);
+  if (!usage) return null;
+  const save = async (event) => {
+    event.preventDefault();
+    if (saving || draft === null) return;
+    ++revision.current;
+    setSaving(true);
+    setError('');
+    const result = await api(path, { method: 'PUT', body: { limit: draft === '' ? null : Number(draft) } });
+    ++revision.current;
+    setSaving(false);
+    if (!result.ok) return setError(errorText(result, 'Could not save the token limit.'));
+    setUsage(result.json.data);
+    setDraft(null);
+  };
+  return html`<details class="thread-token-budget">
+    <summary>
+      Tokens · ${usage.tokens.toLocaleString()} / ${usage.limit === null ? 'Unlimited' : usage.limit.toLocaleString()}
+      ${usage.reached && html`<strong> · Limit reached ${canEdit && html`<${ActionDot} />`}</strong>`}
+    </summary>
+    ${canEdit &&
+    html`<form class="thread-token-form" onSubmit=${save}>
+      <label for="thread-token-limit">Token limit</label>
+      <div class="field">
+        <input
+          id="thread-token-limit"
+          type="number"
+          min="1"
+          max=${Number.MAX_SAFE_INTEGER}
+          step="1"
+          placeholder="Unlimited"
+          value=${draft ?? usage.limit ?? ''}
+          onInput=${(event) => setDraft(event.currentTarget.value)}
+        />
+      </div>
+      <button class="btn small" disabled=${saving || draft === null}>Save</button>
+    </form>`}
+    <p class="meta">Usage follows engine reports. Work can exceed the limit before the next report.</p>
+    ${error && html`<p class="live-error" role="alert">${error}</p>`}
+  </details>`;
 }
 
 /** Cancels every open task of the thread, after the user confirms. Returns how many could not be cancelled. */
@@ -231,7 +297,9 @@ export function LiveCard({ summary, agents, onAgent, onWatch }) {
   };
   return html`<section class=${'live-card st-' + status} aria-label="Work in this thread">
     <header class="live-head">
-      <span class="live-badge" aria-hidden="true">${live ? '●' : failed ? '!' : '✓'}</span>
+      ${needs
+        ? html`<${ActionDot} />`
+        : html`<span class="live-badge" aria-hidden="true">${live ? '●' : failed ? '!' : '✓'}</span>`}
       <strong>${head}</strong>
       <span class="meta">
         · ${elapsed((endedAt ?? Date.now()) - startedAt)} · ${done}/${total} tasks
@@ -240,7 +308,14 @@ export function LiveCard({ summary, agents, onAgent, onWatch }) {
       <span class="live-space"></span>
       ${onWatch &&
       (live || needs) &&
-      html`<button type="button" class="btn small primary live-watch" onClick=${onWatch}>Watch live</button>`}
+      html`<button
+        type="button"
+        class="btn small primary live-watch"
+        aria-label=${needs ? 'Watch live, needs your approval' : undefined}
+        onClick=${onWatch}
+      >
+        Watch live
+      </button>`}
       ${open > 0 &&
       !asking &&
       html`<button type="button" class="btn small live-stop" onClick=${() => setAsking(true)}>Stop all</button>`}

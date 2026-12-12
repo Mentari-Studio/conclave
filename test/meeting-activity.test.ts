@@ -431,6 +431,50 @@ describe('activity rules and lifecycle', () => {
     sse.stop();
   });
 
+  it('reports live harness metadata while the transcript is still unavailable', async () => {
+    vi.useFakeTimers();
+    const meeting = {
+      id: 'live~workspace~general~thread',
+      workspace: 'workspace',
+      participants: ['ann'],
+      startedAt: 1,
+      state: 'running',
+    } as Meeting;
+    const viewer = { clientId: 'viewer', username: 'admin' };
+    const send = vi.fn();
+    const activity = createMeetingActivity({
+      meeting: async () => meeting,
+      workspace: async () => ({ id: 'workspace', agents: ['ann'] }) as Workspace,
+      tasks: async () => [],
+      session: () => ({
+        id: 'pane',
+        identity: 'pane',
+        busy: true,
+        harness: 'codex',
+        model: 'gpt-5.5',
+        planRemaining: 64,
+        resolve: async () => undefined,
+      }),
+      connected: () => true,
+      authorize: async () => true,
+      send,
+    });
+    try {
+      activity.lease(meeting, viewer, true);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(send).toHaveBeenCalledWith(
+        expect.objectContaining(viewer),
+        expect.objectContaining({
+          agents: {
+            ann: expect.objectContaining({ sessionId: 'pane', harness: 'codex', model: 'gpt-5.5', planRemaining: 64 }),
+          },
+        })
+      );
+    } finally {
+      activity.lease(meeting, viewer, false);
+    }
+  });
+
   it('isolates sensitive room activity to leased viewers and stops reading on expiry or disconnect', async () => {
     const path = join(dir, 'feed.jsonl');
     await writeFile(path, lines([{ type: 'user', timestamp: iso(10), message: { content: 'Room A' } }]));

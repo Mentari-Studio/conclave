@@ -177,7 +177,18 @@ function warnings(activity, waiting, delegated, stalled, long = true) {
  * top left, where it runs and how long the current step has taken at the top right, and what
  * the agent is doing centred along the top edge.
  */
-export function TileActivity({ activity, harness, live, visible, talking, waiting, delegated, stalled, actions }) {
+export function TileActivity({
+  activity,
+  harness,
+  live,
+  visible,
+  talking,
+  waiting,
+  delegated,
+  stalled,
+  actions,
+  showMissing = false,
+}) {
   const active = live ? activity?.active : undefined;
   const now = useNow(active?.at, visible);
   const doing = active ? toolLabel(active) : talking ? { label: 'Speaking', icon: 'talk' } : null;
@@ -185,7 +196,7 @@ export function TileActivity({ activity, harness, live, visible, talking, waitin
   const elapsed = active ? now - active.at : NaN;
   const plan = activity?.planRemaining != null ? Math.round(activity.planRemaining) : null;
   const flags = live ? warnings(activity, waiting, delegated, stalled, false) : [];
-  const model = activity?.model && modelLabel(activity.model);
+  const model = activity?.model ? modelLabel(activity.model) : showMissing ? 'Model —' : null;
   const tokens = activity?.tokens;
   const context = activity?.context != null ? Math.round(activity.context) : null;
   return html`<span class="tile-hud">
@@ -210,18 +221,20 @@ export function TileActivity({ activity, harness, live, visible, talking, waitin
       )}
     </span>
     <span class="hud-tr">
-      ${tokens != null &&
+      ${(tokens != null || showMissing) &&
       html`<${TileTip}
         wrap="tip-tokens"
         cls="hud-chip hud-tokens"
-        text=${`Tokens used: ${tokens.toLocaleString()}` + (context != null ? ` · Context ${context}% full` : '')}
-        >${compactCount(tokens)}<span class="hud-word">${'\u00a0'}tok</span><//
+        text=${tokens == null
+          ? 'Token usage unavailable'
+          : `Tokens used: ${tokens.toLocaleString()}` + (context != null ? ` · Context ${context}% full` : '')}
+        >${tokens == null ? '—' : compactCount(tokens)}<span class="hud-word">${'\u00a0'}tok</span><//
       >`}
-      ${plan != null &&
+      ${(plan != null || showMissing) &&
       html`<${TileTip}
         wrap="tip-plan"
         cls="hud-chip hud-plan"
-        text=${`Plan usage: ${plan}% left before the plan's limit`}
+        text=${plan == null ? 'Plan usage unavailable' : `Plan usage: ${plan}% left before the plan's limit`}
         ><span class="hud-word">Plan</span>
         <span class=${plan < 20 ? 'hud-bar low' : 'hud-bar'}><i style=${{ width: plan + '%' }}></i></span>${plan}%<//
       >`}
@@ -229,7 +242,10 @@ export function TileActivity({ activity, harness, live, visible, talking, waitin
       html`<span class="hud-row">
         <${TileTip}
           cls="hud-chip hud-agent"
-          text=${[harness && `Harness: ${capitalize(harness)}`, activity?.model && `Model: ${activity.model}`]
+          text=${[
+            harness && `Harness: ${capitalize(harness)}`,
+            activity?.model ? `Model: ${activity.model}` : showMissing ? 'Model unavailable' : '',
+          ]
             .filter(Boolean)
             .join(' · ')}
         >

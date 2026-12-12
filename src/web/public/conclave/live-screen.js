@@ -155,14 +155,16 @@ function TestRun({ call }) {
 }
 
 function TerminalPreview({ call, agent }) {
-  return html`<pre class="screen-term"><code><span class="term-prompt"><span class="term-user">${agent ||
-    'agent'}</span>:<span class="term-dir">~</span>$ </span><span class="term-cmd">${call.detail}</span>${call.output &&
-    '\n' + call.output}${call.end !== undefined &&
-    html` <span class="term-prompt"
-      ><span class="term-user">${agent || 'agent'}</span>:<span class="term-dir">~</span>$
-    </span>`}<span class="term-caret" aria-hidden="true"></span></code></pre>
-    ${!call.output &&
-    html`<p class="meta">${call.end === undefined ? 'Waiting for output…' : 'No output recorded.'}</p>`} `;
+  const output = call.output?.trimEnd();
+  const prompt = html`<span class="term-prompt"
+    ><span class="term-user">${agent || 'agent'}</span>:<span class="term-dir">~</span>${'$ '}</span
+  >`;
+  return html`<pre class="screen-term"><code>${prompt}<span class="term-cmd">${call.detail}</span>${output &&
+    '\n' + output}${call.end !== undefined && [
+      '\n',
+      prompt,
+    ]}<span class="term-caret" aria-hidden="true"></span></code></pre>
+    ${!output && html`<p class="meta">${call.end === undefined ? 'Waiting for output…' : 'No output recorded.'}</p>`} `;
 }
 
 const taskStatus = {
@@ -204,6 +206,7 @@ const HARNESS_POLL_MS = 1500;
  */
 function HarnessView({ session, title }) {
   const box = useRef(null);
+  const frame = useRef(null);
   const [state, setState] = useState('loading');
   useEffect(() => {
     let stop = false;
@@ -212,13 +215,17 @@ function HarnessView({ session, title }) {
     let last = '';
     const fit = () => {
       const el = term?.element;
-      if (!el || !box.current) return;
-      el.style.transform = '';
-      const scale = Math.min(
-        (box.current.clientWidth - 16) / el.offsetWidth,
-        (box.current.clientHeight - 16) / el.offsetHeight
-      );
-      el.style.transform = `scale(${Math.min(scale, 1.4)})`;
+      const viewport = box.current;
+      if (!el?.offsetWidth || !el.offsetHeight || !viewport || !frame.current) return;
+      const { offsetWidth: width, offsetHeight: height } = el;
+      const padding = getComputedStyle(viewport);
+      const availableWidth = viewport.clientWidth - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight);
+      const availableHeight =
+        viewport.clientHeight - parseFloat(padding.paddingTop) - parseFloat(padding.paddingBottom);
+      const scale = Math.max(0.85, Math.min(availableWidth / width, availableHeight / height, 1.4));
+      frame.current.style.width = `${Math.ceil(width * scale)}px`;
+      frame.current.style.height = `${Math.ceil(height * scale)}px`;
+      el.style.transform = `scale(${scale})`;
     };
     const tick = async () => {
       const r = await api(`api/sessions/${encodeURIComponent(session)}/terminal`);
@@ -242,7 +249,7 @@ function HarnessView({ session, title }) {
               fontSize: 13,
               theme: { background: '#0b1014' },
             });
-            term.open(box.current);
+            term.open(frame.current);
             term.textarea?.setAttribute('tabindex', '-1');
           } else if (term.cols !== cols || term.rows !== rows) {
             term.resize(cols, rows);
@@ -270,7 +277,9 @@ function HarnessView({ session, title }) {
     };
   }, [session]);
   return html`<div class="term-view">
-    <div class="harness-box" ref=${box} role="img" aria-label=${`Harness of ${title}, view only`}></div>
+    <div class="harness-box" ref=${box} role="region" tabindex="0" aria-label=${`Harness of ${title}, view only`}>
+      <div class="harness-frame" ref=${frame}></div>
+    </div>
     ${state === 'gone' && html`<p class="harness-note meta">The harness is not running.</p>`}
     <span class="term-readonly">View only</span>
   </div>`;
@@ -378,7 +387,7 @@ export function SharedScreen({ view, presenter, name, tasks, pinned, setPin, mot
     <div class="stage-head">
       ${presenter && html`<img class="stage-camera" src=${agentAvatar(presenter)} width="40" height="28" alt="" />`}
       <div class="screen-caption" role="status">
-        <strong>${kind === 'live' && title ? `${title} is presenting` : title || SCREEN_LABELS[kind]}</strong>
+        <strong>${title || SCREEN_LABELS[kind]}</strong>
         ${title && html`<span class="meta">${SCREEN_LABELS[kind]}</span>`}
       </div>
       ${tabs.length > 1 &&
@@ -396,22 +405,22 @@ export function SharedScreen({ view, presenter, name, tasks, pinned, setPin, mot
             </button>`
         )}
       </div>`}
-      <span class="spacer"></span>
       ${!ended &&
-      kind !== 'tasks' &&
-      html`<button
-        class="btn small"
-        onClick=${() => {
-          pinButton.current?.focus();
-          setPin({ kind: 'tasks' });
-        }}
-      >
-        Tasks
-      </button>`}
-      ${!ended &&
-      html`<button class="btn small" ref=${pinButton} onClick=${() => setPin(pinned ? null : view)}>
-        ${pinned ? 'Unpin' : 'Pin'}
-      </button>`}
+      html`<div class="screen-stage-controls">
+        ${kind !== 'tasks' &&
+        html`<button
+          class="btn small"
+          onClick=${() => {
+            pinButton.current?.focus();
+            setPin({ kind: 'tasks' });
+          }}
+        >
+          Tasks
+        </button>`}
+        <button class="btn small" ref=${pinButton} onClick=${() => setPin(pinned ? null : view)}>
+          ${pinned ? 'Unpin' : 'Pin'}
+        </button>
+      </div>`}
     </div>
     <${ScreenBody} view=${view} name=${name} tasks=${tasks} motion=${motion} />
     ${kind === 'live' &&

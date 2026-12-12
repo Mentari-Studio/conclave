@@ -8,6 +8,7 @@
  * Unread marks are per user, kept by the server (GET /api/reads, PUT /api/workspaces/:id/reads): per channel,
  * the time of the newest message the user has seen; the server's `lastTs` per channel is compared with it.
  */
+import { ActionDot, actionLabel, taskNeedsAction } from './action-dot.js';
 import { html, useEffect, useLayoutEffect, useRef, useState } from './vendor/htm-preact-standalone-3.1.1.js';
 import { api, errorText } from './api.js';
 import { NAV, clockOpts } from './pages.js';
@@ -18,7 +19,7 @@ import { WorkspaceLogo } from './workspace-logo.js';
 import { useDismiss, useMenu } from './page-controls.js';
 import { AgentPanel } from './agent-panel.js';
 import { SafetyNetPill } from './safety.js';
-import { LiveCard, threadKey, useThreadLive } from './thread-live.js';
+import { LiveCard, ThreadTokenBudget, liveRoomId, threadKey, useThreadLive } from './thread-live.js';
 import { LivePip, LiveRoom } from './live-room.js';
 import { DiscussBar } from './thread-discuss.js';
 import {
@@ -280,11 +281,43 @@ function Blocks({ blocks, agents, me }) {
 const LONG_CHARS = 1500;
 const LONG_LINES = 18;
 /** A message's text; a long one is cut with "Show more" (like Mattermost), emoji alone shows large. */
-export function Body({ text, agents, me }) {
-  const long = text.length > LONG_CHARS || text.split('\n').length > LONG_LINES;
+export function Body({ text, agents, me, compact = false }) {
+  const lines = text.split('\n').length;
+  const preview = compact && (text.length > 220 || lines > 6);
+  const box = useRef(null);
+  const content = useRef(null);
   const [open, setOpen] = useState(false);
-  const cls = 'msg-text' + (isJumbo(text) ? ' jumbo' : '') + (long && !open ? ' clamped' : '');
-  return html`<div class=${cls}><${Blocks} blocks=${textBlocks(text)} agents=${agents} me=${me} /></div>
+  const [overflows, setOverflows] = useState(false);
+  const long = preview ? overflows : text.length > LONG_CHARS || lines > LONG_LINES;
+  useEffect(() => {
+    if (!preview || open) return;
+    const measure = () => {
+      if (box.current) setOverflows(box.current.scrollHeight > box.current.clientHeight + 1);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(content.current);
+    return () => observer.disconnect();
+  }, [preview, open, text]);
+  const cls =
+    'msg-text' +
+    (isJumbo(text) ? ' jumbo' : '') +
+    (preview && !open ? ' msg-preview' : '') +
+    (long && !open ? ' clamped' : '');
+  const blocks = html`<${Blocks} blocks=${textBlocks(text)} agents=${agents} me=${me} />`;
+  return html`<div
+      class=${cls}
+      ref=${box}
+      onFocusCapture=${preview && !open
+        ? (e) => {
+            const bounds = box.current.getBoundingClientRect();
+            const focused = e.target.getBoundingClientRect();
+            if (focused.top < bounds.top || focused.bottom > bounds.bottom) setOpen(true);
+          }
+        : undefined}
+    >
+      ${preview ? html`<div ref=${content}>${blocks}</div>` : blocks}
+    </div>
     ${long &&
     html`<button type="button" class="linkish small show-more" aria-expanded=${open} onClick=${() => setOpen(!open)}>
       ${open ? 'Show less' : 'Show more'}
@@ -594,6 +627,31 @@ function MessageActions({ m, c, inThread, onEdit }) {
   const [open, setOpen] = useState(''); // '' | 'react' | 'more' | 'remind'
   const ref = useRef(null);
   useDismiss(!!open, ref, () => setOpen(''));
+  useLayoutEffect(() => {
+    const actions = ref.current;
+    const panel = open && actions?.closest('.live-thread-panel');
+    const menu = panel && actions.querySelector('.pop');
+    if (!menu) return;
+
+    const place = () => {
+      const anchor = actions.getBoundingClientRect();
+      const top = panel.getBoundingClientRect().top + panel.clientTop;
+      const limit = panel.clientHeight - menu.offsetHeight - 8;
+      const below = anchor.bottom - top + 4;
+      const above = anchor.top - top - menu.offsetHeight - 4;
+      const preferred = below <= limit ? below : above;
+      menu.style.setProperty('--live-message-menu-top', `${Math.max(8, Math.min(limit, preferred))}px`);
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(panel);
+    observer.observe(menu);
+    panel.addEventListener('scroll', place, true);
+    return () => {
+      observer.disconnect();
+      panel.removeEventListener('scroll', place, true);
+    };
+  }, [open]);
   const mine = m.author.kind === 'human' && m.author.id === c.me;
   const run = (fn) => () => {
     setOpen('');
@@ -790,9 +848,16 @@ function EditBox({ m, c, onDone }) {
 function AckBar({ m, c }) {
   const acks = m.acks ?? [];
   const mine = acks.includes(c.me);
+  const requested = !!c.me && !mine && (m.author.kind !== 'human' || m.author.id !== c.me);
   return html`<div class="ack-bar">
-    <button type="button" class=${'btn small' + (mine ? ' on' : '')} aria-pressed=${mine} onClick=${() => c.ack(m)}>
-      ✓ ${mine ? 'Acknowledged' : 'Acknowledge'}
+    <button
+      type="button"
+      class=${'btn small' + (mine ? ' on' : '')}
+      aria-pressed=${mine}
+      aria-label=${requested ? 'Acknowledge, requested' : undefined}
+      onClick=${() => c.ack(m)}
+    >
+      ✓ ${mine ? 'Acknowledged' : 'Acknowledge'} ${requested && html`<${ActionDot} />`}
     </button>
     ${acks.length > 0 && html`<span class="meta" title=${acks.join(', ')}>${acks.length} acknowledged</span>`}
   </div>`;
@@ -850,8 +915,12 @@ function Message({ m, c, inThread, grouped, root }) {
         : isEditing
           ? html`<${EditBox} m=${m} c=${c} onDone=${endEdit} />`
           : m.text &&
-            html`<${Body} text=${m.text} agents=${c.agents} me=${c.me} />${m.editedAt && html`<${Edited} m=${m} />`}
-              <${LinkCard} text=${m.text} />`}
+            html`<${Body}
+                text=${m.text}
+                agents=${c.agents}
+                me=${c.me}
+                compact=${inThread && !m.discussionSummary}
+              />${m.editedAt && html`<${Edited} m=${m} />`} <${LinkCard} text=${m.text} />`}
       ${m.files?.length > 0 && html`<${Files} m=${m} c=${c} />`}
       ${m.requestAck && !m.deleted && html`<${AckBar} m=${m} c=${c} />`}
       <${Reactions} m=${m} c=${c} />
@@ -1285,13 +1354,15 @@ function Composer({
     () => (draftKey && (localDraft(draftKey) || prefsCache?.drafts?.[draftKey]?.text)) || ''
   );
   const seeded = useRef(!!prefsCache);
+  const pendingDraft = useRef(null);
   useEffect(() => {
     if (seeded.current || !prefs || !draftKey) return;
     seeded.current = true;
     const t = prefs.drafts?.[draftKey]?.text;
     if (t && !text) setText(t);
   }, [prefs]);
-  useEffect(() => {
+  useLayoutEffect(() => {
+    pendingDraft.current = null;
     if (!draftKey) return;
     try {
       localStorage.removeItem(DRAFT_PREFIX + draftKey);
@@ -1299,9 +1370,20 @@ function Composer({
       /* storage blocked */
     }
     if ((prefsCache?.drafts?.[draftKey]?.text ?? '') === text) return;
-    const t = setTimeout(() => saveDraft(draftKey, text), 800);
+    pendingDraft.current = { key: draftKey, text };
+    const t = setTimeout(() => {
+      pendingDraft.current = null;
+      void saveDraft(draftKey, text);
+    }, 800);
     return () => clearTimeout(t);
-  }, [text]);
+  }, [draftKey, text]);
+  useLayoutEffect(
+    () => () => {
+      const draft = pendingDraft.current;
+      if (draft) void saveDraft(draft.key, draft.text);
+    },
+    []
+  );
   const [files, setFiles] = useState([]); // { key, name, label, progress?, error? }
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -2329,15 +2411,20 @@ const SLASH_HELP = [
   ['/help', 'this list'],
 ];
 
-function SidePanel({ title, sub, onClose, wide, onWide, cls = '', children }) {
+const NO_ROOM_TASKS = Object.freeze([]);
+const PlainThread = ({ children }) => children;
+
+export function SidePanel({ title, sub, onClose, closeRef, wide, onWide, actions, cls = '', children }) {
+  if (cls === 'is-live') return html`<aside class="chat-thread is-live" aria-label="Live Room">${children}</aside>`;
   return html`<aside class=${'chat-thread ' + cls} aria-labelledby="side-title">
     <header class="chat-head">
       <h2 id="side-title">${title}</h2>
       ${sub && html`<span class="meta side-sub">${sub}</span>`}
       <span class="spacer"></span>
+      ${actions}
       ${onWide &&
       html`<button
-        class="icon-btn"
+        class="icon-btn thread-width-toggle"
         onClick=${onWide}
         aria-pressed=${!!wide}
         aria-label=${wide ? 'Back to side panel' : 'Open full width'}
@@ -2345,7 +2432,9 @@ function SidePanel({ title, sub, onClose, wide, onWide, cls = '', children }) {
       >
         ${wide ? '⇥' : '⤢'}
       </button>`}
-      <button class="icon-btn" onClick=${onClose} aria-label=${'Close ' + title} title="Close">×</button>
+      <button class="icon-btn" ref=${closeRef} onClick=${onClose} aria-label=${'Close ' + title} title="Close">
+        ×
+      </button>
     </header>
     ${children}
   </aside>`;
@@ -2622,13 +2711,21 @@ function PinBar({ pins, onJump, onList }) {
 
 /** The 44px global header every signed-in page shares: brand, an optional centre (the search), help and you. */
 /** Phones hide the workspace bar; this menu carries its global entries instead. */
-function PhoneNav() {
+function PhoneNav({ badges = {} }) {
+  const waiting = Object.values(badges).reduce((n, count) => n + count, 0);
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   useDismiss(open, ref, () => setOpen(false));
   const cur = currentPath();
   return html`<div class="g-phone" ref=${ref}>
-    <button class="g-phone-btn" aria-expanded=${open} aria-label="Menu" onClick=${() => setOpen(!open)}>☰</button>
+    <button
+      class="g-phone-btn"
+      aria-expanded=${open}
+      aria-label=${actionLabel('Menu', waiting)}
+      onClick=${() => setOpen(!open)}
+    >
+      ☰ ${waiting > 0 && html`<${ActionDot} />`}
+    </button>
     ${open &&
     html`<nav class="g-phone-menu" aria-label="Menu">
       ${[
@@ -2641,12 +2738,13 @@ function PhoneNav() {
           html`<a
             key=${p}
             href=${BASE + p.slice(1)}
+            aria-label=${actionLabel(label, badges[p])}
             aria-current=${cur === p || (p !== '/home' && cur.startsWith(p + '/')) ? 'page' : undefined}
             onClick=${(e) => {
               setOpen(false);
               link(p)(e);
             }}
-            >${label}</a
+            >${label} ${badges[p] > 0 && html`<${ActionDot} />`}</a
           >`
       )}
     </nav>`}
@@ -2793,7 +2891,7 @@ function AnnouncementBar() {
 
 export function GlobalHeader({ me, shell, children }) {
   return html`<header class="g-head">
-      <${PhoneNav} />
+      <${PhoneNav} badges=${shell?.badges} />
       <a class="g-brand" href=${BASE + 'home'} onClick=${link('/home')}
         ><img src="conclave/logo.png" alt="" width="22" height="22" />Con<span>clave</span></a
       >
@@ -2807,41 +2905,67 @@ export function GlobalHeader({ me, shell, children }) {
     <${AnnouncementBar} />`;
 }
 
-/** Counts for the bar's global entries: approvals waiting (Activity), failed tasks (Task board), skills
- * waiting for OK (Skills). Approvals are polled; tasks follow their event; skills load once per mount. */
-function useNavBadges(admin = true) {
-  const [b, setB] = useState({});
+const EMPTY_BADGES = Object.freeze({});
+
+/** One source for the desktop rail, mobile menu, and links to outstanding actions. */
+export function useNavBadges(user, admin) {
+  const [state, setState] = useState(null);
   useEffect(() => {
-    if (!admin) return; // a member has none of these pages
+    if (!user || !admin) return;
     let live = true;
-    const set = (k, v) => live && setB((x) => (x[k] === v ? x : { ...x, [k]: v }));
-    // Activity: approvals waiting plus reminders that are due.
-    const appr = () =>
-      Promise.all([api('api/approvals'), api('api/me/reminders')]).then(([a, r]) => {
-        const n = a.ok ? (a.json.data.approvals ?? []).filter((x) => x.kind !== 'idle').length : 0;
-        const due = r.ok ? r.json.data.filter((x) => x.due <= Date.now()).length : 0;
-        set('/activity', n + due);
+    const requests = new Map();
+    const update = async (key, load) => {
+      const request = Symbol();
+      requests.set(key, request);
+      const count = await load();
+      if (!live || requests.get(key) !== request || count === undefined) return;
+      setState((old) => {
+        const previous = old?.user === user ? old.badges : EMPTY_BADGES;
+        return previous[key] === count ? old : { user, badges: { ...previous, [key]: count } };
+      });
+    };
+    const activity = () =>
+      update('/activity', async () => {
+        const [a, r] = await Promise.all([api('api/approvals'), api('api/me/reminders')]);
+        if (a.ok && r.ok)
+          return (
+            (a.json.data.approvals ?? []).filter((item) => item.kind !== 'idle').length +
+            r.json.data.filter((item) => item.due <= Date.now()).length
+          );
       });
     const tasks = () =>
-      api('api/tasks').then((r) => r.ok && set('/tasks', r.json.data.filter((t) => t.state === 'failed').length));
-    appr();
-    tasks();
-    api('api/agents').then(async (r) => {
-      if (!r.ok) return;
-      const lists = await Promise.all(r.json.data.map((a) => api(`api/agents/${enc(a.id)}/skills`)));
-      const drafts = new Set();
-      for (const l of lists) if (l.ok) for (const s of l.json.data) if (s.status === 'draft') drafts.add(s.name);
-      set('/skills', drafts.size);
-    });
-    const t = setInterval(appr, 10000);
-    const off = subscribe('agent:task', tasks);
+      update('/tasks', async () => {
+        const r = await api('api/tasks');
+        if (r.ok) return r.json.data.filter(taskNeedsAction).length;
+      });
+    const skills = () =>
+      update('/skills', async () => {
+        const r = await api('api/agents/skills/waiting-count');
+        if (r.ok) return r.json.data;
+      });
+    const refresh = () => {
+      void activity();
+      void skills();
+    };
+    refresh();
+    void tasks();
+    const timer = setInterval(refresh, 10_000);
+    const off = [
+      subscribe('agent:task', tasks),
+      subscribe('approval:pending', activity),
+      subscribe('approval:resolved', activity),
+    ];
+    window.addEventListener('conclave:skills-changed', skills);
+    window.addEventListener('conclave:reminders-changed', activity);
     return () => {
       live = false;
-      clearInterval(t);
-      off();
+      clearInterval(timer);
+      off.forEach((fn) => fn());
+      window.removeEventListener('conclave:skills-changed', skills);
+      window.removeEventListener('conclave:reminders-changed', activity);
     };
-  }, []);
-  return b;
+  }, [user, admin]);
+  return admin && state?.user === user ? state.badges : EMPTY_BADGES;
 }
 
 /** True when a workspace has a channel or DM with a message newer than this device's read mark. */
@@ -2910,12 +3034,12 @@ function RailLink({ p, label, d, badges, path, short }) {
       href=${BASE + p.slice(1)}
       onClick=${link(p)}
       aria-current=${on ? 'page' : undefined}
-      aria-label=${label + (n ? `, ${n} waiting` : '')}
+      aria-label=${actionLabel(label, n)}
       title=${label}
     >
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d=${d} /></svg>
       <span class="team-nav-label">${short || label}</span>
-      ${n > 0 && html`<span class="team-count" aria-hidden="true">${n > 99 ? '99+' : n}</span>`}
+      ${n > 0 && html`<${ActionDot} />`}
     </a>
   </li>`;
 }
@@ -2943,9 +3067,10 @@ function rememberRail(list) {
   }
 }
 
-export function TeamBar({ id, path = '', admin = true }) {
+export function TeamBar({ id, path = '', admin = true, badges = {} }) {
   useReadMarks();
-  const badges = useNavBadges(admin);
+  const more = NAV.filter(([p]) => !RAIL_PRIMARY.has(p) && p !== '/settings');
+  const moreWaiting = more.reduce((n, [p]) => n + (badges[p] ?? 0), 0);
   const prefs = usePrefs();
   const [list, setList] = useState(cachedRail);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -3093,14 +3218,11 @@ export function TeamBar({ id, path = '', admin = true }) {
         <button
           type="button"
           class=${'team-nav-item' +
-          (moreOpen ||
-          NAV.some(([p]) => !RAIL_PRIMARY.has(p) && p !== '/settings' && (path === p || path.startsWith(p + '/')))
-            ? ' on'
-            : '')}
+          (moreOpen || more.some(([p]) => path === p || path.startsWith(p + '/')) ? ' on' : '')}
           aria-haspopup="menu"
           aria-expanded=${moreOpen}
-          aria-label="More tools"
-          title="More tools"
+          aria-label=${actionLabel('More tools', moreWaiting)}
+          title=${actionLabel('More tools', moreWaiting)}
           onClick=${(e) => {
             if (!moreOpen) {
               const r = e.currentTarget.getBoundingClientRect();
@@ -3115,6 +3237,7 @@ export function TeamBar({ id, path = '', admin = true }) {
             <circle cx="19" cy="12" r="1.5" />
           </svg>
           <span class="team-nav-label">More</span>
+          ${moreWaiting > 0 && html`<${ActionDot} />`}
         </button>
         ${moreOpen &&
         html`<div
@@ -3123,11 +3246,12 @@ export function TeamBar({ id, path = '', admin = true }) {
           aria-label="More tools"
           style=${{ position: 'fixed', top: `${morePos.top}px`, left: `${morePos.left}px` }}
         >
-          ${NAV.filter(([p]) => !RAIL_PRIMARY.has(p) && p !== '/settings').map(
+          ${more.map(
             ([p, label, d]) =>
               html`<a
                 key=${p}
                 role="menuitem"
+                aria-label=${actionLabel(label, badges[p])}
                 class=${path === p || path.startsWith(p + '/') ? 'on' : ''}
                 href=${BASE + p.slice(1)}
                 onClick=${(e) => {
@@ -3136,7 +3260,7 @@ export function TeamBar({ id, path = '', admin = true }) {
                 }}
               >
                 <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d=${d} /></svg>
-                <span>${label}</span>
+                <span>${label}</span> ${badges[p] > 0 && html`<${ActionDot} />`}
               </a>`
           )}
         </div>`}
@@ -3634,7 +3758,7 @@ function Switcher({ items, onPick, onClose }) {
 
 export function ChatPage({ id, channel, me, shell, view }) {
   useCustomEmoji(); // re-render messages and reactions once the list arrives or changes
-  const live = useThreadLive(); // Live Room: the work each thread started
+  const { live, channels: channelRooms } = useThreadLive();
   const [ws, setWs] = useState(null);
   const [lists, setLists] = useState({ channels: [], dms: [], lastTs: {} });
   const [agents, setAgents] = useState(new Map());
@@ -3770,7 +3894,19 @@ export function ChatPage({ id, channel, me, shell, view }) {
   listsRef.current = lists;
   const thread = side?.kind === 'thread' ? side.id : null;
   // Live Room: the thread panel watches the thread's work while it has any (closing it only stops watching).
-  const roomSummary = side?.live && thread ? live.get(threadKey({ workspace: id, channel, thread })) : undefined;
+  const roomSummary =
+    side?.live && thread
+      ? (live.get(threadKey({ workspace: id, channel, thread })) ??
+        (side.discussion && {
+          tasks: NO_ROOM_TASKS,
+          startedAt: side.discussion.startedAt,
+          live: true,
+        }))
+      : undefined;
+  const watchingChannel = side?.kind === 'channel-live';
+  const viewingLive = !!roomSummary || watchingChannel;
+  const ThreadLayout = roomSummary ? LiveRoom : PlainThread;
+  const channelRoom = channelRooms.get(liveRoomId({ workspace: id, channel }));
   // Live Room phase 5: leaving the room (closing it, another thread, another channel) leaves a mini room.
   // shortcut: it lives in this page, so leaving the chat for another page drops it; lift it to the shell then.
   const [pip, setPip] = useState(null); // { channel, thread }
@@ -3905,7 +4041,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
     setSide((s) =>
       s?.keep
         ? { ...s, keep: false }
-        : ['thread', 'pins', 'files', 'notes', 'agent', 'info'].includes(s?.kind)
+        : ['thread', 'channel-live', 'pins', 'files', 'notes', 'agent', 'info'].includes(s?.kind)
           ? null
           : s
     );
@@ -4233,6 +4369,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
     },
     remind: async (m, due) => {
       const r = await api('api/me/reminders', { method: 'POST', body: { ws: id, channel: m.channel, id: m.id, due } });
+      if (r.ok) window.dispatchEvent(new Event('conclave:reminders-changed'));
       toast(
         r.ok
           ? `I'll remind you ${new Date(due).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit', ...clockOpts() })} (in Activity)`
@@ -4386,6 +4523,8 @@ export function ChatPage({ id, channel, me, shell, view }) {
         class=${(x === channel ? 'on' : '') + (isUnread(x) && !muted(x) ? ' unread' : '')}
       >
         ${extra}<span class="grow">${label}</span>
+        ${channelRooms.get(liveRoomId({ workspace: id, channel: x }))?.needs &&
+        html`<span class="action-dot" role="img" aria-label="Needs your approval"></span>`}
         ${muted(x) && html`<span class="side-meta" aria-label="muted" title="Muted">🔕</span>`}
         ${meta && html`<span class="side-meta">${meta}</span>`}
         ${unread[x] > 0 &&
@@ -4596,6 +4735,84 @@ export function ChatPage({ id, channel, me, shell, view }) {
       <p>This channel is no longer available in this workspace.</p>
       <a class="btn" href=${href('general')} onClick=${go('general')} style="align-self:flex-start">Open #general</a>
     </main>`;
+  const threadControls = () =>
+    html`${!threadMsgs[0]?.taskId &&
+    html`<${DiscussBar}
+      key=${'d-' + thread}
+      wsId=${id}
+      channel=${channel}
+      thread=${thread}
+      rootText=${threadMsgs[0]?.text}
+      agentIds=${ws.agents}
+      agents=${agents}
+      lead=${ws.lead}
+      seen=${threadMsgs.length}
+      onWatch=${(discussion) => setSide({ kind: 'thread', id: thread, live: true, discussion })}
+    />`}
+    ${thread &&
+    threadMsgs.length > 0 &&
+    html`<${ThreadTokenBudget}
+      key=${'tokens-' + thread}
+      workspace=${id}
+      channel=${channel}
+      thread=${thread}
+      canEdit=${amAdmin}
+    />`}`;
+  const renderThread = ({ noteTo, clearNote, onPublished, inlineControls = true } = {}) =>
+    html`${inlineControls && threadControls()}
+      <${MessageList} messages=${threadMsgs} c=${c} inThread=${true} label="Thread messages" rootDivider=${true} />
+      <${Composer}
+        id="compose-thread"
+        key=${'t-' + thread + (noteTo ? '/note/' + noteTo : '')}
+        draftKey=${draftPrefix(id) + channel + ':' + thread + (noteTo ? ':note:' + noteTo : '')}
+        onEditLast=${noteTo
+          ? undefined
+          : () => {
+              const last = [...threadMsgs]
+                .reverse()
+                .find((m) => !m.deleted && m.author.kind === 'human' && m.author.id === meName);
+              if (last) setEditId(last.id);
+            }}
+        placeholder=${noteTo
+          ? 'Write a private note…'
+          : channel === 'tasks'
+            ? `Your reply goes to ${taskWorker ? (agents.get(taskWorker)?.name ?? taskWorker) : 'the worker'} as an instruction…`
+            : 'Reply to thread…'}
+        wsId=${id}
+        agents=${agents}
+        channels=${lists.channels.map((x) => x.id)}
+        onSend=${async (text, files, o) => {
+          if (noteTo) {
+            return api(`${base}/channels/${enc('dm-' + noteTo)}/messages`, {
+              method: 'POST',
+              body: {
+                text: `${text}\n\nAbout this thread: ${c.linkTo({ channel, id: thread })}`,
+                ...(files.length ? { files } : {}),
+                ...o,
+              },
+            });
+          }
+          const r = await post({ text, thread, ...(files.length ? { files } : {}), ...o });
+          if (r.ok && !o.at) onPublished?.(text);
+          if (r.ok && alsoSend && !dm && !o.at) {
+            const root = firstLine(threadMsgs[0]?.text ?? '').slice(0, 120);
+            await post({ text: `> ${threadMsgs[0]?.author.name ?? ''}: ${root}\n\n${text}` });
+          }
+          return r;
+        }}
+      >
+        ${noteTo &&
+        html`<p class="live-thread-note meta">
+          Private note to <strong>${agents.get(noteTo)?.name ?? noteTo}</strong>
+          <button class="linkish" type="button" onClick=${clearNote}>Back to thread reply</button>
+        </p>`}
+        ${!dm &&
+        !noteTo &&
+        html`<label class="also-send">
+          <input type="checkbox" checked=${alsoSend} onChange=${(e) => setAlsoSend(e.currentTarget.checked)} />
+          Also send to #${channel}
+        </label>`}
+      <//>`;
   const isFav = favs.includes(channel);
   return html`<div class="ws-shell">
     <${GlobalHeader} me=${me} shell=${shell}>
@@ -4655,12 +4872,12 @@ export function ChatPage({ id, channel, me, shell, view }) {
       </button>
     <//>
     <div class="ws-body">
-      <${TeamBar} id=${id} admin=${amAdmin} />
+      <${TeamBar} id=${id} admin=${amAdmin} badges=${shell?.badges} />
       <div
         class=${'chat' +
         (side && !CH_VIEWS.has(side.kind) ? ' with-thread' : '') +
-        (side && (threadWide || FULL_VIEWS.has(side.kind)) ? ' thread-wide' : '') +
-        (roomSummary ? ' with-live' : '') +
+        (side && (viewingLive || threadWide || FULL_VIEWS.has(side.kind)) ? ' thread-wide' : '') +
+        (viewingLive ? ' with-live' : '') +
         (menu ? ' menu-open' : '')}
         style=${gridVars}
       >
@@ -5028,6 +5245,15 @@ export function ChatPage({ id, channel, me, shell, view }) {
                 </span>
                 <span class="spacer"></span>
                 ${!dm &&
+                html`<button
+                  type="button"
+                  class="btn small"
+                  aria-label=${channelRoom?.needs ? 'Watch all, needs your approval' : undefined}
+                  onClick=${() => setSide({ kind: 'channel-live' })}
+                >
+                  Watch all ${channelRoom?.needs && html`<${ActionDot} />`}
+                </button>`}
+                ${!dm &&
                 amAdmin &&
                 html`<a
                   class="head-count"
@@ -5327,6 +5553,40 @@ export function ChatPage({ id, channel, me, shell, view }) {
         />`}
         ${side?.kind === 'agent' &&
         html`<${AgentPanel} wsId=${id} ws=${ws} agentId=${side.id} agents=${agents} onClose=${() => setSide(null)} />`}
+        ${watchingChannel &&
+        html`<${SidePanel} title="Live Room" sub=${title} cls="is-live" onClose=${() => setSide(null)}>
+          ${channelRoom
+            ? html`<${LiveRoom}
+                key=${channel}
+                origin=${{ workspace: id, channel }}
+                summary=${channelRoom}
+                agents=${agents}
+                workspace=${ws}
+                topic=${title}
+                me=${me}
+                profile=${shell?.profile}
+                avatarUrl=${shell?.avatarUrl}
+                onClose=${() => setSide(null)}
+              >
+                <ul class="live-agents live-channel-tasks" aria-label="Active work across threads">
+                  ${channelRoom.tasks.map(
+                    (task) =>
+                      html`<li class="live-agent" key=${task.id}>
+                        <button type="button" class="linkish" onClick=${() => c.onWatch(task.origin.thread)}>
+                          ${task.title}
+                        </button>
+                        <span class="meta">${agents.get(task.to)?.name ?? task.to}</span>
+                      </li>`
+                  )}
+                </ul>
+              <//>`
+            : html`<header class="chat-head">
+                  <h2>Live Room</h2>
+                  <span class="spacer"></span>
+                  <button class="icon-btn" onClick=${() => setSide(null)} aria-label="Close Live Room">×</button>
+                </header>
+                <p class="live-room-empty">No active work in this channel.</p>`}
+        <//>`}
         ${side?.kind === 'thread' &&
         html`<${SidePanel}
           title=${roomSummary ? 'Live Room' : 'Thread'}
@@ -5336,57 +5596,24 @@ export function ChatPage({ id, channel, me, shell, view }) {
           wide=${threadWide}
           onWide=${() => setThreadWide(!threadWide)}
         >
-          ${roomSummary &&
-          html`<${LiveRoom}
+          <${ThreadLayout}
             key=${thread}
             origin=${{ workspace: id, channel, thread }}
             summary=${roomSummary}
             agents=${agents}
-            link=${c.linkTo({ channel, id: thread })}
-          />`}
-          ${!threadMsgs[0]?.taskId &&
-          html`<${DiscussBar}
-            key=${'d-' + thread}
-            wsId=${id}
-            channel=${channel}
-            thread=${thread}
-            rootText=${threadMsgs[0]?.text}
-            agentIds=${ws.agents}
-            agents=${agents}
-            lead=${ws.lead}
-            seen=${threadMsgs.length}
-          />`}
-          <${MessageList} messages=${threadMsgs} c=${c} inThread=${true} label="Thread messages" rootDivider=${true} />
-          <${Composer}
-            id="compose-thread"
-            key=${'t-' + thread}
-            draftKey=${draftPrefix(id) + channel + ':' + thread}
-            onEditLast=${() => {
-              const last = [...threadMsgs]
-                .reverse()
-                .find((m) => !m.deleted && m.author.kind === 'human' && m.author.id === meName);
-              if (last) setEditId(last.id);
-            }}
-            placeholder=${channel === 'tasks'
-              ? `Your reply goes to ${taskWorker ? (agents.get(taskWorker)?.name ?? taskWorker) : 'the worker'} as an instruction…`
-              : 'Reply to thread…'}
-            wsId=${id}
-            agents=${agents}
-            channels=${lists.channels.map((x) => x.id)}
-            onSend=${async (text, files, o) => {
-              const r = await post({ text, thread, ...(files.length ? { files } : {}), ...o });
-              if (r.ok && alsoSend && !dm && !o.at) {
-                const root = firstLine(threadMsgs[0]?.text ?? '').slice(0, 120);
-                await post({ text: `> ${threadMsgs[0]?.author.name ?? ''}: ${root}\n\n${text}` });
-              }
-              return r;
-            }}
+            messages=${threadMsgs}
+            workspace=${ws}
+            topic=${firstLine(threadMsgs[0]?.text ?? '') || title}
+            threadSubtitle=${title}
+            me=${me}
+            profile=${shell?.profile}
+            avatarUrl=${shell?.avatarUrl}
+            onClose=${() => setSide(null)}
+            initialDiscussion=${side.discussion}
+            renderThread=${renderThread}
+            threadControls=${threadControls}
           >
-            ${!dm &&
-            html`<label class="also-send">
-              <input type="checkbox" checked=${alsoSend} onChange=${(e) => setAlsoSend(e.currentTarget.checked)} />
-              Also send to #${channel}
-            </label>`}
+            ${roomSummary ? null : renderThread()}
           <//>
         <//>`}
         ${side?.kind === 'search' &&

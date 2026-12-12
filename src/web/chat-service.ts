@@ -17,11 +17,13 @@
  * fresh chat session; persist it if conversations must survive restarts.
  */
 
-import { getAgent, type AgentProfile as Agent } from '../agents/agent-store.js';
+import { AgentStoreError, getAgent, type AgentProfile as Agent } from '../agents/agent-store.js';
 import {
   appendMessage,
   dmChannel,
   hasBroadMention,
+  MAX_MESSAGE_CHARS,
+  newMessageId,
   parseMentions,
   readThread,
   taskThreadRoot,
@@ -30,9 +32,11 @@ import {
 } from '../agents/chat-store.js';
 import { onHumanMessage } from '../agents/chat-access.js';
 import { getTask, listTasks, TERMINAL, type Task, type TaskOrigin } from '../agents/task-store.js';
+import { THREAD_TOKEN_LIMIT } from '../agents/thread-tokens.js';
 import { endedThreadTasks, recapText } from '../agents/thread-recap.js';
 import {
   discussionKey,
+  discussionTurnId,
   endDiscussion,
   nextTurn,
   startDiscussion,
@@ -44,8 +48,11 @@ import { workspaceForCase, type Workspace } from '../agents/workspace-store.js';
 import { ORG_ROOT } from '../agents/org-store.js';
 import { deleteDoc, getDoc, putDoc } from '../agents/conclave-db.js';
 import { isSensitiveFreeTierFile, sanitizeTextForFreeTier } from '../agents/free-providers.js';
+import { redactSecrets } from '../agents/text-safety.js';
 
 export interface ChatDeps {
+  threadBudgetReached?(origin: TaskOrigin): boolean;
+  trackTurn?(sessionId: string, origin: TaskOrigin | undefined, at: number): void;
   /** Starts the agent's chat session in the workspace's folder with a first prompt; returns its id. */
   start(ws: Workspace, agent: Agent, prompt: string): Promise<string>;
   /** Types one prompt and presses Enter. */
@@ -75,15 +82,16 @@ export interface ChatDeps {
  * none is safer than a wrong one. Each mark is also stored ('chat-turn' doc), so a server
  * restart in the middle of a turn keeps it.
  */
-const turnOrigins = new Map<string, TaskOrigin>();
+type ChatTurnMark = TaskOrigin & { discussionTurn?: string };
+const turnOrigins = new Map<string, ChatTurnMark>();
 
 /** The thread a chat session is answering now, if known (Live Room, see turnOrigins). */
-export function chatTurnOrigin(sessionId: string | undefined): TaskOrigin | undefined {
+export function chatTurnOrigin(sessionId: string | undefined): ChatTurnMark | undefined {
   if (!sessionId) return undefined;
   const cached = turnOrigins.get(sessionId);
   if (cached) return cached;
   try {
-    const saved = getDoc<TaskOrigin>('chat-turn', sessionId);
+    const saved = getDoc<ChatTurnMark>('chat-turn', sessionId);
     if (saved?.workspace && saved.channel && saved.thread) {
       turnOrigins.set(sessionId, saved);
       return saved;
@@ -100,6 +108,10 @@ export function resetTurnOriginCacheForTests(): void {
 }
 
 const ONE_LINE = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+const USER_REPLY_GUIDANCE =
+  'Unless the user asks for another format, open with one short sentence stating the outcome. ' +
+  'Use short Markdown bullets for evidence, blockers, or next steps when useful. ' +
+  'Keep multiline commands and necessary log excerpts in fenced code blocks.';
 
 export function deliveryPrompt(
   ws: Workspace,
@@ -123,6 +135,7 @@ export function deliveryPrompt(
     '',
     `Reply with the post_message tool: channel "${msg.channel}", thread "${reply}". ` +
       'The user only sees what you post there, not your terminal.',
+    ...(msg.author.kind === 'human' && !msg.author.bot ? [USER_REPLY_GUIDANCE] : []),
   ].join('\n');
 }
 
@@ -134,6 +147,7 @@ export function createChatService(deps: ChatDeps) {
   const sessions = new Map<string, { id: string; startedAt: number; sawWork: boolean }>();
   const queues = new Map<string, Promise<void>>();
   const idleWaiters = new Map<string, Set<() => void>>();
+  type DiscussDelivery = { id: string; active(): boolean };
 
   function getSession(key: string): { id: string; startedAt: number; sawWork: boolean } | undefined {
     const cached = sessions.get(key);
@@ -204,7 +218,7 @@ export function createChatService(deps: ChatDeps) {
     }
   }
 
-  function markTurn(sessionId: string, origin: TaskOrigin | undefined): void {
+  function markTurn(sessionId: string, origin: ChatTurnMark | undefined): void {
     if (origin) turnOrigins.set(sessionId, origin);
     else turnOrigins.delete(sessionId);
     if (!persist) return;
@@ -217,15 +231,32 @@ export function createChatService(deps: ChatDeps) {
     }
   }
 
-  async function deliverOne(ws: Workspace, agentId: string, prompt: string, origin?: TaskOrigin): Promise<void> {
+  async function deliverOne(
+    ws: Workspace,
+    agentId: string,
+    prompt: string,
+    origin?: TaskOrigin,
+    discussion?: DiscussDelivery
+  ): Promise<void> {
     const key = `${ws.id}:${agentId}`;
     const idle = await waitIdle(key);
+    if (discussion && (!idle || !discussion.active())) throw new Error('Discussion turn is no longer deliverable');
+    if (origin && deps.threadBudgetReached?.(origin)) throw new Error(THREAD_TOKEN_LIMIT);
+    const mark = origin && discussion ? { ...origin, discussionTurn: discussion.id } : origin;
     const s = getSession(key);
     if (s && deps.alive(s.id)) {
       const safePrompt = (await deps.isFreeTier?.(ws, agentId, s.id)) ? sanitizeTextForFreeTier(prompt) : prompt;
+      if (discussion && !discussion.active()) throw new Error('Discussion turn is no longer deliverable');
       // Marked before the send: the agent can delegate as soon as it reads the prompt.
-      markTurn(s.id, idle ? origin : undefined);
-      await deps.send(s.id, safePrompt);
+      markTurn(s.id, idle ? mark : undefined);
+      deps.trackTurn?.(s.id, idle ? origin : undefined, now());
+      try {
+        await deps.send(s.id, safePrompt);
+      } catch (error) {
+        markTurn(s.id, undefined);
+        deps.trackTurn?.(s.id, undefined, now());
+        throw error;
+      }
       s.sawWork = false;
       s.startedAt = now();
       setSession(key, s);
@@ -234,17 +265,26 @@ export function createChatService(deps: ChatDeps) {
     const agent = await getAgent(agentId);
     if (!agent) return;
     const safePrompt = (await deps.isFreeTier?.(ws, agentId)) ? sanitizeTextForFreeTier(prompt) : prompt;
+    if (discussion && !discussion.active()) throw new Error('Discussion turn is no longer deliverable');
+    const started = now();
     const id = await deps.start(ws, agent, safePrompt);
-    markTurn(id, origin);
+    markTurn(id, mark);
+    deps.trackTurn?.(id, origin, started);
     setSession(key, { id, startedAt: now(), sawWork: false });
   }
 
   /** Serialized per agent (chat and meetings share one queue); rejects when delivery fails. */
-  function queued(ws: Workspace, agentId: string, prompt: string, origin?: TaskOrigin): Promise<void> {
+  function queued(
+    ws: Workspace,
+    agentId: string,
+    prompt: string,
+    origin?: TaskOrigin,
+    discussion?: DiscussDelivery
+  ): Promise<void> {
     const key = `${ws.id}:${agentId}`;
     const run = (queues.get(key) ?? Promise.resolve())
       .catch(() => {})
-      .then(() => deliverOne(ws, agentId, prompt, origin));
+      .then(() => deliverOne(ws, agentId, prompt, origin, discussion));
     queues.set(key, run);
     void run
       .catch(() => {})
@@ -295,12 +335,15 @@ export function createChatService(deps: ChatDeps) {
   const discussions = new Map<string, Discussion>(); // running in this process
   const ended = new Map<string, Discussion>(); // the last ones that ended here, newest last (bounded)
   const turnTimers = new Map<string, NodeJS.Timeout>();
+  const transcripts = new Map<string, ChatMessage[]>(); // active Discuss turns never enter the chat store
+  const summaryWrites = new Map<string, Promise<ChatMessage>>();
   const turnMs = (d: Discussion) => deps.discussionTurnMs ?? d.turnTimeoutSec * 1000;
 
   function saveDiscussion(d: Discussion): void {
     const key = discussionKey(d);
     if (d.phase === 'ended') {
       discussions.delete(key);
+      transcripts.delete(key);
       ended.delete(key);
       ended.set(key, d);
       if (ended.size > 200) ended.delete(ended.keys().next().value!);
@@ -331,16 +374,6 @@ export function createChatService(deps: ChatDeps) {
     return saved;
   }
 
-  async function threadNote(ws: Workspace, o: DiscussionOrigin, text: string): Promise<void> {
-    const note = await appendMessage(ws, {
-      channel: o.channel,
-      thread: o.thread,
-      author: { kind: 'system', id: 'conclave', name: 'Conclave' },
-      text,
-    }).catch(() => undefined);
-    if (note) deps.broadcast(ws, note);
-  }
-
   const agentName = async (id: string) => (await getAgent(id))?.name ?? id;
 
   /** Hands the turn to the current speaker, or closes the discussion once it ended. */
@@ -349,53 +382,44 @@ export function createChatService(deps: ChatDeps) {
     clearTimeout(turnTimers.get(key));
     turnTimers.delete(key);
     saveDiscussion(d);
-    if (d.phase === 'ended') {
-      const how = { finished: 'ended', stopped: 'stopped' }[d.endedReason ?? ''] ?? 'ended';
-      await threadNote(
-        ws,
-        d,
-        `**Discussion ${how}**${d.endedReason === 'finished' ? ` · ${d.rounds} round${d.rounds === 1 ? '' : 's'}` : ''}`
-      );
-      return;
-    }
+    if (d.phase === 'ended') return;
     const speaker = d.current!;
+    if (deps.threadBudgetReached?.(d)) return runTurn(ws, endDiscussion(d, 'budget'));
+    const turns = transcripts.get(key) ?? [];
+    if (d.phase === 'summary' && !turns.length) return runTurn(ws, endDiscussion(d, 'no_summary'));
     const names = new Map<string, string>();
     for (const id of d.participants) names.set(id, await agentName(id));
     const thread = await readThread(ws.id, d.channel, d.thread).catch(() => [] as ChatMessage[]);
-    const prompt = turnPrompt(d, ws.name, (id) => names.get(id) ?? id, thread);
-    const stamp = d.turnStartedAt;
-    const still = () => {
-      const cur = discussions.get(key);
-      return cur && cur.current === speaker && cur.turnStartedAt === stamp ? cur : undefined;
-    };
+    const context = [...thread.filter((m) => m.author.kind === 'human').slice(-14), ...turns].sort(
+      (a, b) => a.ts - b.ts
+    );
+    const prompt = turnPrompt(d, ws.name, (id) => names.get(id) ?? id, context);
+    const still = () => discussions.get(key) === d;
+    const skip = () => runTurn(ws, d.phase === 'summary' ? endDiscussion(d, 'no_summary') : nextTurn(d, now()));
+    if (!still()) return;
     try {
-      await queued(ws, speaker, prompt, { workspace: d.workspace, channel: d.channel, thread: d.thread });
-    } catch (err) {
-      if (!still()) return;
-      await threadNote(
+      await queued(
         ws,
-        d,
-        `Could not reach ${names.get(speaker)}: ${ONE_LINE(String((err as Error)?.message ?? err), 200)}. Skipped.`
+        speaker,
+        prompt,
+        { workspace: d.workspace, channel: d.channel, thread: d.thread },
+        {
+          id: discussionTurnId(d),
+          active: still,
+        }
       );
-      return advanceDiscussion(ws, d, speaker);
+    } catch {
+      if (still()) return skip();
+      return;
     }
     if (!still()) return;
     // The clock starts once the prompt is in: the agent may have waited in its queue first.
     turnTimers.set(
       key,
       setTimeout(() => {
-        if (!still()) return;
-        void threadNote(ws, d, `${names.get(speaker)} did not answer in time. Skipped.`).then(() =>
-          advanceDiscussion(ws, d, speaker)
-        );
+        if (still() && !summaryWrites.has(key)) void skip();
       }, turnMs(d))
     );
-  }
-
-  async function advanceDiscussion(ws: Workspace, o: DiscussionOrigin, speaker: string): Promise<void> {
-    const d = discussions.get(discussionKey(o));
-    if (!d || d.phase === 'ended' || d.current !== speaker) return;
-    await runTurn(ws, nextTurn(d, now()));
   }
 
   async function recipients(ws: Workspace, msg: ChatMessage): Promise<{ agents: string[]; worker?: Task }> {
@@ -407,17 +431,14 @@ export function createChatService(deps: ChatDeps) {
     // @channel / @here / @all are for people: with no agent named, no agent answers (thread or not).
     if (!mentioned.length && hasBroadMention(msg.text)) return { agents: [] };
     // During a discussion the engine decides who speaks: the user's reply goes into the next turn's prompt.
-    if (
-      msg.thread &&
-      !mentioned.length &&
-      discussions.has(discussionKey({ workspace: ws.id, channel: msg.channel, thread: msg.thread }))
-    )
+    if (msg.thread && discussions.has(discussionKey({ workspace: ws.id, channel: msg.channel, thread: msg.thread })))
       return { agents: [] };
     if (msg.thread) {
       const thread = await readThread(ws.id, msg.channel, msg.thread).catch(() => [] as ChatMessage[]);
       const spoke = thread.filter((m) => m.author.kind === 'agent').map((m) => m.author.id);
       const root = thread[0];
       const task = root?.taskId ? await getTask(root.taskId) : undefined;
+      if (task?.origin && deps.threadBudgetReached?.(task.origin)) return { agents: [] };
       const agents = [...new Set([...mentioned, ...spoke])].filter((a) => ws.agents.includes(a));
       // A live task's worker hears the reply in its own session; its chat session is not woken too.
       if (task?.workerSessionId && deps.alive(task.workerSessionId))
@@ -451,9 +472,14 @@ export function createChatService(deps: ChatDeps) {
       deps.broadcast(ws, draft);
       // Pro: outgoing webhooks. A bot's own message never triggers one (no loops).
       if (!author.bot && !draft.channel.startsWith('dm-')) onHumanMessage(ws, draft);
+      const limited = deps.threadBudgetReached?.({
+        workspace: ws.id,
+        channel: draft.channel,
+        thread: draft.thread ?? draft.id,
+      });
       const { agents, worker } =
-        opts.wake === false ? { agents: [] as string[], worker: undefined } : await recipients(ws, draft);
-      if (worker?.workerSessionId) {
+        opts.wake === false || limited ? { agents: [] as string[], worker: undefined } : await recipients(ws, draft);
+      if (worker?.workerSessionId && (!worker.origin || !deps.threadBudgetReached?.(worker.origin))) {
         const rawP = `[Conclave] The user replied in the thread of your task "${worker.title}":\n\n${draft.text}\n\nKeep working on the task; answer in the thread with post_message (channel "tasks", thread "${draft.thread}") if a reply is needed.`;
         const freeWorker = await deps.isFreeTier?.(ws, worker.to, worker.workerSessionId);
         void deps
@@ -470,17 +496,59 @@ export function createChatService(deps: ChatDeps) {
     /** An agent's post. Never delivered. */
     async postAgent(
       ws: Workspace,
-      agent: { id: string; name: string },
-      input: { channel: string; thread?: string; text: string }
+      agent: { id: string; name: string; sessionId?: string },
+      input: { channel: string; thread?: string; text: string; discussionTurn?: string }
     ): Promise<ChatMessage> {
       if (!ws.agents.includes(agent.id)) throw new Error('not in workspace');
       if (input.channel.startsWith('dm-') && input.channel !== dmChannel(agent.id))
         throw new Error("another agent's DM");
-      const msg = await appendMessage(ws, { ...input, author: { kind: 'agent', id: agent.id, name: agent.name } });
+      const { discussionTurn, ...post } = input;
+      const author = { kind: 'agent' as const, id: agent.id, name: agent.name };
+      const key = post.thread && discussionKey({ workspace: ws.id, channel: post.channel, thread: post.thread });
+      const d = key ? discussions.get(key) : undefined;
+      if (discussionTurn) {
+        if (!key || !d || d.current !== agent.id || discussionTurn !== discussionTurnId(d) || summaryWrites.has(key))
+          throw new AgentStoreError('This discussion turn is no longer accepting replies', 'conflict');
+        if (!post.text.trim()) throw new AgentStoreError('Empty message', 'invalid');
+        const session = getSession(`${ws.id}:${agent.id}`);
+        if (session && session.id === agent.sessionId) session.sawWork = true;
+        if (d.phase === 'turns') {
+          const ts = now();
+          const msg = { ...post, author, text: redactSecrets(post.text), ts, id: newMessageId(ts) };
+          const turns = transcripts.get(key) ?? [];
+          turns.push(msg);
+          transcripts.set(key, turns);
+          void runTurn(ws, nextTurn(d, ts));
+          return msg;
+        }
+        const heading = '**Discussion summary**\n\n';
+        const pending = (async () => {
+          try {
+            const msg = await appendMessage(ws, {
+              ...post,
+              author,
+              discussionSummary: true,
+              text: heading + post.text.slice(0, MAX_MESSAGE_CHARS - heading.length),
+            });
+            deps.broadcast(ws, msg);
+            await runTurn(ws, nextTurn(d, now()));
+            return msg;
+          } catch (err) {
+            await runTurn(ws, endDiscussion(d, 'no_summary'));
+            throw err;
+          }
+        })();
+        summaryWrites.set(key, pending);
+        try {
+          return await pending;
+        } finally {
+          summaryWrites.delete(key);
+        }
+      }
+      if (d?.participants.includes(agent.id) || chatTurnOrigin(agent.sessionId)?.discussionTurn)
+        throw new AgentStoreError('Use the discussion_turn ID from your Discuss prompt', 'conflict');
+      const msg = await appendMessage(ws, { ...post, author });
       deps.broadcast(ws, msg);
-      // The discussion's speaker posted in its thread: the next one speaks.
-      if (msg.thread)
-        void advanceDiscussion(ws, { workspace: ws.id, channel: msg.channel, thread: msg.thread }, agent.id);
       return msg;
     },
 
@@ -531,26 +599,24 @@ export function createChatService(deps: ChatDeps) {
       input: DiscussionOrigin & { topic: string; participants: string[]; rounds: number }
     ): Promise<Discussion> {
       if (input.workspace !== ws.id) throw new Error('wrong workspace');
+      if (deps.threadBudgetReached?.(input)) throw new Error(THREAD_TOKEN_LIMIT);
       if (discussions.has(discussionKey(input))) throw new Error('A discussion is already running in this thread');
       const unknown = input.participants.filter((a) => !ws.agents.includes(a));
       if (unknown.length) throw new Error(`Not in this workspace: ${unknown.join(', ')}`);
       const thread = await readThread(ws.id, input.channel, input.thread).catch(() => [] as ChatMessage[]);
       if (!thread.length) throw new Error('Thread not found');
+      const channel = ws.channels.find((c) => c.id === input.channel);
+      if (!channel || channel.archived || channel.readOnly) throw new Error('Discuss needs a writable channel');
+      if (discussions.has(discussionKey(input))) throw new Error('A discussion is already running in this thread');
       const d = startDiscussion({ ...input, summarizer: ws.lead }, now());
-      const names = await Promise.all(d.participants.map(agentName));
-      await threadNote(
-        ws,
-        d,
-        `**Discussion started** · ${d.topic}\n\n${names.join(' → ')} · ${d.rounds} round${d.rounds === 1 ? '' : 's'}` +
-          (d.summarizer ? ` · ${await agentName(d.summarizer)} sums up` : '')
-      );
-      discussions.set(discussionKey(d), d);
       void runTurn(ws, d);
       return d;
     },
 
     async stopDiscussion(ws: Workspace, o: DiscussionOrigin): Promise<Discussion | undefined> {
-      const d = discussions.get(discussionKey(o));
+      const key = discussionKey(o);
+      await summaryWrites.get(key)?.catch(() => {});
+      const d = discussions.get(key);
       if (!d) return readDiscussion(o);
       const ended = endDiscussion(d, 'stopped');
       await runTurn(ws, ended);

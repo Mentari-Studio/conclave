@@ -39,6 +39,21 @@ describe('setup wizard team step', () => {
     // Endpoint models run through OpenCode: without it only subscription is offered.
     const noOc = tierOptions([clis[0]], eps);
     expect([noOc.free.length, noOc.local.length]).toEqual([0, 0]);
+
+    const checked = tierOptions(
+      [
+        { ...clis[0], auth: { state: 'plan-required' } },
+        clis[1],
+        { id: 'gemini', label: 'Gemini', auth: { state: 'signed-out' } },
+        { id: 'codex', label: 'Codex', auth: { state: 'signed-in' } },
+      ],
+      eps,
+      [],
+      { verifiedSubscriptions: true }
+    );
+    expect(checked.subscription.map((x: { value: string }) => x.value)).toEqual(['cli:codex']);
+    expect(checked.free).toEqual(o.free);
+    expect(checked.local).toEqual(o.local);
   });
 
   it('takes a one-word name from the API, else the built-in list', async () => {

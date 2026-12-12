@@ -41,6 +41,7 @@ import type { CliEntry } from '../../config/cli-registry/types.js';
 import { CliCustomEntrySchema, CliEnableSchema } from '../schemas.js';
 import { appendAdminAudit } from '../admin-audit.js';
 import { isCliEntryInstalled, probeStockCliAvailability } from '../../utils/cli-installed-probes.js';
+import { probeCliAuth, type CliAuthStatus } from '../../utils/cli-auth-probes.js';
 import {
   CLI_INSTALL_TIMEOUT_MS,
   forgetResolvedCli,
@@ -73,6 +74,7 @@ export interface CliListItem {
   enabled: boolean;
   stock: boolean;
   installed: boolean;
+  auth?: CliAuthStatus;
   /**
    * The command `POST /api/clis/:id/install` would run, for a STOCK entry only, so the
    * Settings UI can name it in the confirm dialog before anything executes. The same
@@ -213,7 +215,8 @@ export function registerCliRegistryRoutes(app: FastifyInstance): void {
       return { success: true, data: [] };
     }
     const stockAvailability = await probeStockCliAvailability();
-    const data = listClis().map((entry) => ({
+    const { readiness } = req.query as { readiness?: string };
+    const data: CliListItem[] = listClis().map((entry) => ({
       id: entry.id as string,
       label: entry.label,
       shortBadge: entry.shortBadge,
@@ -224,6 +227,15 @@ export function registerCliRegistryRoutes(app: FastifyInstance): void {
       installed: isCliEntryInstalled(entry, stockAvailability),
       ...(entry.stock ? { installCommand: resolveInstallCommandForPlatform(entry) } : {}),
     }));
+    if (readiness === '1') {
+      await Promise.all(
+        data
+          .filter((entry) => entry.kind === 'agent' && entry.installed)
+          .map(async (entry) => {
+            entry.auth = entry.stock ? await probeCliAuth(entry.id) : { state: 'unknown' };
+          })
+      );
+    }
     return { success: true, data };
   });
 

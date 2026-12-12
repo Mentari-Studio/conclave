@@ -16,6 +16,7 @@ import { isFreeCloudChoice } from './free-mode.js';
 import { verifyTaskResult, type VerifyRunResult } from './verify-gate.js';
 import { getDataDir } from '../config/instance.js';
 import { readCustomModelHosts } from '../custom-model-hosts.js';
+import { THREAD_TOKEN_LIMIT } from './thread-tokens.js';
 import {
   applyTaskEvent,
   createTask,
@@ -37,6 +38,9 @@ export interface CliChoice {
 }
 
 export interface DelegationDeps {
+  threadBudgetReached?(origin: TaskOrigin): boolean;
+  trackWorker?(sessionId: string, origin: TaskOrigin, at: number): void;
+  refreshThreadUsage?(): Promise<void>;
   /** Starts the agent's session for this task; returns its id. Throws with a reason. */
   startWorker(
     task: Task,
@@ -150,6 +154,14 @@ export function pump(deps: DelegationDeps): Promise<void> {
           deps.notify(await applyTaskEvent(t.id, { type: 'fail', reason: 'agent deleted', now: now(deps) }), 'failed');
           continue;
         }
+        if (t.origin && deps.threadBudgetReached?.(t.origin)) {
+          if (t.reason !== THREAD_TOKEN_LIMIT)
+            deps.notify(
+              await applyTaskEvent(t.id, { type: 'hold', reason: THREAD_TOKEN_LIMIT, now: now(deps) }),
+              'held'
+            );
+          continue;
+        }
         const choice = await deps.pickCli(t, agent);
         if ('hold' in choice) {
           if (choice.exhausted && t.triedClis?.length) {
@@ -162,6 +174,7 @@ export function pump(deps: DelegationDeps): Promise<void> {
           continue;
         }
         try {
+          const started = now(deps);
           const w = await deps.startWorker(t, agent, choice);
           const next = await applyTaskEvent(t.id, {
             type: 'start',
@@ -175,6 +188,7 @@ export function pump(deps: DelegationDeps): Promise<void> {
               : undefined,
             now: now(deps),
           });
+          if (t.origin) deps.trackWorker?.(w.sessionId, t.origin, started);
           running++;
           deps.notify(next, choice.skipped ? 'rerouted' : 'started');
         } catch (err) {
@@ -194,13 +208,39 @@ export async function tick(deps: DelegationDeps): Promise<string[]> {
   const changed: string[] = [];
   const estop = await isEstopActive();
   const t0 = now(deps);
-  for (const t of await listTasks()) {
+  const tasks = await listTasks();
+  for (const t of tasks) {
+    if (t.state === 'running' && t.workerSessionId && t.origin)
+      deps.trackWorker?.(t.workerSessionId, t.origin, t.startedAt ?? t.createdAt);
+  }
+  await deps.refreshThreadUsage?.();
+  for (const t of deps.refreshThreadUsage ? await listTasks() : tasks) {
     if (TERMINAL.has(t.state) || t.state === 'review') continue;
     let reason: string | undefined;
     let kind: 'cancel' | 'fail' = 'fail';
     if (estop) [reason, kind] = ['estop', 'cancel'];
     else if (t.state === 'running') {
       const sid = t.workerSessionId!;
+      if (t.origin && deps.threadBudgetReached?.(t.origin)) {
+        if (deps.sessionAlive(sid)) {
+          await deps.stopSession(sid).catch(() => {});
+          if (deps.sessionAlive(sid)) continue;
+        }
+        const held = await applyTaskEvent(t.id, {
+          type: 'requeue',
+          reason: THREAD_TOKEN_LIMIT,
+          expectedWorkerSessionId: sid,
+          verifyFeedback: t.verifyFeedback,
+          now: t0,
+        }).catch((err: unknown) => {
+          if (!(err instanceof AgentStoreError) || err.code !== 'conflict') throw err;
+        });
+        if (held) {
+          deps.notify(held, 'held');
+          changed.push(t.id);
+        }
+        continue;
+      }
       if (!deps.sessionAlive(sid)) {
         reason = deps.endReason?.(sid);
         if (!reason) {

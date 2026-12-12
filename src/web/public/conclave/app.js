@@ -13,7 +13,7 @@ import { avatarUrl, ProfileStep, Wizard } from './wizard.js';
 import { BASE, currentPath, link, navigate, onNavigate } from './router.js';
 import { PageHead } from './page-controls.js';
 import { Home } from './workspaces.js';
-import { ChatPage, GlobalHeader, TeamBar } from './chat.js';
+import { ChatPage, GlobalHeader, TeamBar, useNavBadges } from './chat.js';
 import { MeetingPage } from './meeting.js';
 import { AssistantPage } from './assistant.js';
 import { SupportPage } from './support.js';
@@ -358,6 +358,7 @@ function App() {
 
   const live = useEvents(!!boot?.me);
   const meId = boot?.me?.username;
+  const badges = useNavBadges(meId, boot?.me?.role === 'admin');
   useEffect(() => (meId ? startNotifications(meId) : undefined), [meId]);
   if (!boot) return html`<p class="boot">Loading Conclave…</p>`;
 
@@ -398,6 +399,7 @@ function App() {
     profile,
     avatarUrl: profile ? avatarUrl(profile.avatar.style, profile.avatar.seed) : '',
     live,
+    badges,
     onLogout: logout,
   };
   let page;
@@ -458,8 +460,8 @@ function App() {
   else if (path.startsWith('/agents/') && path.endsWith('/look'))
     page = html`<${AgentsPage} id=${decodeURIComponent(path.slice(8, -5))} tab="Appearance" />`;
   else if (path.startsWith('/agents/')) page = html`<${AgentsPage} id=${decodeURIComponent(path.slice(8))} />`;
-  else if (path === '/skills') page = html`<${SkillsPage} />`;
-  else if (path === '/learning') page = html`<${LearningPage} />`;
+  else if (path === '/skills') page = html`<${SkillsPage} waitingCount=${badges['/skills']} />`;
+  else if (path === '/learning') page = html`<${LearningPage} waitingCount=${badges['/skills']} />`;
   else if (path === '/usage') page = html`<${UsagePage} />`;
   else if (path === '/sessions') page = html`<${SessionsPage} />`;
   else if (path === '/computers') page = html`<${ComputersPage} />`;
@@ -471,7 +473,8 @@ function App() {
   return html`<div class="ws-shell">
     <${GlobalHeader} me=${boot.me} shell=${shell} />
     <div class="ws-body">
-      ${!path.startsWith('/setup') && html`<${TeamBar} id=${wid} path=${path} admin=${boot.me?.role === 'admin'} />`}
+      ${!path.startsWith('/setup') &&
+      html`<${TeamBar} id=${wid} path=${path} admin=${boot.me?.role === 'admin'} badges=${badges} />`}
       <div class="ws-page">${page}</div>
     </div>
   </div>`;

@@ -16,11 +16,12 @@
 
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { AgentStoreError } from '../../agents/agent-store.js';
+import { AgentStoreError, listAgents } from '../../agents/agent-store.js';
 import {
   SUPPORT_FILE_PATTERN,
   exportSkill,
   importSkill,
+  listSkills,
   readLearned,
   readReferences,
   getSkill,
@@ -30,6 +31,7 @@ import {
   writeSkillReference,
 } from '../../agents/skill-store.js';
 import { type LearnSource, learnSkill, runCurator } from '../../agents/learning.js';
+import { readSkillsShLink } from '../../agents/skills-sh.js';
 import { assertStaysHere } from '../../agents/sensitive-data.js';
 import { getErrorMessage } from '../../types.js';
 import { agentErrorReply, agentGate } from './agent-routes.js';
@@ -70,6 +72,17 @@ export function registerAgentSkillRoutes(app: FastifyInstance): void {
     if (!agentGate(req, reply)) return;
     const limit = z.coerce.number().int().min(1).max(500).default(50).parse(req.query.limit);
     return { success: true, data: await readLearned(limit) };
+  });
+
+  app.get('/api/agents/skills/waiting-count', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    const agents = await listAgents();
+    const [shared, ...own] = await Promise.all([listSkills(null), ...agents.map((a) => listSkills(a.id))]);
+    const drafts = own.flat().filter((s) => s.status === 'draft').length;
+    // The library lists shared skills once and only when an agent can access them by name.
+    const ownNames = own.map((skills) => new Set(skills.map((s) => s.name)));
+    const sharedDrafts = shared.filter((s) => s.status === 'draft' && ownNames.some((names) => !names.has(s.name)));
+    return { success: true, data: drafts + sharedDrafts.length };
   });
 
   app.get<P>('/api/agents/:id/skills/:name/history', async (req, reply) => {
@@ -163,6 +176,22 @@ export function registerAgentSkillRoutes(app: FastifyInstance): void {
       human(c.writer, 'import skills');
       const b = ImportSchema.parse(req.body ?? {});
       return { success: true, data: await importSkill(b.shared ? null : c.agent.id, b.files, 'human') };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.post<{ Params: { id: string } }>('/api/agents/:id/skills/import-link', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      const c = await resolveCaller(req, req.params.id);
+      human(c.writer, 'import skills');
+      const { url, shared } = z
+        .object({ url: z.string().max(250), shared: z.boolean().optional() })
+        .strict()
+        .parse(req.body);
+      const { files, sourceUrl } = await readSkillsShLink(url);
+      return { success: true, data: await importSkill(shared ? null : c.agent.id, files, 'human', sourceUrl) };
     } catch (err) {
       return agentErrorReply(reply, err);
     }

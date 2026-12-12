@@ -1,6 +1,6 @@
 /**
  * @fileoverview "Discuss" in a thread (Live Room phase 6, docs/LIVE_ROOM_PLAN.md): agents take turns
- * answering a topic, each turn a reply in the thread. The engine decides who speaks; agent posts still
+ * answering a topic, with only the final summary posted to the thread. The engine decides who speaks; agent posts still
  * never wake anyone (chat-service.ts), so turns cannot loop. A new engine beside the meeting one, which
  * stays as it is (owner decision). Pure: state and transitions here, timers and delivery in chat-service.
  */
@@ -20,7 +20,7 @@ export interface Discussion extends DiscussionOrigin {
   /** Who speaks after the current speaker this round, in order. */
   queue: string[];
   current?: string;
-  /** Speaks once after the last round to sum up with decisions (the lead, when it takes part). */
+  /** Speaks once after the last round to sum up (the lead if selected, otherwise the last participant). */
   summarizer?: string;
   phase: 'turns' | 'summary' | 'ended';
   turnTimeoutSec: number;
@@ -32,6 +32,9 @@ export interface Discussion extends DiscussionOrigin {
 export const DISCUSSION_LIMITS = { minAgents: 2, maxAgents: 6, maxRounds: 3, turnTimeoutSec: 300 } as const;
 
 export const discussionKey = (o: DiscussionOrigin): string => `${o.workspace}:${o.channel}:${o.thread}`;
+
+export const discussionTurnId = (d: Discussion): string =>
+  `${d.thread}:${d.startedAt}:${d.round}:${d.phase}:${d.current}`;
 
 export function startDiscussion(
   input: DiscussionOrigin & { topic: string; participants: string[]; rounds: number; summarizer?: string },
@@ -51,7 +54,7 @@ export function startDiscussion(
     round: 1,
     queue: participants.slice(1),
     current: participants[0],
-    summarizer: input.summarizer && participants.includes(input.summarizer) ? input.summarizer : undefined,
+    summarizer: input.summarizer && participants.includes(input.summarizer) ? input.summarizer : participants.at(-1),
     phase: 'turns',
     turnTimeoutSec: DISCUSSION_LIMITS.turnTimeoutSec,
     startedAt: now,
@@ -87,14 +90,16 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…`
 export function turnPrompt(d: Discussion, wsName: string, name: (id: string) => string, thread: ChatMessage[]): string {
   const said = thread
     .filter((m) => !m.deleted && m.ts >= d.startedAt && m.author.kind !== 'system')
-    .slice(-14)
-    .map((m) => `${m.author.name}${m.author.kind === 'human' ? ' (the user)' : ''}: ${clip(m.text, 1200)}`);
+    .map((m) =>
+      m.author.kind === 'human' ? `${m.author.name} (the user): ${clip(m.text, 1200)}` : `${m.author.name}: ${m.text}`
+    );
   const where = `channel "${d.channel}", thread "${d.thread}"`;
   const head =
     d.phase === 'summary'
-      ? 'The turns are over. Sum the discussion up: the main points, then a short list headed "Decisions".'
-      : `Round ${d.round} of ${d.rounds}. It is your turn. Answer the topic and respond to what the others said; ` +
-        'keep it under 200 words.';
+      ? 'Write the only user-facing summary in the user’s language. Start with the outcome, then list key decisions, open questions, ' +
+        'or next steps if applicable. Aim for 120 words. Mention missing input or disagreement when it changes the outcome.'
+      : `Round ${d.round} of ${d.rounds}. This is an internal turn for the other participants. ` +
+        'Give the reasoning and technical detail they need.';
   return [
     `[Conclave] Discussion in workspace "${wsName}", #${d.channel}, with ${d.participants.map(name).join(', ')}.`,
     `Topic: ${d.topic}`,
@@ -104,7 +109,7 @@ export function turnPrompt(d: Discussion, wsName: string, name: (id: string) => 
     said.length ? 'Said so far:' : 'Nobody has spoken yet: you open it.',
     ...said.map((l) => `- ${l}`),
     '',
-    `Post exactly one reply with the post_message tool (${where}), then stop. ` +
+    `Post exactly one reply with the post_message tool (${where}, discussion_turn "${discussionTurnId(d)}"), then stop. ` +
       'Do not hand out tasks during the discussion; the user decides what happens next.',
   ].join('\n');
 }

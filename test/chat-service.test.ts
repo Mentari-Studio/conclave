@@ -8,6 +8,7 @@ import { readChannel, readThread } from '../src/agents/chat-store.js';
 import {
   chatTurnOrigin,
   createChatService,
+  deliveryPrompt,
   resetTurnOriginCacheForTests,
   type ChatDeps,
 } from '../src/web/chat-service.js';
@@ -64,6 +65,27 @@ beforeEach(async () => {
 });
 
 describe('who gets a message', () => {
+  it('stores replies under a reached token limit without waking agents, including Discuss', async () => {
+    let limitedThread: string;
+    const chat = service({ threadBudgetReached: (origin) => origin.thread === limitedThread });
+    const root = await chat.postHuman(ws, { channel: 'general', text: '@here Budget test' }, boss);
+    limitedThread = root.id;
+    const reply = await chat.postHuman(ws, { channel: 'general', thread: root.id, text: '@Coder check' }, boss);
+    expect(reply.to).toEqual([]);
+    expect((await readThread(ws.id, 'general', root.id)).at(-1)?.id).toBe(reply.id);
+    await expect(
+      chat.startDiscussion(ws, {
+        workspace: ws.id,
+        channel: 'general',
+        thread: root.id,
+        topic: 'Budget test',
+        participants: ['coder', 'analyst'],
+        rounds: 1,
+      })
+    ).rejects.toThrow('Thread token limit reached');
+    expect(log).toEqual([]);
+  });
+
   it('DM to that agent; plain channel message to the lead; mentions to the named', async () => {
     const chat = service();
     expect((await chat.postHuman(ws, { channel: 'dm-coder', text: 'hi' }, boss)).to).toEqual(['coder']);
@@ -120,9 +142,20 @@ describe('who gets a message', () => {
 
 describe('turn origin (Live Room: the thread a chat turn answers)', () => {
   it('follows the thread of each delivered message, root or reply', async () => {
-    const chat = service();
+    const prompts: string[] = [];
+    const chat = service({
+      start: async (_ws, _agent, prompt) => {
+        prompts.push(prompt);
+        return 's-mira';
+      },
+    });
     const root = await chat.postHuman(ws, { channel: 'general', text: 'build the site' }, boss);
     await settle();
+    expect(prompts[0]).toContain('one short sentence stating the outcome');
+    expect(prompts[0]).toContain('Markdown bullets');
+    expect(deliveryPrompt(ws, { ...root, author: { ...root.author, bot: true } }, 'Integration')).not.toContain(
+      'one short sentence stating the outcome'
+    );
     const id = chat.sessionOf(ws.id, 'mira')!;
     expect(chatTurnOrigin(id)).toEqual({ workspace: ws.id, channel: 'general', thread: root.id });
     const other = await chat.postHuman(ws, { channel: 'general', text: 'and the logo' }, boss);

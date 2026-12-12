@@ -37,6 +37,7 @@ export interface SkillMeta {
   blocked?: string;
   updatedBy?: Writer;
   updatedAt?: number;
+  sourceUrl?: string;
 }
 export interface Skill extends SkillMeta {
   body: string;
@@ -54,6 +55,8 @@ function skillFile(agentId: string | null, name: string): string {
 // ---------- format ----------
 
 const oneLine = (v: string) => v.replace(/[\r\n]+/g, ' ').trim();
+const validSource = (url?: string) =>
+  !!url && /^https:\/\/github\.com\/[\w-]+\/[\w.-]+\/blob\/[a-f0-9]{40}\/[\w.%/-]+$/i.test(url);
 
 export function parseSkill(raw: string, fallbackName: string): { meta: SkillMeta; body: string } {
   const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(raw);
@@ -75,6 +78,7 @@ export function parseSkill(raw: string, fallbackName: string): { meta: SkillMeta
         .map((s) => s.trim())
         .filter((s) => SKILL_NAME_PATTERN.test(s)),
       pinned: fm.pinned === 'true',
+      ...(validSource(fm.source_url) ? { sourceUrl: fm.source_url } : {}),
       ...(fm.blocked ? { blocked: fm.blocked } : {}),
       ...(fm.updated_by ? { updatedBy: fm.updated_by as Writer } : {}),
       ...(fm.updated_at ? { updatedAt: Number(fm.updated_at) } : {}),
@@ -92,6 +96,7 @@ export function formatSkill(meta: SkillMeta, body: string): string {
     `version: ${meta.version}`,
     `related_skills: [${meta.related_skills.join(', ')}]`,
     `pinned: ${meta.pinned}`,
+    ...(validSource(meta.sourceUrl) ? [`source_url: ${meta.sourceUrl}`] : []),
     ...(meta.blocked ? [`blocked: ${oneLine(meta.blocked)}`] : []),
     ...(meta.updatedBy ? [`updated_by: ${meta.updatedBy}`] : []),
     ...(meta.updatedAt ? [`updated_at: ${meta.updatedAt}`] : []),
@@ -173,7 +178,12 @@ export interface SkillWrite {
 }
 
 /** Create (fails if it exists) or patch an own skill. Returns the stored skill. */
-export function saveSkill(agentId: string | null, w: SkillWrite, mode: 'create' | 'patch'): Promise<Skill> {
+export function saveSkill(
+  agentId: string | null,
+  w: SkillWrite,
+  mode: 'create' | 'patch',
+  imported?: { sourceUrl?: string; refs: [string, string][] }
+): Promise<Skill> {
   return serialized(async () => {
     const current = await readSkillAt(agentId, w.name);
     if (mode === 'create' && current) throw new AgentStoreError(`Skill "${w.name}" already exists`, 'conflict');
@@ -188,13 +198,14 @@ export function saveSkill(agentId: string | null, w: SkillWrite, mode: 'create' 
     if (current) await snapshotVersion(agentId, w.name, current);
     // A human edit keeps the status; an agent/curator edit of an active skill is approved again
     // only by the same auto-approve rule, and a scan hit always lands as a draft.
-    const status: SkillStatus = threat
-      ? 'draft'
-      : w.writer === 'human'
-        ? (current?.status ?? 'active')
-        : w.autoApprove && !(current?.status === 'draft' && (await hasScripts(agentId, w.name)))
-          ? 'active' // a skill held for its script waits for the user, even under auto-approve
-          : 'draft';
+    const status: SkillStatus =
+      threat || imported
+        ? 'draft'
+        : w.writer === 'human'
+          ? (current?.status ?? 'active')
+          : w.autoApprove && !(current?.status === 'draft' && (await hasScripts(agentId, w.name)))
+            ? 'active' // a skill held for its script waits for the user, even under auto-approve
+            : 'draft';
     const meta: SkillMeta = {
       name: w.name,
       description,
@@ -202,11 +213,24 @@ export function saveSkill(agentId: string | null, w: SkillWrite, mode: 'create' 
       version: (current?.version ?? 0) + 1,
       related_skills: (w.related_skills ?? current?.related_skills ?? []).filter((s) => SKILL_NAME_PATTERN.test(s)),
       pinned: current?.pinned ?? false,
+      ...(imported?.sourceUrl || current?.sourceUrl ? { sourceUrl: imported?.sourceUrl ?? current?.sourceUrl } : {}),
       ...(threat ? { blocked: threat } : {}),
       updatedBy: w.writer,
       updatedAt: Date.now(),
     };
-    await writeFileAtomic(skillFile(agentId, w.name), formatSkill(meta, body));
+    const file = skillFile(agentId, w.name);
+    if (imported) {
+      const dir = skillsDir(agentId);
+      await fs.mkdir(dir, { recursive: true });
+      const staging = await fs.mkdtemp(join(dir, '.import-'));
+      try {
+        for (const [rel, content] of imported.refs) await writeFileAtomic(join(staging, rel), `${content}\n`);
+        await writeFileAtomic(join(staging, 'SKILL.md'), formatSkill(meta, body));
+        await fs.rename(staging, join(dir, w.name));
+      } finally {
+        await fs.rm(staging, { recursive: true, force: true });
+      }
+    } else await writeFileAtomic(file, formatSkill(meta, body));
     if (w.writer !== 'human') await recordLearned({ agentId, ...pickLearned(meta) });
     return { ...meta, body, shared: agentId === null };
   });
@@ -354,11 +378,7 @@ export async function writeSkillReference(
   const current = await readSkillAt(agentId, name);
   if (!current) throw new AgentStoreError(`Skill "${name}" not found`, 'not_found');
   if (current.pinned && writer !== 'human') throw new AgentStoreError(`Skill "${name}" is pinned`, 'forbidden');
-  const clean = redactSecrets(text.replace(/\r\n/g, '\n')).trim();
-  if (!clean || clean.length > SKILL_BODY_MAX)
-    throw new AgentStoreError(`Support file must be 1-${SKILL_BODY_MAX} chars`, 'invalid');
-  const threat = firstThreatMessage(clean, 'strict');
-  if (threat) throw new AgentStoreError(threat, 'invalid');
+  const clean = cleanSupportFile(text);
   const existing = Object.keys(await readReferences(agentId, name));
   if (!existing.includes(rel) && existing.length >= MAX_REFERENCES)
     throw new AgentStoreError(`At most ${MAX_REFERENCES} support files`, 'refused');
@@ -366,6 +386,15 @@ export async function writeSkillReference(
   if (rel.startsWith('scripts/') && writer !== 'human' && current.status === 'active')
     await setSkillState(agentId, name, { status: 'draft' }, writer);
   await writeFileAtomic(join(skillsDir(agentId), name, rel), `${clean}\n`);
+}
+
+function cleanSupportFile(text: string): string {
+  const clean = redactSecrets(text.replace(/\r\n/g, '\n')).trim();
+  if (!clean || clean.length > SKILL_BODY_MAX)
+    throw new AgentStoreError(`Support file must be 1-${SKILL_BODY_MAX} chars`, 'invalid');
+  const threat = firstThreatMessage(clean, 'strict');
+  if (threat) throw new AgentStoreError(threat, 'invalid');
+  return clean;
 }
 
 export async function readReferences(agentId: string | null, name: string): Promise<Record<string, string>> {
@@ -394,30 +423,37 @@ export async function exportSkill(agentId: string, name: string): Promise<Record
 export async function importSkill(
   agentId: string | null,
   files: Record<string, string>,
-  writer: Writer
+  writer: Writer,
+  sourceUrl?: string
 ): Promise<Skill> {
   const raw = files['SKILL.md'];
   if (typeof raw !== 'string') throw new AgentStoreError('An import needs SKILL.md', 'invalid');
   const { meta, body } = parseSkill(raw, '');
   if (!meta.name) throw new AgentStoreError('SKILL.md needs a valid name', 'invalid');
-  const refs = Object.entries(files).filter(([k]) => k !== 'SKILL.md');
-  for (const [k] of refs)
-    if (!SUPPORT_FILE_PATTERN.test(k)) throw new AgentStoreError(`Invalid support file "${k}"`, 'invalid');
-  const skill = await saveSkill(
+  const description =
+    sourceUrl && meta.description.length > SKILL_DESCRIPTION_MAX
+      ? meta.description.slice(0, SKILL_DESCRIPTION_MAX - 1).trimEnd() + '…'
+      : meta.description;
+  const entries = Object.entries(files).filter(([k]) => k !== 'SKILL.md');
+  if (entries.length > MAX_REFERENCES) throw new AgentStoreError(`At most ${MAX_REFERENCES} support files`, 'refused');
+  const refs = entries.map(([path, content]): [string, string] => {
+    if (!SUPPORT_FILE_PATTERN.test(path) || path.includes('..'))
+      throw new AgentStoreError(`Invalid support file "${path}"`, 'invalid');
+    return [path, cleanSupportFile(content)];
+  });
+  return saveSkill(
     agentId,
     {
       name: meta.name,
-      description: meta.description,
+      description,
       body,
       related_skills: meta.related_skills,
       writer,
       autoApprove: false,
     },
-    'create'
+    'create',
+    { sourceUrl, refs }
   );
-  if (skill.status === 'active') await setSkillState(agentId, meta.name, { status: 'draft' }, 'human'); // a human import keeps "active": force draft
-  for (const [k, v] of refs) await writeSkillReference(agentId, meta.name, k, v, 'human');
-  return { ...skill, status: 'draft' };
 }
 
 // ---------- usage (insights, curator) ----------

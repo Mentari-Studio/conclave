@@ -111,7 +111,10 @@ export type DocKind =
   | 'scheduled-post'
   | 'chat-session'
   | 'chat-turn'
-  | 'thread-discussion';
+  | 'thread-discussion'
+  | 'thread-token-usage'
+  | 'thread-token-event'
+  | 'thread-token-session';
 
 export function getDoc<T>(kind: DocKind, id: string): T | undefined {
   const row = db().prepare('SELECT doc FROM docs WHERE kind = ? AND id = ?').get(kind, id);

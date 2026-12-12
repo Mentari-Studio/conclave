@@ -87,7 +87,14 @@ export type TaskEvent =
   | { type: 'fail'; reason: string; now: number }
   | { type: 'cancel'; reason: string; now: number }
   | { type: 'hold'; reason: string; now: number }
-  | { type: 'requeue'; reason: string; benchCli?: string; verifyFeedback?: string; now: number }
+  | {
+      type: 'requeue';
+      reason: string;
+      benchCli?: string;
+      verifyFeedback?: string;
+      expectedWorkerSessionId?: string;
+      now: number;
+    }
   | { type: 'retry'; now: number };
 
 const ALLOWED: Record<TaskEvent['type'], readonly TaskState[]> = {
@@ -155,6 +162,8 @@ export function reduceTask(t: Task, e: TaskEvent): Task {
     case 'hold':
       return { ...base, reason: e.reason };
     case 'requeue':
+      if (e.expectedWorkerSessionId !== undefined && t.workerSessionId !== e.expectedWorkerSessionId)
+        throw new AgentStoreError(`Task ${t.id} has another worker session`, 'conflict');
       return {
         ...base,
         state: 'queued',

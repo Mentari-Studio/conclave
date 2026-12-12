@@ -7,6 +7,7 @@ import { reduceTask, listTasks, type Task } from '../src/agents/task-store.js';
 import { cancelTask, delegate, reportResult, tick, type DelegationDeps } from '../src/agents/delegation.js';
 import { setEstop } from '../src/agents/estop.js';
 import { resetConclaveDbForTests } from '../src/agents/conclave-db.js';
+import { recordThreadTokens, setThreadTokenLimit, threadTokens } from '../src/agents/thread-tokens.js';
 
 function fakeDeps(over: Partial<DelegationDeps> = {}) {
   const alive = new Set<string>();
@@ -106,6 +107,31 @@ describe('task state machine', () => {
 });
 
 describe('delegation', () => {
+  it('holds a capped thread and resumes its workers when the limit is removed', async () => {
+    const f = fakeDeps({ threadBudgetReached: (origin) => threadTokens(origin).reached });
+    const origin = { workspace: 'ws', channel: 'general', thread: 'm-one' };
+    const delegateWork = (title: string, thread: string) =>
+      delegate({ from: 'human', to: 'coder', title, brief: title, origin: { ...origin, thread } }, f.deps);
+    const [first, other] = [await delegateWork('First', 'm-one'), await delegateWork('Other', 'm-two')];
+    setThreadTokenLimit(origin, 20);
+    recordThreadTokens(origin, 'event-1', 20);
+    const queued = await delegateWork('Queued', 'm-one');
+    expect(queued.task).toMatchObject({ state: 'queued', reason: 'Thread token limit reached' });
+    await tick(f.deps);
+    expect(f.stopped).toEqual([first.task.workerSessionId]);
+    expect(f.alive.has(other.task.workerSessionId!)).toBe(true);
+    expect((await listTasks()).find((t) => t.id === first.task.id)?.state).toBe('queued');
+    setThreadTokenLimit(origin, null);
+    await tick(f.deps);
+    expect(await listTasks()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: first.task.id, state: 'running' }),
+        expect.objectContaining({ id: queued.task.id, state: 'running' }),
+      ])
+    );
+    expect(threadTokens(origin)).toEqual({ limit: null, tokens: 20, reached: false });
+  });
+
   it('guards: org rule, depth, duplicate; then report closes the worker', async () => {
     const f = fakeDeps();
     const a = await delegate({ from: 'human', to: 'lead', title: 'Plan', brief: 'Do the plan' }, f.deps);

@@ -9,6 +9,7 @@ import {
   liveWorker,
 } from '../src/web/live-room.js';
 import { MEETING_ID_PATTERN } from '../src/agents/meeting-store.js';
+import { startDiscussion } from '../src/agents/thread-discussion.js';
 import type { Task } from '../src/agents/task-store.js';
 
 const origin = { workspace: 'ws-1', channel: 'general', thread: 'm-abc123' };
@@ -39,6 +40,32 @@ describe('live room id', () => {
 });
 
 describe('live room meeting', () => {
+  it('scopes Watch all to active work across threads in one channel', () => {
+    const scope = { workspace: origin.workspace, channel: origin.channel };
+    const mid = liveRoomId(scope);
+    expect(parseLiveRoomId(mid)).toEqual(scope);
+    const room = liveRoomMeeting(mid, [
+      task('running', { state: 'running', workerSessionId: 's-lena' }),
+      task('queued', { state: 'queued', to: 'theo', origin: { ...origin, thread: 'm-next' } }),
+      task('done', { to: 'closed' }),
+      task('other-channel', { state: 'running', to: 'outside', origin: { ...origin, channel: 'elsewhere' } }),
+      task('other-workspace', { state: 'running', to: 'outside', origin: { ...origin, workspace: 'ws-2' } }),
+    ])!;
+    expect(room.meeting.participants).toEqual(['mira', 'lena', 'theo']);
+    expect([...room.workers]).toEqual([['lena', 's-lena']]);
+    expect(liveRoomMeeting(mid, [task('done', {})])).toBeUndefined();
+  });
+
+  it('opens on a Discuss thread without delegated tasks and rejects discussions from a different thread', () => {
+    const discussion = startDiscussion({ ...origin, topic: 'Review', participants: ['mira', 'lena'], rounds: 2 }, 50);
+    expect(loadLiveRoom(liveRoomId(origin), [], discussion)).toMatchObject({
+      participants: ['mira', 'lena'],
+      startedAt: 50,
+    });
+    expect(loadLiveRoom(liveRoomId({ ...origin, thread: 'm-other' }), [], discussion)).toBeUndefined();
+    expect(loadLiveRoom(liveRoomId(origin), [], { ...discussion, phase: 'ended' })).toBeUndefined();
+  });
+
   it('has the thread agents as participants and watches each running worker session', () => {
     const tasks = [
       task('a', { to: 'lena', workerSessionId: 's-old', state: 'done', createdAt: 1000 }),

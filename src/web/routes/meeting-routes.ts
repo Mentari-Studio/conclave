@@ -24,8 +24,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { AGENT_ID_PATTERN, AgentStoreError } from '../../agents/agent-store.js';
 import { MEETING_ID_PATTERN, MEETING_MODES, getMeeting, listMeetings } from '../../agents/meeting-store.js';
-import { listTasks } from '../../agents/task-store.js';
-import { canWatchLiveRoom, loadLiveRoom, parseLiveRoomId } from '../live-room.js';
+import { canWatchLiveRoom, parseLiveRoomId } from '../live-room.js';
 import { findUser } from '../../user-store.js';
 import { ORG_ROOT } from '../../agents/org-store.js';
 import { getWorkspace } from '../../agents/workspace-store.js';
@@ -145,7 +144,7 @@ export function registerMeetingRoutes(
         ? (req.params as { mid: string })
         : MeetingParams.parse(req.params);
       const { clientId, open } = ActivitySchema.parse(req.body);
-      const m = parseLiveRoomId(mid) ? loadLiveRoom(mid, await listTasks()) : await getMeeting(mid);
+      const m = await activity.meeting(mid);
       if (!m || !(await getWorkspace(m.workspace))) throw new AgentStoreError('Meeting not found', 'not_found');
       const multiUser = isMultiUserMode();
       if (multiUser && !req.authUser) throw new AgentStoreError('Sign in to open meeting activity', 'forbidden');
