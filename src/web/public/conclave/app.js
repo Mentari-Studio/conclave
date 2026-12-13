@@ -309,7 +309,7 @@ export function routeFor(path, { needsAdmin, me, setupDone, profile }) {
 }
 
 function workspaceRoute(path) {
-  const match = /^\/w\/([^/]+)(?:\/(settings|c|m)(?:\/([^/]+))?)?\/?$/.exec(path);
+  const match = /^\/w\/([^/]+)(?:\/(settings|code|c|m)(?:\/([^/]+))?)?\/?$/.exec(path);
   const kind = match?.[2];
   const valid = !!match && (kind === 'c' || kind === 'm' ? !!match[3] : !match[3]);
   let id;
@@ -428,7 +428,7 @@ function App() {
           key=${id}
           id=${id}
           channel=${kind === 'c' ? target : 'general'}
-          view=${kind === 'settings' ? 'settings' : undefined}
+          view=${kind === 'settings' ? 'settings' : kind === 'code' ? 'code' : undefined}
           me=${boot.me}
           shell=${shell}
         />

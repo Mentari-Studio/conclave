@@ -130,6 +130,137 @@ main.page h2 {
   display: block;
 }
 
+/* Built-in Monaco workspace code editor */
+.v2-editor-shell {
+  display: grid;
+  grid-template-columns: minmax(220px, 260px) 1fr;
+  gap: var(--ui-space-4);
+  min-height: 540px;
+}
+.v2-editor-tree {
+  list-style: none;
+  margin: 0;
+  padding: var(--ui-space-2);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-surface);
+  max-height: 620px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.v2-tree-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+  padding: 6px var(--ui-space-2);
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-sm);
+  background: transparent;
+  color: var(--ui-text);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+}
+.v2-tree-btn > .mono {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v2-tree-btn:hover {
+  background: var(--ui-surface-2);
+}
+.v2-tree-btn.active {
+  background: var(--ui-accent-soft);
+  border-color: var(--ui-accent);
+  color: var(--ui-accent);
+  font-weight: 600;
+}
+.v2-editor-pane {
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-surface);
+  overflow: hidden;
+  min-height: 540px;
+  display: flex;
+  flex-direction: column;
+}
+.v2-monaco-host,
+.v2-editor-fallback {
+  width: 100%;
+  height: 580px;
+  border: 0;
+  padding: var(--ui-space-3);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font-size: 13px;
+}
+
+/* Interactive Visual Task DAG Graph */
+.v2-dag-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-surface-2);
+}
+.v2-dag-canvas {
+  position: relative;
+}
+.v2-dag-svg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.v2-dag-edge {
+  stroke: var(--ui-border-strong);
+  stroke-width: 2;
+}
+.v2-dag-edge.active {
+  stroke: var(--ui-accent);
+  stroke-width: 2.5;
+}
+.v2-dag-node {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  text-align: left;
+  cursor: pointer;
+}
+.v2-dag-node:hover {
+  border-color: var(--ui-border-strong);
+}
+.v2-dag-node.selected {
+  border-color: var(--ui-accent);
+  box-shadow: 0 0 0 2px var(--ui-accent-soft);
+}
+.v2-dag-title {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  .v2-editor-shell {
+    grid-template-columns: 1fr;
+  }
+  .v2-editor-tree {
+    max-height: 220px;
+  }
+}
+
 @media (max-width: 768px) {
   main.page,
   .pg-main {

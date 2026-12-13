@@ -33,7 +33,20 @@ import {
   writeSkillReference,
 } from '../../agents/skill-store.js';
 import { type LearnSource, learnSkill, runCurator } from '../../agents/learning.js';
-import { readSkillsShLink, searchSkillHub } from '../../agents/skills-sh.js';
+import {
+  checkSkillUpstreamUpdate,
+  readSkillsShLink,
+  searchSkillHub,
+  searchSkillHubLive,
+} from '../../agents/skills-sh.js';
+import { scanSkillFiles } from '../../agents/skill-scanner.js';
+import {
+  createTeamSkill,
+  deleteTeamSkill,
+  listTeamSkills,
+  setTeamSkillStatus,
+  syncTeamSkillsToAgents,
+} from '../../agents/team-skills.js';
 import { assertStaysHere } from '../../agents/sensitive-data.js';
 import { getErrorMessage } from '../../types.js';
 import { agentErrorReply, agentGate } from './agent-routes.js';
@@ -245,9 +258,96 @@ export function registerAgentSkillRoutes(app: FastifyInstance): void {
   });
 
   // Searchable Skill Hub catalog (ClawHub / skills.sh browser).
-  app.get<{ Querystring: { q?: string } }>('/api/skills/hub', async (req, reply) => {
+  app.get<{ Querystring: { q?: string; live?: string } }>('/api/skills/hub', async (req, reply) => {
     if (!agentGate(req, reply)) return;
-    return { success: true, data: searchSkillHub(req.query.q ?? '') };
+    const items =
+      req.query.live === '1' ? await searchSkillHubLive(req.query.q ?? '') : searchSkillHub(req.query.q ?? '');
+    return { success: true, data: items };
+  });
+
+  app.post('/api/skills/scan', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      const b = z
+        .object({ files: z.record(z.string().max(120), z.string().max(200_000)) })
+        .strict()
+        .parse(req.body ?? {});
+      return { success: true, data: scanSkillFiles(b.files) };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.get<{ Params: { id: string } }>('/api/agents/:id/skills/updates', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      const c = await resolveCaller(req, req.params.id);
+      const all = await listSkills(c.agent.id);
+      const updates: Array<{ name: string; sourceUrl: string; hasUpdate: boolean; latestSha?: string }> = [];
+      for (const s of all) {
+        const src = (s as { sourceUrl?: string }).sourceUrl;
+        if (!src) continue;
+        const chk = await checkSkillUpstreamUpdate(src);
+        updates.push({ name: s.name, sourceUrl: src, hasUpdate: chk.hasUpdate, latestSha: chk.latestSha });
+      }
+      return { success: true, data: updates };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  // Private Team Skill Registry (Pro `team-skills`; CE refuses with 403).
+  app.get('/api/org/skills', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      return { success: true, data: listTeamSkills() };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.post('/api/org/skills', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      if (req.headers['x-conclave-parent-session']) throw new AgentStoreError('Human only', 'forbidden');
+      return { success: true, data: createTeamSkill(req.body ?? {}, req.authUser?.username || 'admin') };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.patch<{ Params: { id: string } }>('/api/org/skills/:id', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      if (req.headers['x-conclave-parent-session']) throw new AgentStoreError('Human only', 'forbidden');
+      const { status } = z
+        .object({ status: z.enum(['draft', 'approved', 'pinned', 'quarantined']) })
+        .strict()
+        .parse(req.body ?? {});
+      return { success: true, data: setTeamSkillStatus(req.params.id, status, req.authUser?.username || 'admin') };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/org/skills/:id', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      if (req.headers['x-conclave-parent-session']) throw new AgentStoreError('Human only', 'forbidden');
+      return { success: true, data: { deleted: deleteTeamSkill(req.params.id) } };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.post('/api/org/skills/sync', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      if (req.headers['x-conclave-parent-session']) throw new AgentStoreError('Human only', 'forbidden');
+      return { success: true, data: await syncTeamSkillsToAgents() };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
   });
 
   // Skill Workshop governance (OpenClaw 2.0): proposals/drafts, safety blocks, rollback history, stale >30d skills.

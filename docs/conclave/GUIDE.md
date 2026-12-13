@@ -172,21 +172,30 @@ Good to know:
 
 ## Supported coding agents
 
-Conclave starts and drives these command-line coding agents. Install the ones you want and sign in to each one
+Conclave ships with 25 stock command-line coding agent presets (plus Shell). Install the ones you want and sign in to each one
 yourself; the wizard shows the install command for anything missing.
 
-| Coding agent                                                  | Command    | Notes                                                                         |
-| ------------------------------------------------------------- | ---------- | ----------------------------------------------------------------------------- |
-| [Claude Code](https://docs.anthropic.com/en/docs/claude-code) | `claude`   | Most complete support (memory, hooks, live status)                            |
-| [OpenCode](https://opencode.ai)                               | `opencode` | Free models, and the way to use OpenRouter and local models                   |
-| [Codex](https://github.com/openai/codex)                      | `codex`    |                                                                               |
-| [GitHub Copilot CLI](https://github.com/github/copilot-cli)   | `copilot`  |                                                                               |
-| [Antigravity](https://antigravity.google)                     | `agy`      |                                                                               |
-| [Gemini CLI](https://github.com/google-gemini/gemini-cli)     | `gemini`   |                                                                               |
-| Pi, Grok, DeepSeek Harness, oh-my-pi (`omp`), jcode           | various    | Supported by the underlying Conclave engine; less tested with Conclave agents |
-| + any CLI agent                                               | custom     | Add any CLI in `~/.conclave/clis.json`                                        |
+| Coding agent                                                                                                               | Command    | Notes                                                       |
+| -------------------------------------------------------------------------------------------------------------------------- | ---------- | ----------------------------------------------------------- |
+| [Claude Code](https://docs.anthropic.com/en/docs/claude-code)                                                              | `claude`   | Most complete support (memory, hooks, live status)          |
+| [OpenCode](https://opencode.ai)                                                                                            | `opencode` | Free models, and the way to use OpenRouter and local models |
+| [Codex](https://github.com/openai/codex)                                                                                   | `codex`    |                                                             |
+| [GitHub Copilot CLI](https://github.com/github/copilot-cli)                                                                | `copilot`  |                                                             |
+| [Antigravity](https://antigravity.google)                                                                                  | `agy`      |                                                             |
+| [Gemini CLI](https://github.com/google-gemini/gemini-cli)                                                                  | `gemini`   |                                                             |
+| Pi, Grok, DeepSeek Harness, oh-my-pi (`omp`), jcode                                                                        | various    | Built-in adapters with `CONCLAVE_MCP_CONFIG` injection      |
+| Aider, Goose, Cline, Qwen Code, Kimi, Crush, Amp, Roo, Kilocode, Cursor Agent, Windsurf CLI, Continue CLI, Plandex, Mentat | various    | Declarative BYOA stock presets (`config/clis.stock.json`)   |
+| + any CLI agent                                                                                                            | custom     | Add any CLI in `~/.conclave/clis.json`                      |
 
-**Soon will be supported (native presets):** Cursor, Muse, ZCode, MiMo Code, Amp, OpenClaude, Hermes Agent, Devin, Goose, Auggie, Autohand Code, Charm, Cline, CodeBuddy, Codebuff, Freebuff, Command Code, Continue, Droid, Kilocode, Kimi, Kiro, Mistral Vibe, Qwen Code, Rovo Dev.
+**Soon will be supported (native presets):** Muse, ZCode, MiMo Code, OpenClaude, Hermes Agent, Devin, Auggie, Autohand Code, Charm, CodeBuddy, Codebuff, Freebuff, Command Code, Droid, Kiro, Mistral Vibe, Rovo Dev.
+
+### Built-in workspace tools & extensions
+
+- **Built-in Code Editor (Monaco):** Open **Code editor** in any workspace sidebar (`/w/:id/code`) to browse files with Git status flags, edit with syntax highlighting, save (`Cmd/Ctrl+S`), and send selected lines straight to an agent.
+- **Interactive Task DAG Graph:** Switch between **Kanban view** and **DAG graph** on the Task Board to inspect `dependsOn` edges and create dependent tasks.
+- **Browser Automation & Live Canvas:** 6 built-in Playwright CDP MCP tools (`browser_navigate`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_screenshot`, `browser_eval`), Design Mode cropped PNG element captures, and bi-directional A2UI HTML Canvas events (`canvas_read_events`).
+- **Hybrid Memory & Prompt Cache:** Optional Ollama or OpenAI-compatible dense neural embeddings fused with FTS5 BM25 via RRF, plus deterministic 3-tier prompt cache ordering.
+- **Local Plugins, Skill Security & Channels:** Hash-pinned local JS plugins (`~/.conclave/plugins/*.mjs`), static skill security scanning + live `skills.sh` discovery + upstream update checks, and WhatsApp Business Cloud API (with 6-digit DM pairing) + Matrix Client-Server bridges alongside Discord, Telegram, and Slack.
 
 ---
 

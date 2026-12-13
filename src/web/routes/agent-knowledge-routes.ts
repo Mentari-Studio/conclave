@@ -43,7 +43,8 @@ import {
 import { agentErrorReply, agentGate } from './agent-routes.js';
 import { addSummary } from '../../agents/session-index.js';
 import { dreamAgent, readDreamDiary } from '../../agents/memory-dreaming.js';
-import { getMemoryProvider } from '../../agents/memory-provider.js';
+import { getMemoryProvider, readPublicEmbeddingConfig, writeEmbeddingConfig } from '../../agents/memory-provider.js';
+import { exportTrajectories } from '../../agents/trajectory-export.js';
 
 const caseNameSchema = z
   .string()
@@ -358,6 +359,56 @@ export function registerAgentKnowledgeRoutes(app: FastifyInstance): void {
       if (c.writer !== 'human') throw new AgentStoreError('Only the user triggers memory dreaming', 'forbidden');
       const entry = await dreamAgent(c.agent.id);
       return { success: true, data: entry };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  // Dense neural embedding configuration (Ollama / OpenAI-compatible) for hybrid vector + BM25 memory recall.
+  app.get('/api/memory/embeddings', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    return { success: true, data: readPublicEmbeddingConfig() };
+  });
+
+  app.put('/api/memory/embeddings', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      if (req.headers['x-conclave-parent-session']) {
+        throw new AgentStoreError('Only the user edits embedding settings', 'forbidden');
+      }
+      const b = z
+        .object({
+          enabled: z.boolean().optional(),
+          provider: z.enum(['ollama', 'openai']).optional(),
+          baseUrl: z.string().url().max(500).optional(),
+          model: z.string().min(1).max(120).optional(),
+          apiKey: z.string().max(500).optional(),
+        })
+        .strict()
+        .parse(req.body ?? {});
+      return { success: true, data: writeEmbeddingConfig(b) };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  // Batch RL / Fine-Tuning Trajectory Export (Pro `trajectory-export`; CE refuses 403).
+  app.post('/api/agents/trajectories/export', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      if (req.headers['x-conclave-parent-session']) {
+        throw new AgentStoreError('Only the user exports training trajectories', 'forbidden');
+      }
+      const b = z
+        .object({
+          agentId: z.string().max(64).optional(),
+          format: z.enum(['sharegpt', 'openai-jsonl', 'atropos']).default('sharegpt'),
+          verifiedOnly: z.boolean().default(true),
+          limit: z.number().int().min(1).max(500).default(100),
+        })
+        .strict()
+        .parse(req.body ?? {});
+      return { success: true, data: await exportTrajectories(b) };
     } catch (err) {
       return agentErrorReply(reply, err);
     }

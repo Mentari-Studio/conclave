@@ -1016,6 +1016,112 @@ const AGENT_TOOL_DEFINITIONS: ToolDefinition[] = [
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
   {
+    name: 'canvas_read_events',
+    title: 'Read interactive events from an A2UI canvas',
+    description:
+      'Read structured user interaction events (clicks, form submissions, selections) emitted from a live /html-view/:cap canvas.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        cap: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 120,
+          description: 'Canvas capability token from canvas_render URL',
+        },
+        since: { type: 'number', minimum: 0, description: 'Optional Unix ms timestamp to read only newer events' },
+      },
+      required: ['cap'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  // ── Headless Chromium CDP browser automation tools ──
+  {
+    name: 'browser_navigate',
+    title: 'Navigate headless Chromium to a URL',
+    description:
+      'Open an http(s) URL in the session-scoped headless Chromium browser managed by Conclave (subject to egress policy; returns final URL, page title, and HTTP status).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', minLength: 1, maxLength: 2000 },
+        allowLoopback: { type: 'boolean', description: 'Allow localhost/127.0.0.1 dev servers' },
+      },
+      required: ['url'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  },
+  {
+    name: 'browser_snapshot',
+    title: 'Inspect DOM text and interactive elements',
+    description:
+      'Return trimmed visible page text and up to 60 interactive element selectors (links, buttons, inputs, roles) from the active session-scoped headless Chromium page.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: 'browser_click',
+    title: 'Click an element in headless Chromium',
+    description:
+      'Click a DOM element matching a CSS selector on the active session-scoped headless Chromium page and return the resulting URL and document title.',
+    inputSchema: {
+      type: 'object',
+      properties: { selector: { type: 'string', minLength: 1, maxLength: 500 } },
+      required: ['selector'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  },
+  {
+    name: 'browser_type',
+    title: 'Type text into an input in headless Chromium',
+    description:
+      'Fill text into an input or textarea matching a CSS selector on the active session-scoped headless Chromium page, optionally submitting with Enter.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        selector: { type: 'string', minLength: 1, maxLength: 500 },
+        text: { type: 'string', maxLength: 4000 },
+        submit: { type: 'boolean' },
+      },
+      required: ['selector', 'text'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  },
+  {
+    name: 'browser_screenshot',
+    title: 'Capture PNG screenshot in headless Chromium',
+    description:
+      'Capture a viewport, full-page, or CSS-selector-cropped PNG screenshot (base64) from the active headless Chromium page, optionally navigating to a URL first.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', maxLength: 2000 },
+        selector: { type: 'string', maxLength: 500 },
+        fullPage: { type: 'boolean' },
+        allowLoopback: { type: 'boolean' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: 'browser_eval',
+    title: 'Evaluate JS expression in headless Chromium',
+    description:
+      'Evaluate a bounded JavaScript expression inside the active session-scoped headless Chromium page context and return its JSON-serialized output.',
+    inputSchema: {
+      type: 'object',
+      properties: { expression: { type: 'string', minLength: 1, maxLength: 2000 } },
+      required: ['expression'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  },
+  {
     name: 'dream_view',
     title: 'Read agent Dream Diary',
     description:
@@ -1967,6 +2073,64 @@ export function createToolRunner(deps: ToolRunnerDeps) {
         ? `/api/workspaces/${encodeURIComponent(workspaceId)}/html-view`
         : `/api/sessions/${encodeURIComponent(config.selfId!)}/html-view`;
       const res = await call({ method: 'POST', path: routePath, body: { path: filePath } }, signal);
+      ensureOk(res);
+      return structuredResult((res.json?.data ?? {}) as Record<string, unknown>);
+    },
+    async canvas_read_events(args, signal) {
+      const cap = readString(args, 'cap', { required: true, max: 120 })!;
+      const since =
+        typeof args.since === 'number' && Number.isFinite(args.since) ? Math.max(0, Math.floor(args.since)) : 0;
+      const q = since > 0 ? `?since=${since}` : '';
+      const res = await call({ method: 'GET', path: `/api/html-view/${encodeURIComponent(cap)}/events${q}` }, signal);
+      ensureOk(res);
+      const data = res.json?.data;
+      return structuredResult({ events: Array.isArray(data) ? data : [] });
+    },
+    async browser_navigate(args, signal) {
+      const url = readString(args, 'url', { required: true, max: 2000 })!;
+      const allowLoopback = args.allowLoopback === true;
+      const res = await call({ method: 'POST', path: '/api/browser/navigate', body: { url, allowLoopback } }, signal);
+      ensureOk(res);
+      return structuredResult((res.json?.data ?? {}) as Record<string, unknown>);
+    },
+    async browser_snapshot(_args, signal) {
+      const res = await call({ method: 'POST', path: '/api/browser/snapshot', body: {} }, signal);
+      ensureOk(res);
+      return structuredResult((res.json?.data ?? {}) as Record<string, unknown>);
+    },
+    async browser_click(args, signal) {
+      const selector = readString(args, 'selector', { required: true, max: 500 })!;
+      const res = await call({ method: 'POST', path: '/api/browser/click', body: { selector } }, signal);
+      ensureOk(res);
+      return structuredResult((res.json?.data ?? {}) as Record<string, unknown>);
+    },
+    async browser_type(args, signal) {
+      const selector = readString(args, 'selector', { required: true, max: 500 })!;
+      const text = readString(args, 'text', { required: true, max: 4000 })!;
+      const submit = args.submit === true;
+      const res = await call({ method: 'POST', path: '/api/browser/type', body: { selector, text, submit } }, signal);
+      ensureOk(res);
+      return structuredResult((res.json?.data ?? {}) as Record<string, unknown>);
+    },
+    async browser_screenshot(args, signal) {
+      const url = readString(args, 'url', { max: 2000 });
+      const selector = readString(args, 'selector', { max: 500 });
+      const fullPage = args.fullPage === true;
+      const allowLoopback = args.allowLoopback === true;
+      const res = await call(
+        {
+          method: 'POST',
+          path: '/api/browser/screenshot',
+          body: { ...(url ? { url } : {}), ...(selector ? { selector } : {}), fullPage, allowLoopback },
+        },
+        signal
+      );
+      ensureOk(res);
+      return structuredResult((res.json?.data ?? {}) as Record<string, unknown>);
+    },
+    async browser_eval(args, signal) {
+      const expression = readString(args, 'expression', { required: true, max: 2000 })!;
+      const res = await call({ method: 'POST', path: '/api/browser/eval', body: { expression } }, signal);
       ensureOk(res);
       return structuredResult((res.json?.data ?? {}) as Record<string, unknown>);
     },

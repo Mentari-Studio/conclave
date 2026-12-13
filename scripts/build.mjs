@@ -96,6 +96,12 @@ run(
 // XLSX preview parser bundles: loaded only inside spreadsheet-preview-worker.js,
 // never by the page (see scripts/prepare-spreadsheet-assets.mjs).
 run('spreadsheet preview vendors', 'node scripts/prepare-spreadsheet-assets.mjs dist/web/public/vendor');
+if (existsSync(join(ROOT, 'node_modules/monaco-editor/min/vs'))) {
+  run(
+    'monaco editor assets',
+    'mkdir -p dist/web/public/vendor/monaco && cp -r node_modules/monaco-editor/min/vs dist/web/public/vendor/monaco/vs'
+  );
+}
 
 // Append global aliases so app.js can use `new LocalEchoOverlay(terminal)`
 appendFileSync(

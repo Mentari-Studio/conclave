@@ -61,6 +61,8 @@ export { registerAgentSkillRoutes } from './agent-skill-routes.js';
 export { registerAndroidOtaRoutes } from './android-ota-routes.js';
 export { registerChatRoutes } from './chat-routes.js';
 export { registerMcpHttpRoutes } from './mcp-http-routes.js';
+export { registerBrowserRoutes } from './browser-routes.js';
+export { registerWorkspaceEditorRoutes } from './workspace-editor-routes.js';
 export { registerMeetingCameraRoutes } from './meeting-camera-routes.js';
 export { registerMeetingRoutes } from './meeting-routes.js';
 export { registerMessagingRoutes } from './messaging-routes.js';

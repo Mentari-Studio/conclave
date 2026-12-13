@@ -169,3 +169,82 @@ export function searchSkillHub(query = ''): SkillHubItem[] {
     return toks.every((t) => hay.includes(t));
   });
 }
+
+const LIVE_HUB_CACHE = new Map<string, { at: number; items: SkillHubItem[] }>();
+const LIVE_HUB_TTL_MS = 15 * 60_000;
+
+/** Live remote Skill Hub search (`skills.sh` API) merged with the curated offline starter catalog. */
+export async function searchSkillHubLive(query = '', fetchImpl: typeof fetch = fetch): Promise<SkillHubItem[]> {
+  const local = searchSkillHub(query);
+  const key = query.trim().toLowerCase();
+  const cached = LIVE_HUB_CACHE.get(key);
+  if (cached && Date.now() - cached.at < LIVE_HUB_TTL_MS) return cached.items;
+  try {
+    const url = `https://skills.sh/api/search?q=${encodeURIComponent(key || 'coding')}`;
+    const res = await fetchImpl(url, {
+      headers: { accept: 'application/json', 'user-agent': 'Conclave' },
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!res.ok) return local;
+    const raw = (await res.json()) as {
+      skills?: Array<{
+        slug?: string;
+        name?: string;
+        description?: string;
+        category?: string;
+        url?: string;
+        tags?: string[];
+      }>;
+      items?: Array<{
+        slug?: string;
+        name?: string;
+        description?: string;
+        category?: string;
+        url?: string;
+        tags?: string[];
+      }>;
+    };
+    const remoteList = Array.isArray(raw.skills) ? raw.skills : Array.isArray(raw.items) ? raw.items : [];
+    const seen = new Set(local.map((x) => x.link));
+    const merged: SkillHubItem[] = [...local];
+    for (const r of remoteList.slice(0, 20)) {
+      const link = typeof r.url === 'string' && linkPattern.test(r.url) ? r.url : '';
+      if (!link || seen.has(link)) continue;
+      seen.add(link);
+      merged.push({
+        slug: String(r.slug || r.name || 'skill').slice(0, 64),
+        name: String(r.name || r.slug || 'Community Skill').slice(0, 80),
+        summary: String(r.description || 'Community skill from skills.sh').slice(0, 220),
+        category: String(r.category || 'Community').slice(0, 32),
+        link,
+        tags: Array.isArray(r.tags) ? r.tags.map((t) => String(t).slice(0, 24)).slice(0, 6) : ['community'],
+      });
+    }
+    LIVE_HUB_CACHE.set(key, { at: Date.now(), items: merged });
+    return merged;
+  } catch {
+    return local;
+  }
+}
+
+/** Checks if a skill imported from a public GitHub/skills.sh source has a newer commit upstream. */
+export async function checkSkillUpstreamUpdate(
+  sourceUrl: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<{ hasUpdate: boolean; currentSha?: string; latestSha?: string }> {
+  const m = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\/([0-9a-f]{40})\//.exec(sourceUrl.trim());
+  if (!m) return { hasUpdate: false };
+  const [, owner, repo, currentSha] = m;
+  try {
+    const res = await fetchImpl(`https://api.github.com/repos/${owner}/${repo}/commits/HEAD`, {
+      headers: { 'user-agent': 'Conclave' },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return { hasUpdate: false, currentSha };
+    const json = (await res.json()) as { sha?: string };
+    const latestSha = typeof json.sha === 'string' ? json.sha : undefined;
+    return { hasUpdate: !!latestSha && latestSha !== currentSha, currentSha, latestSha };
+  } catch {
+    return { hasUpdate: false, currentSha };
+  }
+}

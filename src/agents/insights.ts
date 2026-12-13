@@ -18,6 +18,38 @@ export interface LiveCounters {
   totalCost: number;
 }
 
+const snapshotCacheState = new Map<string, { builds: number; hits: number; lastPrefixHash: string }>();
+
+/** Records a snapshot build's static+stable prefix hash; returns true when prefix matched previous build (cache hit). */
+export function recordSnapshotCacheBuild(agentId: string, prefixHash: string): boolean {
+  const prev = snapshotCacheState.get(agentId);
+  if (!prev) {
+    snapshotCacheState.set(agentId, { builds: 1, hits: 0, lastPrefixHash: prefixHash });
+    return false;
+  }
+  const hit = prev.lastPrefixHash === prefixHash;
+  prev.builds += 1;
+  if (hit) prev.hits += 1;
+  prev.lastPrefixHash = prefixHash;
+  return hit;
+}
+
+export function getSnapshotCacheStats(agentId: string): {
+  builds: number;
+  prefixHits: number;
+  hitRate: number;
+  lastPrefixHash: string | null;
+} {
+  const cur = snapshotCacheState.get(agentId);
+  if (!cur) return { builds: 0, prefixHits: 0, hitRate: 0, lastPrefixHash: null };
+  return {
+    builds: cur.builds,
+    prefixHits: cur.hits,
+    hitRate: cur.builds > 1 ? Math.round((cur.hits / (cur.builds - 1)) * 1000) / 1000 : 0,
+    lastPrefixHash: cur.lastPrefixHash,
+  };
+}
+
 const MAX_TRANSCRIPT_BYTES = 50 * 1024 * 1024;
 
 /**
@@ -111,6 +143,7 @@ export async function agentInsights(agentId: string, live: (sessionId: string) =
         .sort((a, b) => b.count - a.count),
     },
     memory: { entries: (await readMemory('memory', agentId)).entries.length },
+    promptCache: getSnapshotCacheStats(agentId),
     tasks: await taskCounts(agentId),
   };
 }

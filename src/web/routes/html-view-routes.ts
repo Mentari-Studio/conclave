@@ -29,6 +29,8 @@
  */
 
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { listCanvasEvents, recordCanvasEvent } from '../../agents/canvas-events.js';
 import { realpathSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
@@ -369,5 +371,34 @@ export function registerHtmlViewRoutes(app: FastifyInstance, ctx: SessionPort): 
     // carries every header set above across to it.
     sendFileBody(reply, stat.size, req.headers.range, localFileSource(resolvedPath));
     return reply;
+  });
+
+  // Bi-directional A2UI Live Canvas: record structured actions from sandboxed canvases & let agents read them.
+  app.post('/api/html-view/:cap/action', async (req, reply) => {
+    const { cap } = req.params as { cap: string };
+    if (!htmlViewCapabilities.resolve(cap)) {
+      return reply.code(404).send(createErrorResponse(ApiErrorCode.NOT_FOUND, 'Canvas capability not found'));
+    }
+    const body = parseBody(
+      z
+        .object({
+          action: z.string().min(1).max(80),
+          payload: z.record(z.string(), z.unknown()).default({}),
+          workspaceId: z.string().max(80).optional(),
+        })
+        .strict(),
+      req.body ?? {}
+    );
+    const ev = recordCanvasEvent({ cap, action: body.action, payload: body.payload, workspaceId: body.workspaceId });
+    return { success: true, data: ev };
+  });
+
+  app.get('/api/html-view/:cap/events', async (req, reply) => {
+    const { cap } = req.params as { cap: string };
+    if (!htmlViewCapabilities.resolve(cap)) {
+      return reply.code(404).send(createErrorResponse(ApiErrorCode.NOT_FOUND, 'Canvas capability not found'));
+    }
+    const since = Number((req.query as { since?: string } | undefined)?.since) || 0;
+    return { success: true, data: listCanvasEvents(cap, since) };
   });
 }

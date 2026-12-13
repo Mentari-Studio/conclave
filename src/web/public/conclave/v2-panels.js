@@ -506,10 +506,84 @@ export function CronSettings() {
 export function ChannelsSettings() {
   const [tg, reloadTg] = useFetch('api/messaging/telegram');
   const [sl, reloadSl] = useFetch('api/messaging/slack');
+  const [wa, reloadWa] = useFetch('api/messaging/whatsapp');
+  const [mx, reloadMx] = useFetch('api/messaging/matrix');
   const [dc, reloadDc] = useFetch('api/discord');
   const [wh, reloadWh] = useFetch('api/webhook');
   const [wss] = useFetch('api/workspaces');
   const action = usePageAction();
+
+  // WhatsApp Cloud API + DM pairing state
+  const [waEnabled, setWaEnabled] = useState(false);
+  const [waToken, setWaToken] = useState('');
+  const [waPhoneId, setWaPhoneId] = useState('');
+  const [waVerify, setWaVerify] = useState('');
+  const [waNumbers, setWaNumbers] = useState('');
+  const [waPairCode, setWaPairCode] = useState('');
+  useEffect(() => {
+    if (!wa?.config) return;
+    setWaEnabled(!!wa.config.enabled);
+    setWaPhoneId(wa.config.phoneNumberId ?? '');
+    setWaVerify(wa.config.verifyToken ?? '');
+    setWaNumbers((wa.config.allowedNumbers ?? []).join(', '));
+  }, [wa]);
+
+  const saveWhatsApp = (e) => {
+    e.preventDefault();
+    void action.run('Saving WhatsApp gateway…', async () => {
+      await actionRequest('api/messaging/whatsapp', {
+        method: 'PUT',
+        body: {
+          enabled: waEnabled,
+          accessToken: waToken.trim() ? waToken.trim() : '__KEEP__',
+          phoneNumberId: waPhoneId.trim(),
+          verifyToken: waVerify.trim(),
+          allowedNumbers: waNumbers,
+        },
+      });
+      setWaToken('');
+      await reloadWa();
+      return 'WhatsApp Cloud gateway saved.';
+    });
+  };
+
+  const approveWaPair = (code) =>
+    action.run(`Pairing WhatsApp code ${code}…`, async () => {
+      await actionRequest('api/messaging/whatsapp/pair', { method: 'POST', body: { code } }, 'Invalid pairing code.');
+      setWaPairCode('');
+      await reloadWa();
+      return 'WhatsApp number paired and added to allowlist.';
+    });
+
+  // Matrix bridge state
+  const [mxEnabled, setMxEnabled] = useState(false);
+  const [mxUrl, setMxUrl] = useState('');
+  const [mxToken, setMxToken] = useState('');
+  const [mxRooms, setMxRooms] = useState('');
+  useEffect(() => {
+    if (!mx?.config) return;
+    setMxEnabled(!!mx.config.enabled);
+    setMxUrl(mx.config.homeserverUrl ?? '');
+    setMxRooms((mx.config.roomIds ?? []).join(', '));
+  }, [mx]);
+
+  const saveMatrix = (e) => {
+    e.preventDefault();
+    void action.run('Saving Matrix bridge…', async () => {
+      await actionRequest('api/messaging/matrix', {
+        method: 'PUT',
+        body: {
+          enabled: mxEnabled,
+          homeserverUrl: mxUrl.trim(),
+          accessToken: mxToken.trim() ? mxToken.trim() : '__KEEP__',
+          roomIds: mxRooms,
+        },
+      });
+      setMxToken('');
+      await reloadMx();
+      return 'Matrix bridge saved.';
+    });
+  };
 
   // Slack form state
   const [slEnabled, setSlEnabled] = useState(false);
@@ -872,6 +946,148 @@ export function ChannelsSettings() {
               action.run('Sending Slack test…', async () => {
                 await actionRequest('api/messaging/slack/test', { method: 'POST' }, 'Slack test failed.');
                 return 'Slack test message sent.';
+              })}
+          >
+            Send test
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <section class="pg-box stack" aria-labelledby="ch-wa-h">
+      <div class="pg-row-between">
+        <h2 id="ch-wa-h">WhatsApp Business Cloud API</h2>
+        <span class=${'badge' + (wa?.status?.connected ? '' : ' warn')}>
+          ${wa?.status?.connected ? 'Connected' : wa?.config?.enabled ? 'Idle' : 'Off'}
+        </span>
+      </div>
+      <p class="hint">
+        Two-way alerts and DM pairing via Meta Graph API webhook (<code>/api/webhooks/whatsapp</code>). Unknown senders
+        receive a 6-digit pairing code to approve here.
+      </p>
+      <form class="stack" onSubmit=${saveWhatsApp}>
+        <label class="pg-check">
+          <input type="checkbox" checked=${waEnabled} onChange=${(e) => setWaEnabled(e.currentTarget.checked)} />
+          <span>Enable WhatsApp Cloud gateway</span>
+        </label>
+        <div class="pg-actions">
+          <div class="field grow">
+            <label for="wa-tok">Access Token</label>
+            <input
+              id="wa-tok"
+              type="password"
+              placeholder=${wa?.config?.hasAccessToken ? 'Saved (leave blank to keep)' : 'EAAG…'}
+              value=${waToken}
+              onInput=${(e) => setWaToken(e.currentTarget.value)}
+            />
+          </div>
+          <div class="field">
+            <label for="wa-pid">Phone Number ID</label>
+            <input id="wa-pid" class="mono" value=${waPhoneId} onInput=${(e) => setWaPhoneId(e.currentTarget.value)} />
+          </div>
+          <div class="field">
+            <label for="wa-vt">Verify Token</label>
+            <input id="wa-vt" class="mono" value=${waVerify} onInput=${(e) => setWaVerify(e.currentTarget.value)} />
+          </div>
+        </div>
+        <div class="field">
+          <label for="wa-nums">Allowed E.164 phone numbers (comma-separated, digits only)</label>
+          <input
+            id="wa-nums"
+            class="mono"
+            placeholder="14155550199, 628123456789"
+            value=${waNumbers}
+            onInput=${(e) => setWaNumbers(e.currentTarget.value)}
+          />
+        </div>
+        <div class="pg-actions">
+          <button class="btn" disabled=${!!action.busy}>Save WhatsApp</button>
+          <button
+            type="button"
+            class="btn"
+            disabled=${!!action.busy}
+            onClick=${() =>
+              action.run('Sending WhatsApp test…', async () => {
+                await actionRequest('api/messaging/whatsapp/test', { method: 'POST' }, 'WhatsApp test failed.');
+                return 'WhatsApp test message sent.';
+              })}
+          >
+            Send test
+          </button>
+          <input
+            aria-label="Approve 6-digit DM pairing code"
+            class="mono"
+            placeholder="6-digit pair code"
+            value=${waPairCode}
+            onInput=${(e) => setWaPairCode(e.currentTarget.value)}
+          />
+          <button
+            type="button"
+            class="btn small"
+            disabled=${!!action.busy || !waPairCode.trim()}
+            onClick=${() => approveWaPair(waPairCode.trim())}
+          >
+            Approve code
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <section class="pg-box stack" aria-labelledby="ch-mx-h">
+      <div class="pg-row-between">
+        <h2 id="ch-mx-h">Matrix Bridge</h2>
+        <span class=${'badge' + (mx?.status?.connected ? '' : ' warn')}>
+          ${mx?.status?.connected ? 'Connected' : mx?.config?.enabled ? 'Idle' : 'Off'}
+        </span>
+      </div>
+      <p class="hint">Deliver Decision Gates and workspace alerts to Matrix rooms via Client-Server API.</p>
+      <form class="stack" onSubmit=${saveMatrix}>
+        <label class="pg-check">
+          <input type="checkbox" checked=${mxEnabled} onChange=${(e) => setMxEnabled(e.currentTarget.checked)} />
+          <span>Enable Matrix bridge</span>
+        </label>
+        <div class="pg-actions">
+          <div class="field grow">
+            <label for="mx-url">Homeserver URL</label>
+            <input
+              id="mx-url"
+              type="url"
+              placeholder="https://matrix.org"
+              value=${mxUrl}
+              onInput=${(e) => setMxUrl(e.currentTarget.value)}
+            />
+          </div>
+          <div class="field grow">
+            <label for="mx-tok">Access Token</label>
+            <input
+              id="mx-tok"
+              type="password"
+              placeholder=${mx?.config?.hasAccessToken ? 'Saved (leave blank to keep)' : 'syt_…'}
+              value=${mxToken}
+              onInput=${(e) => setMxToken(e.currentTarget.value)}
+            />
+          </div>
+        </div>
+        <div class="field">
+          <label for="mx-rooms">Room IDs (comma-separated)</label>
+          <input
+            id="mx-rooms"
+            class="mono"
+            placeholder="!roomid:matrix.org"
+            value=${mxRooms}
+            onInput=${(e) => setMxRooms(e.currentTarget.value)}
+          />
+        </div>
+        <div class="pg-actions">
+          <button class="btn" disabled=${!!action.busy}>Save Matrix</button>
+          <button
+            type="button"
+            class="btn"
+            disabled=${!!action.busy}
+            onClick=${() =>
+              action.run('Sending Matrix test…', async () => {
+                await actionRequest('api/messaging/matrix/test', { method: 'POST' }, 'Matrix test failed.');
+                return 'Matrix test message sent.';
               })}
           >
             Send test
@@ -1346,7 +1562,8 @@ export function SkillWorkshopPanel({ agents, onReload }) {
   const agentId = selected || agents?.[0]?.id || '';
   const [workshop, reload] = useFetch(agentId ? `api/agents/${enc(agentId)}/skills/workshop` : null, [agentId]);
   const [hubQuery, setHubQuery] = useState('');
-  const [hubItems] = useFetch(`api/skills/hub?q=${enc(hubQuery)}`, [hubQuery]);
+  const [liveHub, setLiveHub] = useState(false);
+  const [hubItems] = useFetch(`api/skills/hub?q=${enc(hubQuery)}${liveHub ? '&live=1' : ''}`, [hubQuery, liveHub]);
   const action = usePageAction();
 
   if (!agents?.length) return null;
@@ -1424,12 +1641,18 @@ export function SkillWorkshopPanel({ agents, onReload }) {
     <div class="stack">
       <div class="pg-row-between">
         <strong>Skill Hub (Browse & Install)</strong>
-        <input
-          aria-label="Search Skill Hub"
-          placeholder="Search skills (react, debug, tdd)…"
-          value=${hubQuery}
-          onInput=${(e) => setHubQuery(e.currentTarget.value)}
-        />
+        <div class="pg-actions">
+          <label class="pg-check">
+            <input type="checkbox" checked=${liveHub} onChange=${(e) => setLiveHub(e.currentTarget.checked)} />
+            <span>Search live</span>
+          </label>
+          <input
+            aria-label="Search Skill Hub"
+            placeholder="Search skills (react, debug, tdd)…"
+            value=${hubQuery}
+            onInput=${(e) => setHubQuery(e.currentTarget.value)}
+          />
+        </div>
       </div>
       ${hubList.length > 0 &&
       html`<ul class="pg-cards grid narrow">
@@ -1547,6 +1770,12 @@ export function WorkspaceV2Panels({ ws }) {
             selector: cssSelectorFor(el),
             tag: el.tagName.toLowerCase(),
             rect: `${Math.round(rect.width)}x${Math.round(rect.height)} @ (${Math.round(rect.left)},${Math.round(rect.top)})`,
+            box: {
+              x: Math.max(0, Math.round(rect.left)),
+              y: Math.max(0, Math.round(rect.top)),
+              width: Math.max(1, Math.round(rect.width)),
+              height: Math.max(1, Math.round(rect.height)),
+            },
             styles: cs
               ? `display:${cs.display}; font:${cs.fontSize} ${cs.fontFamily.split(',')[0]}; color:${cs.color}; bg:${cs.backgroundColor}; padding:${cs.padding}; margin:${cs.margin}`
               : '',
@@ -1662,12 +1891,27 @@ export function WorkspaceV2Panels({ ws }) {
   const sendDesignCapture = (e) => {
     e.preventDefault();
     if (!pickedEl) return;
-    void action.run('Sending Design Mode capture to agent…', async () => {
+    void action.run('Capturing cropped screenshot & sending to agent…', async () => {
+      let screenshotPath = '';
+      if (activeFrame?.id) {
+        const capRes = await api(`api/webviews/${enc(activeFrame.id)}/capture-element`, {
+          method: 'POST',
+          body: {
+            selector: pickedEl.selector,
+            ...(pickedEl.box ? { rect: pickedEl.box } : {}),
+            workspaceId: ws.id,
+          },
+        }).catch(() => ({ ok: false, json: null }));
+        if (capRes.ok && capRes.json?.data?.relPath) {
+          screenshotPath = capRes.json.data.relPath;
+        }
+      }
       const leadMention = ws.lead ? `@${ws.lead} ` : '';
       const note = designNote.trim() || 'Inspect and improve this UI element.';
       const text = [
         `${leadMention}[Design Mode · ${activeFrame?.name || 'Preview'}] ${note}`,
         `Selector: \`${pickedEl.selector}\` (${pickedEl.rect})`,
+        screenshotPath ? `Cropped screenshot saved at: \`${screenshotPath}\`` : '',
         pickedEl.styles ? `Styles: ${pickedEl.styles}` : '',
         '```html',
         pickedEl.html,
@@ -1682,7 +1926,9 @@ export function WorkspaceV2Panels({ ws }) {
       );
       setPickedEl(null);
       setDesignNote('');
-      return 'Sent UI element capture to #general.';
+      return screenshotPath
+        ? 'Sent UI element capture + cropped PNG to #general.'
+        : 'Sent UI element capture to #general.';
     });
   };
 
@@ -2042,6 +2288,24 @@ export function GlobalSearchPalette() {
   const [q, setQ] = useState('');
   const [results, setResults] = useState(null);
   const inputRef = useRef(null);
+
+  useEffect(() => {
+    const onMsg = (e) => {
+      const d = e?.data;
+      if (!d || typeof d !== 'object' || d.type !== 'conclave-canvas-action') return;
+      if (typeof d.cap !== 'string' || typeof d.action !== 'string') return;
+      void api(`api/html-view/${enc(d.cap)}/action`, {
+        method: 'POST',
+        body: {
+          action: d.action.slice(0, 80),
+          payload: d.payload && typeof d.payload === 'object' ? d.payload : {},
+          ...(typeof d.workspaceId === 'string' ? { workspaceId: d.workspaceId } : {}),
+        },
+      }).catch(() => {});
+    };
+    window.addEventListener('message', onMsg);
+    return () => window.removeEventListener('message', onMsg);
+  }, []);
 
   useEffect(() => {
     const onKey = (e) => {

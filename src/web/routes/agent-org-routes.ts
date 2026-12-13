@@ -26,6 +26,14 @@ import { isMultiUserMode } from '../../config/multiuser.js';
 import { isWorkspaceMember } from '../../agents/chat-access.js';
 import { z } from 'zod';
 import { AgentStoreError, getAgent, listAgents } from '../../agents/agent-store.js';
+import { readPaBriefSchedule, runScheduledPaBriefs, writePaBriefSchedule } from '../../cron/pa-brief-scheduler.js';
+import {
+  getCollabState,
+  joinCollabSession,
+  leaveCollabSession,
+  releaseCollabControl,
+  requestCollabControl,
+} from '../session-collab.js';
 import {
   acceptTask,
   cancelTask,
@@ -504,6 +512,86 @@ export function registerAgentOrgRoutes(
       const item = await dismissDecision(req.params.id);
       broadcast?.(SseEvent.ApprovalResolved, { id: item.id, status: item.status });
       return { success: true, data: item };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  // Scheduled Team PA Briefs (Pro `scheduled-briefs`; CE refuses 403).
+  app.get('/api/agents/pa-brief/schedule', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      return { success: true, data: readPaBriefSchedule() };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.put('/api/agents/pa-brief/schedule', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      humanOnly(req, 'schedules team PA briefs');
+      return { success: true, data: writePaBriefSchedule(req.body ?? {}) };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.post('/api/agents/pa-brief/schedule/run', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      humanOnly(req, 'runs scheduled team PA briefs');
+      return { success: true, data: await runScheduledPaBriefs(true) };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  // Multiplayer Real-Time Shared Sessions (Pro `multiplayer-sessions`; CE refuses 403).
+  const collabRole = (req: FastifyRequest): 'admin' | 'member' | 'viewer' => {
+    const r = req.authUser?.role;
+    return r === 'admin' ? 'admin' : r === 'viewer' ? 'viewer' : 'member';
+  };
+
+  app.get<{ Params: { id: string } }>('/api/sessions/:id/collab', async (req, reply) => {
+    try {
+      return { success: true, data: getCollabState(req.params.id) };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.post<{ Params: { id: string } }>('/api/sessions/:id/collab/join', async (req, reply) => {
+    try {
+      const username = req.authUser?.username || 'owner';
+      return { success: true, data: joinCollabSession(req.params.id, { username, role: collabRole(req) }) };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.post<{ Params: { id: string } }>('/api/sessions/:id/collab/leave', async (req, reply) => {
+    try {
+      const username = req.authUser?.username || 'owner';
+      return { success: true, data: leaveCollabSession(req.params.id, username) };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.post<{ Params: { id: string } }>('/api/sessions/:id/collab/control', async (req, reply) => {
+    try {
+      const username = req.authUser?.username || 'owner';
+      return { success: true, data: requestCollabControl(req.params.id, { username, role: collabRole(req) }) };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/sessions/:id/collab/control', async (req, reply) => {
+    try {
+      const username = req.authUser?.username || 'owner';
+      return { success: true, data: releaseCollabControl(req.params.id, username) };
     } catch (err) {
       return agentErrorReply(reply, err);
     }

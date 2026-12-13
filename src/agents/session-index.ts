@@ -60,11 +60,18 @@ function open(): Db {
     );
     CREATE INDEX IF NOT EXISTS docs_session ON docs(sessionId, kind);
     CREATE TABLE IF NOT EXISTS indexed (sessionId TEXT PRIMARY KEY, mtimeMs REAL NOT NULL);
+    CREATE TABLE IF NOT EXISTS doc_embeddings (
+      doc_rowid INTEGER PRIMARY KEY,
+      model TEXT NOT NULL,
+      dim INTEGER NOT NULL,
+      vec BLOB NOT NULL
+    );
     CREATE VIRTUAL TABLE IF NOT EXISTS docs_fts USING fts5(text, content='docs', content_rowid='rowid');
     CREATE TRIGGER IF NOT EXISTS docs_ai AFTER INSERT ON docs BEGIN
       INSERT INTO docs_fts(rowid, text) VALUES (new.rowid, new.text); END;
     CREATE TRIGGER IF NOT EXISTS docs_ad AFTER DELETE ON docs BEGIN
-      INSERT INTO docs_fts(docs_fts, rowid, text) VALUES ('delete', old.rowid, old.text); END;
+      INSERT INTO docs_fts(docs_fts, rowid, text) VALUES ('delete', old.rowid, old.text);
+      DELETE FROM doc_embeddings WHERE doc_rowid = old.rowid; END;
   `);
   return db;
 }
@@ -83,32 +90,33 @@ function chunk(text: string): string[] {
 }
 
 /**
- * User + assistant prose from a transcript JSONL (Claude, Codex rollout, OpenCode/generic JSONL).
+ * User + assistant prose from a transcript JSONL or JSON (Claude, Codex rollout, OpenCode, Gemini CLI, OMP).
  * Tool calls and raw blobs are omitted so FTS5 stays high-signal across every CLI harness.
  */
-export function transcriptText(jsonl: string): string {
+export function transcriptText(raw: string): string {
   const parts: string[] = [];
   let size = 0;
-  for (const line of jsonl.split('\n')) {
-    if (!line.trim()) continue;
-    let row: {
-      type?: string;
-      role?: string;
-      text?: unknown;
-      content?: unknown;
-      message?: { role?: string; content?: unknown };
-      payload?: { type?: string; role?: string; content?: unknown; message?: string };
-    };
-    try {
-      row = JSON.parse(line);
-    } catch {
-      continue;
-    }
+  const extractFromRow = (row: {
+    type?: string;
+    role?: string;
+    text?: unknown;
+    content?: unknown;
+    parts?: unknown;
+    message?: { role?: string; content?: unknown; parts?: unknown };
+    payload?: { type?: string; role?: string; content?: unknown; message?: string };
+  }) => {
     const kind = row.payload?.role ?? row.message?.role ?? row.role ?? row.type;
     const isUser = kind === 'user' || row.payload?.type === 'user_message';
     const isAgent = kind === 'assistant' || kind === 'model' || row.payload?.type === 'agent_message';
-    if (!isUser && !isAgent) continue;
-    const c = row.message?.content ?? row.content ?? row.payload?.content ?? row.payload?.message ?? row.text;
+    if (!isUser && !isAgent) return;
+    const c =
+      row.message?.content ??
+      row.message?.parts ??
+      row.content ??
+      row.parts ??
+      row.payload?.content ??
+      row.payload?.message ??
+      row.text;
     const texts =
       typeof c === 'string'
         ? [c]
@@ -116,15 +124,61 @@ export function transcriptText(jsonl: string): string {
           ? c
               .filter(
                 (x) =>
-                  (x?.type === 'text' || x?.type === 'input_text' || x?.type === 'output_text') &&
-                  typeof x.text === 'string'
+                  typeof x === 'string' ||
+                  ((!x?.type || x.type === 'text' || x.type === 'input_text' || x.type === 'output_text') &&
+                    typeof x?.text === 'string')
               )
-              .map((x) => x.text as string)
+              .map((x) => (typeof x === 'string' ? x : (x.text as string)))
           : [];
     for (const t of texts) {
       if (t.startsWith('<') && /^<(?:command|local-command|system-reminder)/.test(t)) continue;
       parts.push(`${isUser ? 'User' : 'Agent'}: ${t.trim()}`);
       size += t.length;
+    }
+  };
+
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    try {
+      const obj = JSON.parse(trimmed) as { messages?: unknown[]; contents?: unknown[]; history?: unknown[] };
+      const arr = Array.isArray(obj.messages)
+        ? obj.messages
+        : Array.isArray(obj.contents)
+          ? obj.contents
+          : Array.isArray(obj.history)
+            ? obj.history
+            : null;
+      if (arr) {
+        for (const item of arr) {
+          if (item && typeof item === 'object') extractFromRow(item as Record<string, unknown>);
+          if (size > MAX_TRANSCRIPT_CHARS) break;
+        }
+        if (parts.length > 0) return parts.join('\n');
+      }
+    } catch {
+      // fall through to line-delimited JSONL parser
+    }
+  } else if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+    try {
+      const arr = JSON.parse(trimmed) as unknown[];
+      if (Array.isArray(arr)) {
+        for (const item of arr) {
+          if (item && typeof item === 'object') extractFromRow(item as Record<string, unknown>);
+          if (size > MAX_TRANSCRIPT_CHARS) break;
+        }
+        if (parts.length > 0) return parts.join('\n');
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  for (const line of raw.split('\n')) {
+    if (!line.trim()) continue;
+    try {
+      extractFromRow(JSON.parse(line) as Record<string, unknown>);
+    } catch {
+      continue;
     }
     if (size > MAX_TRANSCRIPT_CHARS) break;
   }
@@ -181,9 +235,33 @@ async function findTranscriptFile(s: AgentSessionEntry & { sessionId: string }):
     String(started.getMonth() + 1).padStart(2, '0'),
     String(started.getDate()).padStart(2, '0')
   );
-  const files = await fs.readdir(dayDir).catch(() => [] as string[]);
-  const match = files.find((f) => f.endsWith('.jsonl') && f.includes(s.sessionId));
-  if (match) return join(dayDir, match);
+  const codexFiles = await fs.readdir(dayDir).catch(() => [] as string[]);
+  const codexMatch = codexFiles.find((f) => f.endsWith('.jsonl') && f.includes(s.sessionId));
+  if (codexMatch) return join(dayDir, codexMatch);
+
+  // OpenCode session logs ($XDG_DATA_HOME/opencode/sessions or ~/.local/share/opencode/sessions)
+  const xdgData = process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share');
+  const ocDir = join(xdgData, 'opencode', 'sessions');
+  const ocFiles = await fs.readdir(ocDir).catch(() => [] as string[]);
+  const ocMatch = ocFiles.find((f) => (f.endsWith('.json') || f.endsWith('.jsonl')) && f.includes(s.sessionId));
+  if (ocMatch) return join(ocDir, ocMatch);
+
+  // Gemini CLI session chats ($GEMINI_CLI_HOME/.gemini/tmp/*/chats/*<sessionId>*.json)
+  const geminiRoot = join(process.env.GEMINI_CLI_HOME || homedir(), '.gemini', 'tmp');
+  const geminiProjects = await fs.readdir(geminiRoot).catch(() => [] as string[]);
+  for (const proj of geminiProjects.slice(0, 20)) {
+    const chatDir = join(geminiRoot, proj, 'chats');
+    const gFiles = await fs.readdir(chatDir).catch(() => [] as string[]);
+    const gMatch = gFiles.find((f) => (f.endsWith('.json') || f.endsWith('.jsonl')) && f.includes(s.sessionId));
+    if (gMatch) return join(chatDir, gMatch);
+  }
+
+  // OMP session transcripts ($OMP_HOME/sessions or ~/.omp/sessions)
+  const ompDir = join(process.env.OMP_HOME || join(homedir(), '.omp'), 'sessions');
+  const ompFiles = await fs.readdir(ompDir).catch(() => [] as string[]);
+  const ompMatch = ompFiles.find((f) => (f.endsWith('.jsonl') || f.endsWith('.json')) && f.includes(s.sessionId));
+  if (ompMatch) return join(ompDir, ompMatch);
+
   return undefined;
 }
 
@@ -295,6 +373,60 @@ export async function searchAgentSessions(
     createdAt: Number(r.createdAt),
     snippet: String(r.snip),
   }));
+}
+
+export interface IndexedDocRow {
+  rowid: number;
+  sessionId: string;
+  kind: 'transcript' | 'summary' | 'memory';
+  caseName?: string;
+  createdAt: number;
+  text: string;
+}
+
+/** Recent indexed docs for an agent (used by dense neural vector recall). */
+export async function listAgentIndexedDocs(agentId: string, limit = 150, caseName?: string): Promise<IndexedDocRow[]> {
+  for (const s of await sessionsOfAgent(agentId)) await indexTranscript(agentId, s).catch(() => {});
+  await indexMemoryDocs(agentId, caseName).catch(() => {});
+  pruneSummaries();
+  const rows = open()
+    .prepare(
+      `SELECT rowid, sessionId, kind, caseName, createdAt, text
+       FROM docs WHERE agentId = ? ORDER BY createdAt DESC LIMIT ?`
+    )
+    .all(agentId, Math.min(Math.max(limit, 1), 300));
+  return rows.map((r) => ({
+    rowid: Number(r.rowid),
+    sessionId: String(r.sessionId),
+    kind: r.kind as IndexedDocRow['kind'],
+    ...(r.caseName ? { caseName: String(r.caseName) } : {}),
+    createdAt: Number(r.createdAt),
+    text: String(r.text),
+  }));
+}
+
+export function getDocEmbeddings(rowids: number[], model: string): Map<number, Float32Array> {
+  const out = new Map<number, Float32Array>();
+  if (rowids.length === 0) return out;
+  const placeholders = rowids.map(() => '?').join(', ');
+  const rows = open()
+    .prepare(`SELECT doc_rowid, dim, vec FROM doc_embeddings WHERE model = ? AND doc_rowid IN (${placeholders})`)
+    .all(model, ...rowids);
+  for (const r of rows) {
+    const raw = r.vec as Uint8Array;
+    if (!raw || raw.byteLength < 4) continue;
+    const copy = new Uint8Array(raw.byteLength);
+    copy.set(raw);
+    out.set(Number(r.doc_rowid), new Float32Array(copy.buffer));
+  }
+  return out;
+}
+
+export function putDocEmbedding(docRowid: number, model: string, vec: Float32Array): void {
+  const bytes = new Uint8Array(vec.buffer, vec.byteOffset, vec.byteLength);
+  open()
+    .prepare('INSERT OR REPLACE INTO doc_embeddings (doc_rowid, model, dim, vec) VALUES (?, ?, ?, ?)')
+    .run(docRowid, model, vec.length, bytes);
 }
 
 /** Active per-turn recall: returns top-K compact snippets relevant to an incoming prompt. */

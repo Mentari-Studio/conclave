@@ -221,6 +221,13 @@ describe('protocol: both eras', () => {
       'meeting_list',
       'learn_skill',
       'canvas_render',
+      'canvas_read_events',
+      'browser_navigate',
+      'browser_snapshot',
+      'browser_click',
+      'browser_type',
+      'browser_screenshot',
+      'browser_eval',
       'dream_view',
       'ask_user',
     ];

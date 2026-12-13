@@ -54,11 +54,15 @@ import { DiscordBridge, screenTail } from '../discord-bridge.js';
 import { MessagingGateway } from '../messaging-gateway.js';
 import { TelegramBridge } from '../telegram-bridge.js';
 import { SlackBridge } from '../slack-bridge.js';
+import { WhatsAppBridge } from '../whatsapp-bridge.js';
+import { MatrixBridge } from '../matrix-bridge.js';
 import { startHeartbeatScheduler, stopHeartbeatScheduler } from '../cron/heartbeat.js';
 import { emitLifecycleHook } from '../agents/lifecycle-hooks.js';
 import { answerDecision, listDecisions } from '../agents/decision-gate.js';
 import { registerMessagingRoutes } from './routes/messaging-routes.js';
 import { registerMcpHttpRoutes } from './routes/mcp-http-routes.js';
+import { registerBrowserRoutes } from './routes/browser-routes.js';
+import { registerWorkspaceEditorRoutes } from './routes/workspace-editor-routes.js';
 import { isExternalCliTranscriptMode } from './response-viewer-transcript.js';
 import { stopHostSensors } from '../host-sensors.js';
 import type { WebhookUrgency } from '../types/push.js';
@@ -724,6 +728,20 @@ export class WebServer extends EventEmitter {
     dataDir: getDataDir,
     fetchImpl: webviewFetch,
   });
+  private whatsappBridge = new WhatsAppBridge({
+    onInbound: async (msg) => {
+      if (!msg.workspaceId) return;
+      await this.app
+        .inject({
+          method: 'POST',
+          url: `/api/workspaces/${encodeURIComponent(msg.workspaceId)}/channels/${encodeURIComponent(msg.channel || 'general')}/messages`,
+          headers: { 'content-type': 'application/json', ...internalAuthHeaders() },
+          payload: { text: `[WhatsApp · +${msg.from}] ${msg.text}` },
+        })
+        .catch(() => {});
+    },
+  });
+  private matrixBridge = new MatrixBridge();
   private messagingGateway = new MessagingGateway();
   private relayTunnel: RelayTunnelClient | null = null;
   private teamWatcher: TeamWatcher = new TeamWatcher();
@@ -1315,6 +1333,18 @@ export class WebServer extends EventEmitter {
       cacheControl: false,
       setHeaders: (res) => res.header('Cache-Control', 'no-cache'),
     });
+    // Self-hosted Monaco editor assets (built into public/vendor/monaco/vs in dist, or node_modules in dev).
+    const monacoProdRoot = join(__dirname, 'public', 'vendor', 'monaco', 'vs');
+    const monacoDevRoot = join(__dirname, '..', '..', 'node_modules', 'monaco-editor', 'min', 'vs');
+    const monacoRoot = existsSync(monacoProdRoot) ? monacoProdRoot : existsSync(monacoDevRoot) ? monacoDevRoot : null;
+    if (monacoRoot) {
+      await this.app.register(fastifyStatic, {
+        root: monacoRoot,
+        prefix: '/vendor/monaco/vs/',
+        decorateReply: false,
+        maxAge: '1d',
+      });
+    }
     this.app.get('/api/conclave/state', async () => ({
       success: true,
       data: { needsAdmin: await needsAdmin(), multiUser: isMultiUserMode(), setupDone: await isSetupDone() },
@@ -2103,6 +2133,8 @@ export class WebServer extends EventEmitter {
     registerAdminRoutes(this.app, ctx);
     registerOrchestratorRoutes(this.app, ctx);
     registerWebviewRoutes(this.app, ctx, this.basePath);
+    registerBrowserRoutes(this.app);
+    registerWorkspaceEditorRoutes(this.app);
     registerTabLayoutRoutes(this.app, ctx);
     registerMcpSyncRoutes(this.app);
     registerConfigBackupRoutes(this.app, { reloadDiscord: () => this.discordBridge.reload() });
@@ -2156,10 +2188,14 @@ export class WebServer extends EventEmitter {
       stop: () => this.telegramBridge.stop(),
     });
     this.messagingGateway.register(this.slackBridge);
+    this.messagingGateway.register(this.whatsappBridge);
+    this.messagingGateway.register(this.matrixBridge);
     registerMessagingRoutes(this.app, {
       gateway: this.messagingGateway,
       telegram: this.telegramBridge,
       slack: this.slackBridge,
+      whatsapp: this.whatsappBridge,
+      matrix: this.matrixBridge,
     });
     registerMcpHttpRoutes(this.app, {
       getLoopbackUrl: () => `${this.https ? 'https' : 'http'}://127.0.0.1:${this.port}`,

@@ -30,7 +30,13 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs/promises';
+import { join } from 'node:path';
 import { Readable } from 'node:stream';
+import { z } from 'zod';
+import { browserScreenshot } from '../../agents/browser-runner.js';
+import { getWorkspace } from '../../agents/workspace-store.js';
+import { resolveCasePath } from './case-routes.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { WebSocket as WsClient } from 'ws';
 import type { ClientOptions as WsClientOptions, WebSocket } from 'ws';
@@ -250,6 +256,65 @@ function registerCrudRoutes(app: FastifyInstance, ctx: EventPort & TabLayoutPort
       owner: ownerLayoutKey(result.owner),
     });
     return { success: true, data: { id } };
+  });
+
+  // Design Mode cropped element screenshot capture (Orca visual UI review loop).
+  app.post<{ Params: { id: string } }>('/api/webviews/:id/capture-element', async (req, reply) => {
+    const user = getAuthUser(req);
+    const { id } = req.params;
+    const list = await readWebviews(configDir());
+    const webview = list.find((w) => w.id === id);
+    if (!webview) return reply.code(404).send(createErrorResponse(ApiErrorCode.NOT_FOUND, 'Webview not found'));
+    if (!canAccessOwned(user, webview.owner)) {
+      return reply.code(403).send(createErrorResponse(ApiErrorCode.FORBIDDEN, 'Not your webview'));
+    }
+    const body = parseBody(
+      z
+        .object({
+          selector: z.string().min(1).max(500).optional(),
+          workspaceId: z.string().max(80).optional(),
+          rect: z
+            .object({
+              x: z.number().min(0),
+              y: z.number().min(0),
+              width: z.number().positive().max(4096),
+              height: z.number().positive().max(4096),
+            })
+            .optional(),
+        })
+        .strict(),
+      req.body ?? {}
+    );
+    try {
+      const shot = await browserScreenshot(`design:${id}`, {
+        url: webview.url,
+        allowLoopback: true,
+        selector: body.selector,
+        clip: body.rect,
+      });
+      let relPath: string | undefined;
+      if (body.workspaceId) {
+        const ws = await getWorkspace(body.workspaceId).catch(() => undefined);
+        if (ws?.caseName) {
+          const caseDir = await resolveCasePath(ws.caseName, user).catch(() => undefined);
+          if (caseDir) {
+            const stamp = Date.now();
+            const fileName = `design-${stamp}-${randomUUID().slice(0, 6)}.png`;
+            const dir = join(caseDir, '.conclave-files', 'design');
+            await fs.mkdir(dir, { recursive: true });
+            await fs.writeFile(join(dir, fileName), Buffer.from(shot.base64, 'base64'));
+            relPath = `.conclave-files/design/${fileName}`;
+          }
+        }
+      }
+      return { success: true, data: { ...shot, ...(relPath ? { relPath } : {}) } };
+    } catch (err) {
+      return reply
+        .code(400)
+        .send(
+          createErrorResponse(ApiErrorCode.OPERATION_FAILED, err instanceof Error ? err.message : 'Capture failed')
+        );
+    }
   });
 
   /**

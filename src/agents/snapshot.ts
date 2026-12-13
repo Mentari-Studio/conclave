@@ -14,6 +14,7 @@
  * agent memory_context fences).
  */
 
+import { createHash } from 'node:crypto';
 import { agentStopHookCommand } from '../hooks-config.js';
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -31,6 +32,7 @@ import { listAgents } from './agent-store.js';
 import { getDataDir } from '../config/instance.js';
 import { readCustomModelHosts } from '../custom-model-hosts.js';
 import { isFreeTierAgent } from './free-mode.js';
+import { recordSnapshotCacheBuild } from './insights.js';
 import { sanitizeTextForFreeTier } from './free-providers.js';
 
 const SESSION_ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
@@ -75,7 +77,25 @@ export interface SnapshotInput {
   freeTier?: boolean;
 }
 
-export async function buildSnapshot({ agent, caseName, extra = [], freeTier }: SnapshotInput): Promise<string> {
+export interface SnapshotMetrics {
+  text: string;
+  prefixHash: string;
+  cacheStable: boolean;
+  tierChars: { staticPrefix: number; stableMemory: number; volatileTail: number };
+}
+
+/**
+ * Builds the frozen snapshot in deterministic prompt-cache tiers:
+ *   Tier 1 (Immutable/Static Prefix): header + SOUL.md + role card + tool directory
+ *   Tier 2 (Slow-Changing Knowledge): USER.md + org + team + PROJECT.md + MEMORY.md
+ *   Tier 3 (Volatile Tail): extra sections (daily notes, recalled context, live items)
+ */
+export async function buildSnapshotWithMetrics({
+  agent,
+  caseName,
+  extra = [],
+  freeTier,
+}: SnapshotInput): Promise<SnapshotMetrics> {
   const dropped = { n: 0 };
   const endpoints = freeTier === undefined ? await readCustomModelHosts(getDataDir()).catch(() => []) : [];
   const restrictedFree = freeTier ?? isFreeTierAgent(agent, endpoints);
@@ -105,13 +125,9 @@ export async function buildSnapshot({ agent, caseName, extra = [], freeTier }: S
     { title: 'Who you are (SOUL.md)', items: soul ? scrub(safeItems([soul], dropped)) : [], prose: true },
     { title: 'Your role', items: scrub(roleItems(agent)) },
   ];
-  const background: Section[] = restrictedFree
-    ? [
-        { title: 'Your memory (MEMORY.md)', items: await mem('memory') },
-        ...extra.map((s) => ({ ...s, items: scrub(s.items) })),
-      ]
+  const stableBackground: Section[] = restrictedFree
+    ? [{ title: 'Your memory (MEMORY.md)', items: await mem('memory') }]
     : [
-        { title: 'Your memory (MEMORY.md)', items: await mem('memory') },
         { title: 'About the user (USER.md, shared by all agents)', items: await mem('user') },
         { title: 'Your organization', items: orgItems },
         { title: 'Your team', items: safeItems(team, dropped) },
@@ -119,8 +135,9 @@ export async function buildSnapshot({ agent, caseName, extra = [], freeTier }: S
           ? [{ title: 'Organization memory (shared; managers write it)', items: await mem('org') }]
           : []),
         ...(caseName ? [{ title: `Project "${caseName}" (PROJECT.md, shared)`, items: await mem('project') }] : []),
-        ...extra,
+        { title: 'Your memory (MEMORY.md)', items: await mem('memory') },
       ];
+  const volatileTailSections: Section[] = restrictedFree ? extra.map((s) => ({ ...s, items: scrub(s.items) })) : extra;
 
   const toolList = [
     'memory_add/view',
@@ -132,7 +149,8 @@ export async function buildSnapshot({ agent, caseName, extra = [], freeTier }: S
     'worktree_list/diff/create/merge',
     'channel_history',
     'meeting_list',
-    'canvas_render',
+    'canvas_render/read_events',
+    'browser_navigate/snapshot/click/type/screenshot/eval',
     'ask_user',
     ...(orgItems.length ? ['list_agents', 'delegate_task', 'task_status/result', 'accept_task/reject_task'] : []),
     ...(agent.permissions?.assistant ? ['workspaces_overview', 'workspaces_search', 'reminder'] : []),
@@ -147,28 +165,54 @@ export async function buildSnapshot({ agent, caseName, extra = [], freeTier }: S
   let body = '';
   let omitted = 0;
   let fenced = false;
-  for (const s of [...identity, ...background]) {
-    if (s.items.length === 0) continue;
-    // The fence opens the first background section, so no stored text sits above it.
-    const fence = !fenced && background.includes(s) ? DATA_FENCE : '';
-    const head = `${fence}\n## ${s.title}\n`;
-    let block = head;
-    for (const item of s.items) {
-      const line = s.prose ? `${item}\n` : `- ${item.replace(/\n/g, '\n  ')}\n`;
-      if (header.length + body.length + block.length + line.length + footer.length > budget) {
-        omitted++;
-        continue;
+  let staticPrefix = header.length;
+  let stableMemory = 0;
+  let volatileTail = 0;
+
+  const renderTier = (sections: Section[], tier: 'static' | 'stable' | 'volatile') => {
+    for (const s of sections) {
+      if (s.items.length === 0) continue;
+      const fence = !fenced && tier !== 'static' ? DATA_FENCE : '';
+      const head = `${fence}\n## ${s.title}\n`;
+      let block = head;
+      for (const item of s.items) {
+        const line = s.prose ? `${item}\n` : `- ${item.replace(/\n/g, '\n  ')}\n`;
+        if (header.length + body.length + block.length + line.length + footer.length > budget) {
+          omitted++;
+          continue;
+        }
+        block += line;
       }
-      block += line;
+      if (block !== head) {
+        body += block;
+        if (fence) fenced = true;
+        if (tier === 'static') staticPrefix += block.length;
+        else if (tier === 'stable') stableMemory += block.length;
+        else volatileTail += block.length;
+      }
     }
-    if (block !== head) {
-      body += block;
-      if (fence) fenced = true;
-    }
-  }
+  };
+
+  renderTier(identity, 'static');
+  renderTier(stableBackground, 'stable');
+  const prefixSlice = header + body;
+  renderTier(volatileTailSections, 'volatile');
+
   if (omitted) body += `\n(${omitted} more entries not shown: snapshot budget.)\n`;
   if (dropped.n) body += `\n(${dropped.n} stored entries were left out: they failed the injection scan.)\n`;
-  return header + body + footer;
+
+  const prefixHash = createHash('sha256').update(prefixSlice).digest('hex').slice(0, 16);
+  const cacheStable = recordSnapshotCacheBuild(agent.id, prefixHash);
+  return {
+    text: header + body + footer,
+    prefixHash,
+    cacheStable,
+    tierChars: { staticPrefix, stableMemory, volatileTail },
+  };
+}
+
+export async function buildSnapshot(input: SnapshotInput): Promise<string> {
+  return (await buildSnapshotWithMetrics(input)).text;
 }
 
 /** `--mcp-config` file for this session: the conclave MCP server, launched the way this server was. */

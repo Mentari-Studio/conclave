@@ -8,11 +8,22 @@ import { isAdmin } from '../route-helpers.js';
 import type { MessagingGateway } from '../../messaging-gateway.js';
 import type { SlackBridge } from '../../slack-bridge.js';
 import type { TelegramBridge } from '../../telegram-bridge.js';
+import type { WhatsAppBridge } from '../../whatsapp-bridge.js';
+import type { MatrixBridge } from '../../matrix-bridge.js';
+import {
+  deleteEnterpriseChannel,
+  listEnterpriseChannels,
+  testEnterpriseChannel,
+  upsertEnterpriseChannel,
+} from '../../agents/enterprise-channels.js';
+import { agentErrorReply } from './agent-routes.js';
 
 export interface MessagingRouteDeps {
   gateway: MessagingGateway;
   telegram: TelegramBridge;
   slack?: SlackBridge;
+  whatsapp?: WhatsAppBridge;
+  matrix?: MatrixBridge;
 }
 
 export function registerMessagingRoutes(app: FastifyInstance, deps: MessagingRouteDeps): void {
@@ -110,4 +121,155 @@ export function registerMessagingRoutes(app: FastifyInstance, deps: MessagingRou
       return result;
     });
   }
+
+  if (deps.whatsapp) {
+    const wa = deps.whatsapp;
+    app.get('/api/messaging/whatsapp', async (req, reply) => {
+      const no = denied(req, reply);
+      if (no) return no;
+      return { config: wa.getPublicConfig(), status: wa.status() };
+    });
+
+    app.put('/api/messaging/whatsapp', async (req, reply) => {
+      const no = denied(req, reply);
+      if (no) return no;
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const allowedNumbers = Array.isArray(body.allowedNumbers)
+        ? body.allowedNumbers.map((x) => String(x).trim()).filter(Boolean)
+        : typeof body.allowedNumbers === 'string'
+          ? body.allowedNumbers
+              .split(/[\s,]+/)
+              .map((s) => s.trim())
+              .filter(Boolean)
+          : undefined;
+      const status = wa.updateConfig({
+        ...(typeof body.enabled === 'boolean' ? { enabled: body.enabled } : {}),
+        ...(typeof body.accessToken === 'string' ? { accessToken: body.accessToken } : {}),
+        ...(typeof body.appSecret === 'string' ? { appSecret: body.appSecret } : {}),
+        ...(typeof body.phoneNumberId === 'string' ? { phoneNumberId: body.phoneNumberId } : {}),
+        ...(typeof body.verifyToken === 'string' ? { verifyToken: body.verifyToken } : {}),
+        ...(allowedNumbers !== undefined ? { allowedNumbers } : {}),
+        ...(typeof body.workspaceId === 'string' ? { workspaceId: body.workspaceId } : {}),
+        ...(typeof body.channel === 'string' ? { channel: body.channel } : {}),
+        ...(body.scope === 'all' || body.scope === 'attention' ? { scope: body.scope } : {}),
+      });
+      return { ok: true, config: wa.getPublicConfig(), status };
+    });
+
+    app.post('/api/messaging/whatsapp/test', async (req, reply) => {
+      const no = denied(req, reply);
+      if (no) return no;
+      const result = await wa.sendTest();
+      if (!result.ok) return reply.code(400).send(result);
+      return result;
+    });
+
+    app.post('/api/messaging/whatsapp/pair', async (req, reply) => {
+      const no = denied(req, reply);
+      if (no) return no;
+      const code = String((req.body as { code?: unknown } | undefined)?.code ?? '').trim();
+      const res = wa.approvePairing(code);
+      if (!res.approved) return reply.code(404).send({ ok: false, error: 'Invalid or expired pairing code' });
+      return { ok: true, ...res, config: wa.getPublicConfig() };
+    });
+
+    // Meta WhatsApp Business Cloud API webhook verification & inbound delivery.
+    app.get('/api/webhooks/whatsapp', async (req, reply) => {
+      const check = wa.verifyWebhookChallenge((req.query ?? {}) as Record<string, unknown>);
+      if (!check.ok) return reply.code(403).send('Forbidden');
+      return reply.type('text/plain').send(check.challenge ?? '');
+    });
+
+    app.post('/api/webhooks/whatsapp', async (req, reply) => {
+      const sig = req.headers['x-hub-signature-256'];
+      const raw = typeof req.body === 'string' ? req.body : JSON.stringify(req.body ?? {});
+      if (!wa.verifySignature(raw, typeof sig === 'string' ? sig : undefined)) {
+        return reply.code(401).send({ ok: false, error: 'Invalid WhatsApp webhook signature' });
+      }
+      const res = await wa.handleInboundWebhook(req.body);
+      return { ok: true, ...res };
+    });
+  }
+
+  if (deps.matrix) {
+    const mx = deps.matrix;
+    app.get('/api/messaging/matrix', async (req, reply) => {
+      const no = denied(req, reply);
+      if (no) return no;
+      return { config: mx.getPublicConfig(), status: mx.status() };
+    });
+
+    app.put('/api/messaging/matrix', async (req, reply) => {
+      const no = denied(req, reply);
+      if (no) return no;
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const roomIds = Array.isArray(body.roomIds)
+        ? body.roomIds.map((x) => String(x).trim()).filter(Boolean)
+        : typeof body.roomIds === 'string'
+          ? body.roomIds
+              .split(/[\s,]+/)
+              .map((s) => s.trim())
+              .filter(Boolean)
+          : undefined;
+      const status = mx.updateConfig({
+        ...(typeof body.enabled === 'boolean' ? { enabled: body.enabled } : {}),
+        ...(typeof body.homeserverUrl === 'string' ? { homeserverUrl: body.homeserverUrl } : {}),
+        ...(typeof body.accessToken === 'string' ? { accessToken: body.accessToken } : {}),
+        ...(roomIds !== undefined ? { roomIds } : {}),
+        ...(typeof body.workspaceId === 'string' ? { workspaceId: body.workspaceId } : {}),
+        ...(typeof body.channel === 'string' ? { channel: body.channel } : {}),
+        ...(body.scope === 'all' || body.scope === 'attention' ? { scope: body.scope } : {}),
+      });
+      return { ok: true, config: mx.getPublicConfig(), status };
+    });
+
+    app.post('/api/messaging/matrix/test', async (req, reply) => {
+      const no = denied(req, reply);
+      if (no) return no;
+      const result = await mx.sendTest();
+      if (!result.ok) return reply.code(400).send(result);
+      return result;
+    });
+  }
+
+  // Enterprise Messaging Connectors (MS Teams, Google Chat) — Pro `enterprise-channels` (403 in CE).
+  app.get('/api/messaging/enterprise', async (req, reply) => {
+    const no = denied(req, reply);
+    if (no) return no;
+    try {
+      return { success: true, data: listEnterpriseChannels() };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.post('/api/messaging/enterprise', async (req, reply) => {
+    const no = denied(req, reply);
+    if (no) return no;
+    try {
+      return { success: true, data: upsertEnterpriseChannel(req.body ?? {}) };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/messaging/enterprise/:id', async (req, reply) => {
+    const no = denied(req, reply);
+    if (no) return no;
+    try {
+      return { success: true, data: { deleted: deleteEnterpriseChannel(req.params.id) } };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.post<{ Params: { id: string } }>('/api/messaging/enterprise/:id/test', async (req, reply) => {
+    const no = denied(req, reply);
+    if (no) return no;
+    try {
+      return { success: true, data: await testEnterpriseChannel(req.params.id) };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
 }

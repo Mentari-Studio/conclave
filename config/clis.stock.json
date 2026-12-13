@@ -334,5 +334,387 @@
         }
       }
     }
+  },
+  {
+    "id": "aider",
+    "label": "Aider",
+    "shortBadge": "AI",
+    "enabled": true,
+    "order": 200,
+    "kind": "agent",
+    "discovery": {
+      "binaries": [
+        "aider"
+      ],
+      "searchDirs": [
+        "~/.local/bin",
+        "/usr/local/bin",
+        "~/.bun/bin",
+        "~/.npm-global/bin",
+        "~/bin"
+      ],
+      "install": {
+        "command": {
+          "linux": "# See https://aider.chat",
+          "darwin": "# See https://aider.chat"
+        },
+        "docsUrl": "https://aider.chat"
+      }
+    }
+  },
+  {
+    "id": "goose",
+    "label": "Goose",
+    "shortBadge": "GS",
+    "enabled": true,
+    "order": 210,
+    "kind": "agent",
+    "discovery": {
+      "binaries": [
+        "goose"
+      ],
+      "searchDirs": [
+        "~/.local/bin",
+        "/usr/local/bin",
+        "~/.bun/bin",
+        "~/.npm-global/bin",
+        "~/bin"
+      ],
+      "install": {
+        "command": {
+          "linux": "# See https://block.github.io/goose/",
+          "darwin": "# See https://block.github.io/goose/"
+        },
+        "docsUrl": "https://block.github.io/goose/"
+      }
+    }
+  },
+  {
+    "id": "cline",
+    "label": "Cline CLI",
+    "shortBadge": "CL",
+    "enabled": true,
+    "order": 220,
+    "kind": "agent",
+    "discovery": {
+      "binaries": [
+        "cline"
+      ],
+      "searchDirs": [
+        "~/.local/bin",
+        "/usr/local/bin",
+        "~/.bun/bin",
+        "~/.npm-global/bin",
+        "~/bin"
+      ],
+      "install": {
+        "command": {
+          "linux": "# See https://cline.bot",
+          "darwin": "# See https://cline.bot"
+        },
+        "docsUrl": "https://cline.bot"
+      }
+    }
+  },
+  {
+    "id": "qwen-code",
+    "label": "Qwen Code",
+    "shortBadge": "QW",
+    "enabled": true,
+    "order": 230,
+    "kind": "agent",
+    "discovery": {
+      "binaries": [
+        "qwen"
+      ],
+      "searchDirs": [
+        "~/.local/bin",
+        "/usr/local/bin",
+        "~/.bun/bin",
+        "~/.npm-global/bin",
+        "~/bin"
+      ],
+      "install": {
+        "command": {
+          "linux": "# See https://github.com/QwenLM/qwen-code",
+          "darwin": "# See https://github.com/QwenLM/qwen-code"
+        },
+        "docsUrl": "https://github.com/QwenLM/qwen-code"
+      }
+    }
+  },
+  {
+    "id": "kimi",
+    "label": "Kimi CLI",
+    "shortBadge": "KM",
+    "enabled": true,
+    "order": 240,
+    "kind": "agent",
+    "discovery": {
+      "binaries": [
+        "kimi"
+      ],
+      "searchDirs": [
+        "~/.local/bin",
+        "/usr/local/bin",
+        "~/.bun/bin",
+        "~/.npm-global/bin",
+        "~/bin"
+      ],
+      "install": {
+        "command": {
+          "linux": "# See https://github.com/MoonshotAI/kimi-cli",
+          "darwin": "# See https://github.com/MoonshotAI/kimi-cli"
+        },
+        "docsUrl": "https://github.com/MoonshotAI/kimi-cli"
+      }
+    }
+  },
+  {
+    "id": "crush",
+    "label": "Crush",
+    "shortBadge": "CR",
+    "enabled": true,
+    "order": 250,
+    "kind": "agent",
+    "discovery": {
+      "binaries": [
+        "crush"
+      ],
+      "searchDirs": [
+        "~/.local/bin",
+        "/usr/local/bin",
+        "~/.bun/bin",
+        "~/.npm-global/bin",
+        "~/bin"
+      ],
+      "install": {
+        "command": {
+          "linux": "# See https://github.com/charmbracelet/crush",
+          "darwin": "# See https://github.com/charmbracelet/crush"
+        },
+        "docsUrl": "https://github.com/charmbracelet/crush"
+      }
+    }
+  },
+  {
+    "id": "amp",
+    "label": "Amp",
+    "shortBadge": "AM",
+    "enabled": true,
+    "order": 260,
+    "kind": "agent",
+    "discovery": {
+      "binaries": [
+        "amp"
+      ],
+      "searchDirs": [
+        "~/.local/bin",
+        "/usr/local/bin",
+        "~/.bun/bin",
+        "~/.npm-global/bin",
+        "~/bin"
+      ],
+      "install": {
+        "command": {
+          "linux": "# See https://ampcode.com",
+          "darwin": "# See https://ampcode.com"
+        },
+        "docsUrl": "https://ampcode.com"
+      }
+    }
+  },
+  {
+    "id": "roo",
+    "label": "Roo CLI",
+    "shortBadge": "RO",
+    "enabled": true,
+    "order": 270,
+    "kind": "agent",
+    "discovery": {
+      "binaries": [
+        "roo"
+      ],
+      "searchDirs": [
+        "~/.local/bin",
+        "/usr/local/bin",
+        "~/.bun/bin",
+        "~/.npm-global/bin",
+        "~/bin"
+      ],
+      "install": {
+        "command": {
+          "linux": "# See https://roocode.com",
+          "darwin": "# See https://roocode.com"
+        },
+        "docsUrl": "https://roocode.com"
+      }
+    }
+  },
+  {
+    "id": "kilocode",
+    "label": "Kilo Code",
+    "shortBadge": "KL",
+    "enabled": true,
+    "order": 280,
+    "kind": "agent",
+    "discovery": {
+      "binaries": [
+        "kilocode",
+        "kilo"
+      ],
+      "searchDirs": [
+        "~/.local/bin",
+        "/usr/local/bin",
+        "~/.bun/bin",
+        "~/.npm-global/bin",
+        "~/bin"
+      ],
+      "install": {
+        "command": {
+          "linux": "# See https://kilocode.ai",
+          "darwin": "# See https://kilocode.ai"
+        },
+        "docsUrl": "https://kilocode.ai"
+      }
+    }
+  },
+  {
+    "id": "cursor-agent",
+    "label": "Cursor Agent",
+    "shortBadge": "CA",
+    "enabled": true,
+    "order": 290,
+    "kind": "agent",
+    "discovery": {
+      "binaries": [
+        "cursor-agent"
+      ],
+      "searchDirs": [
+        "~/.local/bin",
+        "/usr/local/bin",
+        "~/.bun/bin",
+        "~/.npm-global/bin",
+        "~/bin"
+      ],
+      "install": {
+        "command": {
+          "linux": "# See https://cursor.com/cli",
+          "darwin": "# See https://cursor.com/cli"
+        },
+        "docsUrl": "https://cursor.com/cli"
+      }
+    }
+  },
+  {
+    "id": "windsurf-cli",
+    "label": "Windsurf CLI",
+    "shortBadge": "WS",
+    "enabled": true,
+    "order": 300,
+    "kind": "agent",
+    "discovery": {
+      "binaries": [
+        "windsurf-cli",
+        "codeium"
+      ],
+      "searchDirs": [
+        "~/.local/bin",
+        "/usr/local/bin",
+        "~/.bun/bin",
+        "~/.npm-global/bin",
+        "~/bin"
+      ],
+      "install": {
+        "command": {
+          "linux": "# See https://windsurf.com",
+          "darwin": "# See https://windsurf.com"
+        },
+        "docsUrl": "https://windsurf.com"
+      }
+    }
+  },
+  {
+    "id": "continue-cli",
+    "label": "Continue CLI",
+    "shortBadge": "CN",
+    "enabled": true,
+    "order": 310,
+    "kind": "agent",
+    "discovery": {
+      "binaries": [
+        "cn",
+        "continue"
+      ],
+      "searchDirs": [
+        "~/.local/bin",
+        "/usr/local/bin",
+        "~/.bun/bin",
+        "~/.npm-global/bin",
+        "~/bin"
+      ],
+      "install": {
+        "command": {
+          "linux": "# See https://continue.dev",
+          "darwin": "# See https://continue.dev"
+        },
+        "docsUrl": "https://continue.dev"
+      }
+    }
+  },
+  {
+    "id": "plandex",
+    "label": "Plandex",
+    "shortBadge": "PX",
+    "enabled": true,
+    "order": 320,
+    "kind": "agent",
+    "discovery": {
+      "binaries": [
+        "plandex",
+        "pdx"
+      ],
+      "searchDirs": [
+        "~/.local/bin",
+        "/usr/local/bin",
+        "~/.bun/bin",
+        "~/.npm-global/bin",
+        "~/bin"
+      ],
+      "install": {
+        "command": {
+          "linux": "# See https://plandex.ai",
+          "darwin": "# See https://plandex.ai"
+        },
+        "docsUrl": "https://plandex.ai"
+      }
+    }
+  },
+  {
+    "id": "mentat",
+    "label": "Mentat",
+    "shortBadge": "MT",
+    "enabled": true,
+    "order": 330,
+    "kind": "agent",
+    "discovery": {
+      "binaries": [
+        "mentat"
+      ],
+      "searchDirs": [
+        "~/.local/bin",
+        "/usr/local/bin",
+        "~/.bun/bin",
+        "~/.npm-global/bin",
+        "~/bin"
+      ],
+      "install": {
+        "command": {
+          "linux": "# See https://mentat.ai",
+          "darwin": "# See https://mentat.ai"
+        },
+        "docsUrl": "https://mentat.ai"
+      }
+    }
   }
 ]

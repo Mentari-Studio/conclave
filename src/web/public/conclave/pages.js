@@ -469,11 +469,112 @@ function BoardTask({ t, agents, w, reload, action, active, setActive }) {
   </article>`;
 }
 
+function TaskDagGraph({ list, agents, byCase, onAddChild }) {
+  const [selectedId, setSelectedId] = useState(null);
+  const byId = new Map(list.map((t) => [t.id, t]));
+  const depthMemo = new Map();
+  const depthOf = (id, seen = new Set()) => {
+    if (depthMemo.has(id)) return depthMemo.get(id);
+    if (seen.has(id)) return 0;
+    seen.add(id);
+    const t = byId.get(id);
+    const deps = Array.isArray(t?.dependsOn) ? t.dependsOn.filter((d) => byId.has(d)) : [];
+    const d = deps.length === 0 ? 0 : 1 + Math.max(...deps.map((p) => depthOf(p, new Set(seen))));
+    depthMemo.set(id, d);
+    return d;
+  };
+  const layers = new Map();
+  for (const t of list) {
+    const d = depthOf(t.id);
+    if (!layers.has(d)) layers.set(d, []);
+    layers.get(d).push(t);
+  }
+  const sortedDepths = [...layers.keys()].sort((a, b) => a - b);
+  const NODE_W = 220;
+  const NODE_H = 88;
+  const COL_GAP = 64;
+  const ROW_GAP = 20;
+  const PAD = 20;
+  const pos = new Map();
+  let maxRows = 1;
+  sortedDepths.forEach((depth, colIdx) => {
+    const col = layers.get(depth);
+    if (col.length > maxRows) maxRows = col.length;
+    col.forEach((t, rowIdx) => {
+      pos.set(t.id, {
+        x: PAD + colIdx * (NODE_W + COL_GAP),
+        y: PAD + rowIdx * (NODE_H + ROW_GAP),
+      });
+    });
+  });
+  const totalW = Math.max(640, PAD * 2 + sortedDepths.length * (NODE_W + COL_GAP) - COL_GAP);
+  const totalH = Math.max(240, PAD * 2 + maxRows * (NODE_H + ROW_GAP) - ROW_GAP);
+  const edges = [];
+  for (const t of list) {
+    const toPos = pos.get(t.id);
+    if (!toPos || !Array.isArray(t.dependsOn)) continue;
+    for (const depId of t.dependsOn) {
+      const fromPos = pos.get(depId);
+      if (!fromPos) continue;
+      const x1 = fromPos.x + NODE_W;
+      const y1 = fromPos.y + NODE_H / 2;
+      const x2 = toPos.x;
+      const y2 = toPos.y + NODE_H / 2;
+      const cx = (x1 + x2) / 2;
+      const active = selectedId === t.id || selectedId === depId;
+      edges.push({ key: `${depId}->${t.id}`, d: `M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`, active });
+    }
+  }
+  return html`<section class="pg-box stack" aria-label="Task dependency graph">
+    <div class="pg-row-between">
+      <span class="meta">Click a task node to highlight its dependencies or create a dependent follow-up task.</span>
+      ${selectedId &&
+      byId.has(selectedId) &&
+      html`<button type="button" class="btn small" onClick=${() => onAddChild(selectedId)}>
+        + Add task depending on "${byId.get(selectedId).title.slice(0, 28)}"
+      </button>`}
+    </div>
+    <div class="v2-dag-wrap">
+      <div class="v2-dag-canvas" style=${{ width: `${totalW}px`, height: `${totalH}px` }}>
+        <svg class="v2-dag-svg" width=${totalW} height=${totalH} aria-hidden="true">
+          ${edges.map(
+            (e) => html`<path key=${e.key} d=${e.d} class=${'v2-dag-edge' + (e.active ? ' active' : '')} fill="none" />`
+          )}
+        </svg>
+        ${list.map((t) => {
+          const p = pos.get(t.id);
+          const w = byCase.get(t.caseName);
+          return html`<button
+            key=${t.id}
+            type="button"
+            class=${'v2-dag-node' + (selectedId === t.id ? ' selected' : '')}
+            style=${{ left: `${p.x}px`, top: `${p.y}px`, width: `${NODE_W}px`, height: `${NODE_H}px` }}
+            onClick=${() => setSelectedId((cur) => (cur === t.id ? null : t.id))}
+          >
+            <div class="pg-row-between">
+              <span
+                class=${'badge' +
+                (t.state === 'blocked' || t.state === 'failed' || t.state === 'review' ? ' warn' : '')}
+              >
+                ${t.state}
+              </span>
+              <span class="meta">${who(agents, t.to)}</span>
+            </div>
+            <strong class="v2-dag-title">${t.title}</strong>
+            <span class="meta">${w?.name || t.caseName || 'default'}</span>
+          </button>`;
+        })}
+      </div>
+    </div>
+  </section>`;
+}
+
 export function TaskBoardPage() {
   const [agentList, agents] = useAgents();
   const [tasks, reload] = useApi('api/tasks');
   const [wss] = useApi('api/workspaces');
   const [ws, setWs] = useState('');
+  const [viewMode, setViewMode] = useState('board');
   const [active, setActive] = useState(null);
   const [creating, setCreating] = useState(false);
   const [toAgent, setToAgent] = useState('');
@@ -539,6 +640,14 @@ export function TaskBoardPage() {
             ${wsList.map((w) => html`<option key=${w.id} value=${w.caseName}>${w.name}</option>`)}
           </select>
         </div>
+        <button
+          type="button"
+          class="btn small"
+          aria-pressed=${viewMode === 'dag'}
+          onClick=${() => setViewMode((m) => (m === 'board' ? 'dag' : 'board'))}
+        >
+          ${viewMode === 'dag' ? 'Kanban view' : 'DAG graph'}
+        </button>
         <button
           type="button"
           class=${creating ? 'btn small' : 'btn small primary'}
@@ -636,32 +745,42 @@ export function TaskBoardPage() {
         >
           Tasks assigned to agents in your workspaces appear here.
         <//>`
-      : html`<div class="pg-board">
-          ${COLUMNS.map(([name, test]) => {
-            const col = list.filter(test).sort((a, b) => b.updatedAt - a.updatedAt);
-            return html`<section
-              key=${name}
-              class=${'pg-col col-' + name.split(' ')[0].toLowerCase()}
-              aria-label=${name}
-            >
-              <h2>${test === taskNeedsAction && col.length > 0 && html`<${ActionDot} />`} ${name} · ${col.length}</h2>
-              ${Array.isArray(tasks) && col.length === 0 && html`<p class="hint">No tasks here.</p>`}
-              ${col.map(
-                (t) =>
-                  html`<${BoardTask}
-                    key=${t.id}
-                    t=${t}
-                    agents=${agents}
-                    w=${byCase.get(t.caseName)}
-                    reload=${reload}
-                    action=${action}
-                    active=${active}
-                    setActive=${setActive}
-                  />`
-              )}
-            </section>`;
-          })}
-        </div>`}
+      : viewMode === 'dag'
+        ? html`<${TaskDagGraph}
+            list=${list}
+            agents=${agents}
+            byCase=${byCase}
+            onAddChild=${(parentId) => {
+              setDependsOn((prev) => (prev.includes(parentId) ? prev : [...prev, parentId]));
+              setCreating(true);
+            }}
+          />`
+        : html`<div class="pg-board">
+            ${COLUMNS.map(([name, test]) => {
+              const col = list.filter(test).sort((a, b) => b.updatedAt - a.updatedAt);
+              return html`<section
+                key=${name}
+                class=${'pg-col col-' + name.split(' ')[0].toLowerCase()}
+                aria-label=${name}
+              >
+                <h2>${test === taskNeedsAction && col.length > 0 && html`<${ActionDot} />`} ${name} · ${col.length}</h2>
+                ${Array.isArray(tasks) && col.length === 0 && html`<p class="hint">No tasks here.</p>`}
+                ${col.map(
+                  (t) =>
+                    html`<${BoardTask}
+                      key=${t.id}
+                      t=${t}
+                      agents=${agents}
+                      w=${byCase.get(t.caseName)}
+                      reload=${reload}
+                      action=${action}
+                      active=${active}
+                      setActive=${setActive}
+                    />`
+                )}
+              </section>`;
+            })}
+          </div>`}
   </main>`;
 }
 
