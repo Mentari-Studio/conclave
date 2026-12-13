@@ -1,4 +1,5 @@
 export {
+  Box3,
   BoxGeometry,
   BufferGeometry,
   CircleGeometry,
@@ -17,6 +18,7 @@ export {
   PerspectiveCamera,
   PlaneGeometry,
   Scene,
+  Sphere,
   SphereGeometry,
   TorusGeometry,
   Vector3,

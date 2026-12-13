@@ -139,6 +139,7 @@ const cells = (line) =>
  */
 export function mdBlocks(text, sep = ' ') {
   const blocks = [];
+  const footnotes = [];
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
   let para = [];
   let list = null;
@@ -151,12 +152,35 @@ export function mdBlocks(text, sep = ' ') {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     let m;
-    if ((m = /^\s*```\s*([\w+#.-]*)/.exec(line))) {
+    if ((m = /^\s*```\s*([\w+#./:@-]*)/.exec(line))) {
       flush();
-      const lang = m[1].toLowerCase();
+      const lang = m[1];
       const code = [];
       while (++i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i]);
       blocks.push({ kind: 'code', text: code.join('\n'), ...(lang && { lang }) });
+    } else if ((m = /^\s*:::details(?:\s+(.*))?$/.exec(line))) {
+      flush();
+      const summary = (m[1] || 'Details').trim();
+      const inner = [];
+      while (++i < lines.length && !/^\s*:::\s*$/.test(lines[i])) inner.push(lines[i]);
+      blocks.push({ kind: 'details', summary, blocks: mdBlocks(inner.join('\n'), sep) });
+    } else if ((m = /^\[\^([a-zA-Z0-9_-]{1,24})\]:\s+(.+)$/.exec(line.trim()))) {
+      flush();
+      footnotes.push({ id: m[1], text: m[2].trim() });
+    } else if (
+      (m = /^⚙\s+([a-zA-Z0-9_.:-]+)\s*\|\s*([^|\n]+?)(?:\s*\|\s*(ok|pass|fail|error))?(?:\s*\|\s*([^\n]+))?$/i.exec(
+        line.trim()
+      ))
+    ) {
+      flush();
+      blocks.push({
+        kind: 'tool',
+        tool: m[1],
+        summary: m[2].trim(),
+        status: (m[3] || 'ok').toLowerCase(),
+        duration: (m[4] || '').trim(),
+        body: '',
+      });
     } else if ((m = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line))) {
       flush();
       blocks.push({ kind: 'h', level: m[1].length, text: m[2] });
@@ -168,7 +192,20 @@ export function mdBlocks(text, sep = ' ') {
       const quote = [];
       for (; i < lines.length && /^\s*>/.test(lines[i]); i++) quote.push(lines[i].replace(/^\s*>\s?/, ''));
       i--;
-      blocks.push({ kind: 'quote', blocks: mdBlocks(quote.join('\n'), sep) });
+      const calloutM = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*(.*)$/i.exec((quote[0] || '').trim());
+      if (calloutM) {
+        const rest = [calloutM[2], ...quote.slice(1)]
+          .filter((x) => x !== undefined)
+          .join('\n')
+          .trim();
+        blocks.push({
+          kind: 'callout',
+          callout: calloutM[1].toUpperCase(),
+          blocks: mdBlocks(rest || calloutM[1], sep),
+        });
+      } else {
+        blocks.push({ kind: 'quote', blocks: mdBlocks(quote.join('\n'), sep) });
+      }
     } else if (
       /^\s*\|.*\|\s*$/.test(line) &&
       /^\s*\|?[\s:|-]+\|?\s*$/.test(lines[i + 1] ?? '') &&
@@ -195,6 +232,7 @@ export function mdBlocks(text, sep = ' ') {
     }
   }
   flush();
+  if (footnotes.length) blocks.push({ kind: 'footnotes', items: footnotes });
   return blocks;
 }
 

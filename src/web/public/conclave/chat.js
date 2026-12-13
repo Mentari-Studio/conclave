@@ -32,6 +32,16 @@ import {
   speakText,
 } from './v2-panels.js';
 import {
+  CalloutBlock,
+  DetailsBlock,
+  PLAIN_TOKEN_RE,
+  RichCodeBlock,
+  ToolCardBlock,
+  renderInlineCode,
+  renderPlainToken,
+  renderSmartLink,
+} from './chat-format.js';
+import {
   BROAD_MENTIONS,
   REACTIONS,
   continues,
@@ -178,75 +188,18 @@ function StatusDot({ state }) {
 /** `~channel` in text links to that channel of the open workspace (set by ChatPage). */
 let channelPath = () => null;
 
-// Inline marks: `code`, **bold**, *italic*, ~~strike~~, @mention, ~channel, URL, standalone hex colors & filepaths.
-const COLOR_VAL_RE =
-  /^(?:#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)|hsla?\(\s*\d{1,3}\s*,\s*\d{1,3}%\s*,\s*\d{1,3}%(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\))$/;
-const FILE_EXT =
-  'ts|tsx|mts|cts|js|jsx|mjs|cjs|json|css|scss|less|html|htm|md|mdx|py|rs|go|sh|bash|zsh|yml|yaml|toml|ini|env|sql|xml|svg|kt|kts|java|c|h|cpp|hpp|rb|php|swift|dart|vue|svelte|dockerfile|lock|txt|log|csv|pdf|png|jpg|jpeg|webp|gif';
-const FILE_PATH_RE = new RegExp(
-  `^(?:\\.{0,2}\\/)?(?:[\\w.@-]+\\/)*[\\w.@-]+\\.(?:${FILE_EXT})(?::(\\d+)(?:-\\d+)?|#L(\\d+)(?:-L?\\d+)?)?$`,
-  'i'
-);
-const SPECIAL_FILE_RE =
-  /^(?:(?:[\w.@-]+\/)*)(Dockerfile|Makefile|Jenkinsfile|Procfile|README|LICENSE|AGENTS\.md|CLAUDE\.md)(?::(\d+))?$/;
-const PLAIN_TOKEN_RE = new RegExp(
-  `(#[0-9a-fA-F]{6}(?![0-9a-fA-F])|(?:\\.{0,2}\\/)?(?:[\\w.-]+\\/)+[\\w.-]+\\.(?:${FILE_EXT})(?::\\d+(?:-\\d+)?|#L\\d+(?:-L?\\d+)?)?\\b|\\b[\\w.-]+\\.(?:${FILE_EXT})(?::\\d+)?\\b)`,
-  'gi'
-);
-
 function activeWorkspaceFromUrl() {
   const m = /^\/w\/([^/]+)/.exec(currentPath());
   return m ? decodeURIComponent(m[1]) : '';
 }
 
-function renderColorChip(raw) {
-  return html`<span class="chat-color" title=${`Color ${raw}`}
-    ><span class="chat-color-dot" style=${{ background: raw }} aria-hidden="true"></span><code>${raw}</code></span
-  >`;
-}
-
-function renderFilePath(raw, wsId) {
-  const lineMatch = /(?::(\d+)(?:-\d+)?|#L(\d+)(?:-L?\d+)?)$/.exec(raw);
-  const lineNum = lineMatch ? lineMatch[1] || lineMatch[2] : '';
-  const lineTag = lineMatch ? lineMatch[0] : '';
-  const cleanPath = lineTag ? raw.slice(0, -lineTag.length) : raw;
-  const normPath = cleanPath.replace(/^\.\//, '');
-  const slash = normPath.lastIndexOf('/');
-  const dir = slash >= 0 ? normPath.slice(0, slash + 1) : '';
-  const name = slash >= 0 ? normPath.slice(slash + 1) : normPath;
-  const content = html`<span class="chat-path-ico" aria-hidden="true">📄</span>${dir &&
-    html`<span class="chat-path-dir">${dir}</span>`}<span class="chat-path-name">${name}</span>${lineTag &&
-    html`<span class="chat-path-line">${lineTag}</span>`}`;
-  if (wsId && !normPath.startsWith('..') && !normPath.startsWith('/')) {
-    const dest = `/w/${enc(wsId)}/code?file=${enc(normPath)}${lineNum ? `&line=${enc(lineNum)}` : ''}`;
-    return html`<a
-      class="chat-path"
-      href=${BASE + dest.slice(1)}
-      onClick=${link(dest)}
-      title=${`Open ${normPath} in Code Editor`}
-      >${content}</a
-    >`;
-  }
-  return html`<span class="chat-path" title=${cleanPath}>${content}</span>`;
-}
-
-function renderInlineCode(code, wsId) {
-  const trimmed = code.trim();
-  if (COLOR_VAL_RE.test(trimmed)) return renderColorChip(trimmed);
-  if (FILE_PATH_RE.test(trimmed) || SPECIAL_FILE_RE.test(trimmed)) return renderFilePath(trimmed, wsId);
-  return html`<code>${code}</code>`;
-}
-
 function renderPlainSegment(seg, wsId) {
-  if (!seg || (!seg.includes('#') && !seg.includes('.'))) return withCustomEmoji(seg);
+  if (!seg) return withCustomEmoji(seg);
   const parts = seg.split(PLAIN_TOKEN_RE);
   if (parts.length === 1) return withCustomEmoji(seg);
-  return parts.map((part, idx) => {
-    if (idx % 2 === 0) return withCustomEmoji(part);
-    if (COLOR_VAL_RE.test(part)) return renderColorChip(part);
-    if (FILE_PATH_RE.test(part) || SPECIAL_FILE_RE.test(part)) return renderFilePath(part, wsId);
-    return withCustomEmoji(part);
-  });
+  return parts.map((part, idx) =>
+    idx % 2 === 0 ? withCustomEmoji(part) : renderPlainToken(part, wsId, withCustomEmoji)
+  );
 }
 
 const INLINE =
@@ -272,42 +225,28 @@ function inline(text, agents, me) {
       const hit = [...agents.values()].some((a) => a.id === t || a.name.toLowerCase() === t);
       return hit ? html`<span class="mention">${p}</span>` : p;
     }
-    return html`<a href=${p} target="_blank" rel="noopener noreferrer">${p}</a>`;
+    return renderSmartLink(p);
   });
 }
 
-/** A fenced code block with its language and a Copy button. */
-function CodeBlock({ b }) {
-  const [done, setDone] = useState(false);
-  if (MATH_LANGS.has(b.lang?.toLowerCase())) return html`<${MathTex} tex=${b.text} display />`;
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(b.text);
-      setDone(true);
-      setTimeout(() => setDone(false), 1500);
-    } catch {
-      /* clipboard blocked: nothing to show */
-    }
-  };
-  return html`<div class="code-block">
-    <div class="code-head">
-      <span>${b.lang || 'code'}</span>
-      <button type="button" class="linkish small" onClick=${copy} aria-label="Copy code">
-        ${done ? 'Copied' : 'Copy'}
-      </button>
-    </div>
-    <pre><code>${highlight(b.text, b.lang).map(([k, t]) =>
-      k ? html`<span class=${'tok-' + k}>${t}</span>` : t
-    )}</code></pre>
-  </div>`;
-}
-
 function Blocks({ blocks, agents, me }) {
+  const wsId = activeWorkspaceFromUrl();
   const il = (t) => inline(t, agents, me);
+  const sub = (bs) => html`<${Blocks} blocks=${bs} agents=${agents} me=${me} />`;
   return blocks.map((b) => {
     switch (b.kind) {
       case 'code':
-        return html`<${CodeBlock} b=${b} />`;
+        return html`<${RichCodeBlock} b=${b} wsId=${wsId} MathTex=${MathTex} MATH_LANGS=${MATH_LANGS} />`;
+      case 'callout':
+        return html`<${CalloutBlock} b=${b} renderBlocks=${sub} />`;
+      case 'details':
+        return html`<${DetailsBlock} b=${b} renderBlocks=${sub} />`;
+      case 'tool':
+        return html`<${ToolCardBlock} b=${b} />`;
+      case 'footnotes':
+        return html`<ol class="chat-footnotes">
+          ${b.items.map((fn) => html`<li key=${fn.id}><sup class="chat-fn-ref">${fn.id}</sup> ${il(fn.text)}</li>`)}
+        </ol>`;
       case 'h': {
         const H = 'h' + Math.min(6, b.level + 1); // the viewer's own title is the h2
         return html`<${H}>${il(b.text)}</${H}>`;
@@ -315,7 +254,7 @@ function Blocks({ blocks, agents, me }) {
       case 'hr':
         return html`<hr />`;
       case 'quote':
-        return html`<blockquote><${Blocks} blocks=${b.blocks} agents=${agents} me=${me} /></blockquote>`;
+        return html`<blockquote>${sub(b.blocks)}</blockquote>`;
       case 'table':
         return html`<div class="md-table">
           <table>

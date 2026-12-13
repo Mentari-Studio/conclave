@@ -373,7 +373,16 @@ function ShapeSvg({ value, skin }) {
   </svg>`;
 }
 
-function ItemThumb({ partKey, value, recipe }) {
+// Module-level cache of rendered real 3D WebGL thumbnails so switching tabs/subcategories is instant.
+const thumbCache = new Map();
+function thumbCacheKey(partKey, value, recipe) {
+  if (partKey === 'room') return `room:${value}`;
+  if (partKey.startsWith('d')) return `desk:${value}:${recipe.pal}`;
+  if (partKey === 'outfit') return `outfit:${value}:${recipe.base}:${recipe.pal}:${recipe.skin}`;
+  return `${partKey}:${value}:${recipe.base}:${recipe.pal}:${recipe.skin}:${partKey === 'hair' ? '' : recipe.hair}`;
+}
+
+function ItemThumb({ partKey, value, recipe, realUrl }) {
   const pal = PAL[recipe.pal] ?? PAL.Teh;
   const skin = SKIN[recipe.skin] ?? SKIN.Terang;
   if (partKey === 'skin') {
@@ -385,6 +394,9 @@ function ItemThumb({ partKey, value, recipe }) {
         ${(PAL[value] ?? []).map((c, idx) => html`<span key=${idx} style=${{ background: c }}></span>`)}
       </span>
     </div>`;
+  }
+  if (realUrl) {
+    return html`<div class="av-thumb av-thumb-3d"><img src=${realUrl} alt="" loading="lazy" /></div>`;
   }
   if (partKey === 'room') return html`<div class="av-thumb"><${RoomSvg} value=${value} /></div>`;
   if (partKey === 'hair')
@@ -421,6 +433,7 @@ export function CharacterEditor({ agent, quality, onSaved }) {
   const [animated, setAnimated] = useState(false); // static-first: lightweight & fast
   const [activeGroup, setActiveGroup] = useState('Face');
   const [subFilters, setSubFilters] = useState({});
+  const [thumbTick, setThumbTick] = useState(0);
   const [bakeError, setBakeError] = useState('');
   const [loadError, setLoadError] = useState('');
   const [previewError, setPreviewError] = useState('');
@@ -550,6 +563,48 @@ export function CharacterEditor({ agent, quality, onSaved }) {
       urls.forEach((url) => URL.revokeObjectURL(url));
     };
   }, [animated, needsBake, quickDraft, fullDraft, saved, quality, agent.id]);
+
+  // Render real 3D WebGL thumbnails lazily for only the currently visible category/subcategory items.
+  useEffect(() => {
+    if (!recipe) return undefined;
+    const parts = groups.find(([g]) => g === activeGroup)?.[1] ?? [];
+    const abort = new AbortController();
+    const timer = setTimeout(() => {
+      pending.current = pending.current
+        .then(async () => {
+          if (abort.signal.aborted) return;
+          const { renderPartThumbnails } = await import('./maker.js');
+          for (const [partKey] of parts) {
+            if (abort.signal.aborted) return;
+            if (partKey === 'skin' || partKey === 'pal') continue;
+            const subKey = partKey.startsWith('d') ? 'desk' : partKey;
+            const subs = SUBCATS[subKey];
+            const activeSub = subFilters[partKey] ?? 'All';
+            const matchFn = subs?.find(([name]) => name === activeSub)?.[1] ?? (() => true);
+            const missing = PRESETS[partKey].filter((v) => {
+              if (!matchFn(v)) return false;
+              return !thumbCache.has(thumbCacheKey(partKey, v, recipe));
+            });
+            if (!missing.length) continue;
+            await renderPartThumbnails(recipe, partKey, missing, {
+              size: 112,
+              signal: abort.signal,
+              onThumb: (val, url) => {
+                thumbCache.set(thumbCacheKey(partKey, val, recipe), url);
+                if (!abort.signal.aborted) setThumbTick((n) => n + 1);
+              },
+            });
+          }
+        })
+        .catch(() => {
+          /* fallback vector/swatch thumbnails already displayed */
+        });
+    }, 60);
+    return () => {
+      abort.abort();
+      clearTimeout(timer);
+    };
+  }, [activeGroup, subFilters, recipe?.base, recipe?.pal, recipe?.skin, recipe?.hair]);
 
   const change = (next) => {
     setHistory([...history, recipe]);
@@ -713,6 +768,7 @@ export function CharacterEditor({ agent, quality, onSaved }) {
                   if (!matchFn(value)) return null;
                   const itemLabel = labels[key][i];
                   const selected = recipe[key] === value;
+                  const realUrl = thumbTick >= 0 ? thumbCache.get(thumbCacheKey(key, value, recipe)) : null;
                   return html`<button
                     key=${value}
                     type="button"
@@ -722,7 +778,7 @@ export function CharacterEditor({ agent, quality, onSaved }) {
                     class=${'av-item' + (selected ? ' on' : '')}
                     onClick=${() => !selected && change({ ...recipe, [key]: value })}
                   >
-                    <${ItemThumb} partKey=${key} value=${value} recipe=${recipe} />
+                    <${ItemThumb} partKey=${key} value=${value} recipe=${recipe} realUrl=${realUrl} />
                     <span class="av-item-name">${itemLabel}</span>
                   </button>`;
                 })}

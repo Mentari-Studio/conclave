@@ -15,7 +15,7 @@ const disposeScene = (scene) =>
     o.shadow?.dispose();
   });
 
-export async function bakeCharacter(recipe, { meetingCamera = false, staticOnly = false } = {}) {
+export async function bakeCharacter(recipe, { meetingCamera = false, staticOnly = false, thumbBatch = null } = {}) {
   if (typeof OffscreenCanvas === 'undefined') throw new Error('This browser cannot make characters.');
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('webgl2', { antialias: true, alpha: true, preserveDrawingBuffer: true });
@@ -1617,7 +1617,117 @@ export async function bakeCharacter(recipe, { meetingCamera = false, staticOnly 
     }
   }
 
+  async function renderThumbs(batch) {
+    const { partKey, values, size = 112, onThumb, signal } = batch;
+    gl.shadowMap.enabled = false;
+    gl.setPixelRatio(1);
+    gl.setSize(size, size);
+    const results = {};
+    const tCam = new T.PerspectiveCamera(34, 1, 0.1, 40);
+    const c2 = PAL[recipe.pal]?.[3] ?? '#e0956a';
+    const K = kit(c2);
+
+    for (let idx = 0; idx < values.length; idx++) {
+      if (signal?.aborted) break;
+      const val = values[idx];
+      let url = '';
+      if (partKey === 'room') {
+        const rs = new T.Scene();
+        const R0 = ROOM[val];
+        const r = { w: [R0[0], R0[1]], f: R0[2], sky: R0[3] };
+        const o = new T.Group();
+        o.rotation.x = -Math.PI / 2;
+        rs.add(o);
+        rs.add(new T.HemisphereLight('#fff', '#c9b0a0', 1.9));
+        const sun = new T.DirectionalLight('#fff0d8', 1.9);
+        sun.position.set(-2, 6, 9);
+        rs.add(sun);
+        box([7.6, 6.4, 0.2], [0, 0, -0.1], mat(r.f), o);
+        box([7.6, 0.2, 6], [0, 3.1, 2.9], mat(r.w[0]), o);
+        box([0.2, 6.2, 6], [-3.35, 0.1, 2.9], mat(r.w[1]), o);
+        box([7, 0.12, 0.22], [0, 2.96, 0.11], mat('#f3ead6'), o);
+        box([0.2, 6.2, 6], [3.35, 0.1, 2.9], mat(r.w[1]), o);
+        drawRoom(K, o, R0.slice(4));
+        const rc = new T.PerspectiveCamera(48, 1, 0.1, 40);
+        rc.position.set(0, 1.95, 4.6);
+        rc.rotation.x = -0.02;
+        gl.setClearColor(r.sky, 1);
+        gl.clear();
+        gl.render(rs, rc);
+        gl.setClearColor(0, 0);
+        url = gl.domElement.toDataURL('image/webp', 0.78);
+        disposeScene(rs);
+      } else if (partKey.startsWith('d')) {
+        const ds = new T.Scene();
+        lights(ds, 1.9);
+        const root = new T.Group();
+        root.rotation.x = -Math.PI / 2;
+        ds.add(root);
+        const fn = DESK.get(val);
+        if (fn) fn(grp(root), K);
+        ds.updateMatrixWorld(true);
+        const bb = new T.Box3().setFromObject(root);
+        const center = bb.getCenter(new T.Vector3());
+        const sphere = bb.getBoundingSphere(new T.Sphere());
+        const dist = Math.max(1.4, (sphere.radius || 0.5) * 3.15);
+        tCam.position.set(center.x + dist * 0.52, center.y + dist * 0.42, center.z + dist * 0.86);
+        tCam.lookAt(center);
+        gl.setClearColor(0, 0);
+        gl.clear();
+        gl.render(ds, tCam);
+        url = gl.domElement.toDataURL('image/webp', 0.78);
+        disposeScene(ds);
+      } else {
+        const cs = new T.Scene();
+        lights(cs, 1.8);
+        const nextR = { ...recipe, [partKey]: val };
+        // Keep accessories out of the way when previewing hair/eyes/shape/outfit, unless previewing that accessory itself.
+        if (partKey === 'hair' || partKey === 'shape' || partKey === 'eyes') {
+          nextR.head = 'tidak ada';
+          nextR.ears = 'tidak ada';
+          if (partKey !== 'face') nextR.face = 'tidak ada';
+        }
+        const ch = build(nextR);
+        ch.HP.rotation.set(0.02, 0, 0);
+        ch.HB.visible = true;
+        ch.BR.visible = true;
+        ch.face('c', 0);
+        ch.setArm(0, ...mir(REST));
+        ch.setArm(1, ...REST);
+        cs.add(ch.root);
+        if (partKey === 'eyes' || partKey === 'face' || partKey === 'shape') {
+          tCam.position.set(0, 1.84, 4.05);
+          tCam.lookAt(0, 1.8, 0);
+        } else if (partKey === 'outfit') {
+          tCam.position.set(0, 0.85, 5.15);
+          tCam.lookAt(0, 0.65, 0);
+        } else if (partKey === 'back') {
+          ch.root.rotation.y = Math.PI * 0.82;
+          tCam.position.set(0, 1.48, 6.2);
+          tCam.lookAt(0, 1.32, 0);
+        } else {
+          // hair, ears, head, base
+          tCam.position.set(0, 2.06, 5.25);
+          tCam.lookAt(0, 1.94, 0);
+        }
+        gl.setClearColor(0, 0);
+        gl.clear();
+        gl.render(cs, tCam);
+        url = gl.domElement.toDataURL('image/webp', 0.78);
+        disposeScene(cs);
+      }
+      if (url) {
+        results[val] = url;
+        onThumb?.(val, url);
+      }
+      // Yield every 3 thumbnails so the editor UI remains silky responsive.
+      if (idx % 3 === 2) await new Promise((r) => setTimeout(r, 0));
+    }
+    return results;
+  }
+
   try {
+    if (thumbBatch) return await renderThumbs(thumbBatch);
     return await bake(recipe);
   } finally {
     disposeScene(sc);
@@ -1626,4 +1736,8 @@ export async function bakeCharacter(recipe, { meetingCamera = false, staticOnly 
     gl.dispose();
     gl.forceContextLoss();
   }
+}
+
+export async function renderPartThumbnails(recipe, partKey, values, opts = {}) {
+  return bakeCharacter(recipe, { thumbBatch: { partKey, values, ...opts } });
 }
