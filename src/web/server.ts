@@ -1200,6 +1200,7 @@ export class WebServer extends EventEmitter {
       pushStore: this.pushStore,
       startScheduledRun: this.startScheduledRun.bind(this),
       stopScheduledRun: this.stopScheduledRun.bind(this),
+      shutdownServer: () => this.stop(),
       // AuthPort
       authSessions: this.authSessions,
       qrAuthFailures: this.qrAuthFailures,

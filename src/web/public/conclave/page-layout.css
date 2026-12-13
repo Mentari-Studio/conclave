@@ -801,6 +801,44 @@ dialog.swal-modal::backdrop {
   background: var(--ui-ok-bg);
   color: var(--ui-ok-text);
 }
+.swal-icon.spinning svg {
+  animation: swal-spin 1.1s linear infinite;
+}
+@keyframes swal-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .swal-icon.spinning svg {
+    animation: none;
+  }
+}
+.runtime-stat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--ui-space-2) var(--ui-space-3);
+  border: 1px solid var(--ui-border-soft);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-bg-2);
+}
+.runtime-stat-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ui-text-3);
+}
+.runtime-stat-value {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ui-text);
+  overflow-wrap: anywhere;
+}
 .swal-title {
   margin: 0 0 var(--ui-space-2);
   font-size: 18px;

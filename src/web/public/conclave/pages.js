@@ -4902,6 +4902,7 @@ const SETTINGS_LEADS = {
   Channels: 'Two-way messaging bridges for Telegram, Discord, Slack, WhatsApp, Matrix, and webhooks.',
   'Remote access': 'How to reach your Conclave workspace securely from mobile, tablet, or outside your local Wi-Fi.',
   License: 'Your current edition and upgrade paths to Conclave Pro and 24/7 Conclave Cloud Hub.',
+  'System health': 'Server runtime status, one-click restart, and host dependency diagnostics.',
   Setup: 'Run the first-run setup again. Nothing is deleted; every step can be skipped.',
 };
 

@@ -61,6 +61,7 @@ import { mutateSettingsFile, settingsWriteErrorResponse } from '../settings-writ
 import { mergeCaseSettings, SharedCaseLimitError } from '../case-state-sync.js';
 import { SseEvent } from '../sse-events.js';
 import { getInstallInfo, checkForUpdate, startUpdate, getUpdateStatusForApi } from '../self-update.js';
+import { getServerRuntimeInfo, triggerServerRestart } from '../server-restart.js';
 
 import { getRepositoryStatus } from '../repo-status.js';
 import type {
@@ -519,6 +520,47 @@ export function registerSystemRoutes(
     } as const;
     const m = map[result.code];
     return reply.code(m.http).send(createErrorResponse(m.api, result.message));
+  });
+
+  // ═══════════════════════════════════════════════════════════════
+  // Server Runtime & Web-Triggered Restart (Settings → System Health)
+  // ═══════════════════════════════════════════════════════════════
+
+  app.get('/api/system/runtime', async (req, reply) => {
+    if (isMultiUserMode() && !requireAdmin(req, reply)) return;
+    return {
+      success: true,
+      data: getServerRuntimeInfo(ctx.serverStartTime),
+    };
+  });
+
+  app.post('/api/system/restart', async (req, reply) => {
+    if (isMultiUserMode() && !requireAdmin(req, reply)) return;
+    const runtime = getServerRuntimeInfo(ctx.serverStartTime);
+    const result = triggerServerRestart(ctx.shutdownServer ?? (async () => {}), {
+      dryRun: ctx.testMode,
+    });
+    if (result.ok) {
+      return {
+        success: true,
+        data: {
+          restarting: true,
+          pid: runtime.pid,
+          startedAt: runtime.startedAt,
+          runMode: runtime.runMode,
+          strategy: result.plan.strategy,
+          label: result.plan.label,
+          dryRun: result.dryRun,
+        },
+      };
+    }
+    const statusMap = {
+      disabled: { http: 403, api: ApiErrorCode.FORBIDDEN },
+      'in-flight': { http: 409, api: ApiErrorCode.ALREADY_EXISTS },
+      error: { http: 500, api: ApiErrorCode.INTERNAL_ERROR },
+    } as const;
+    const mapped = statusMap[result.code];
+    return reply.code(mapped.http).send(createErrorResponse(mapped.api, result.message));
   });
 
   // ═══════════════════════════════════════════════════════════════

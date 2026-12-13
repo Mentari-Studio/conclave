@@ -40,4 +40,6 @@ export interface InfraPort {
   readonly pushStore: PushSubscriptionStore;
   startScheduledRun(prompt: string, workingDir: string, durationMinutes: number, owner?: string): Promise<ScheduledRun>;
   stopScheduledRun(id: string): Promise<void>;
+  /** Gracefully stops this web server instance (used by web-triggered restart). */
+  shutdownServer?: () => Promise<void>;
 }

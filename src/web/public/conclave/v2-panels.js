@@ -6,7 +6,7 @@
  */
 import { html, useEffect, useRef, useState } from './vendor/htm-preact-standalone-3.1.1.js';
 import { api, errorText } from './api.js';
-import { uiConfirm } from './modal.js';
+import { uiAlert, uiConfirm, uiProgress } from './modal.js';
 import { ActionStatus, actionRequest, LoadStatus, usePageAction } from './page-controls.js';
 import { subscribe } from './events.js';
 import { BASE, navigate } from './router.js';
@@ -1819,11 +1819,154 @@ export function LocalModelAdvisorPanel() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 6. Settings → System Health (Doctor)
+// 6. Settings → System Health (Server Control + Doctor)
 // ─────────────────────────────────────────────────────────────────────────────
 
+const RUN_MODE_LABEL = {
+  systemd: 'systemd service',
+  launchd: 'macOS LaunchAgent',
+  'launchd-daemon': 'macOS LaunchDaemon',
+  docker: 'Docker container',
+  daemon: 'Background daemon',
+  standalone: 'Standalone process',
+};
+
+function formatRuntimeUptime(sec) {
+  if (!Number.isFinite(sec) || sec < 0) return '—';
+  const s = Math.floor(sec);
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  if (d > 0) return `${d}d ${h}h ${m}m`;
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m ${rem}s`;
+  return `${rem}s`;
+}
+
+/**
+ * Confirm and restart the running Conclave server, then poll until the new
+ * server process responds and automatically reload the page.
+ */
+export async function restartConclaveServer() {
+  const ok = await uiConfirm(
+    'Conclave will restart and reload this page automatically in a few seconds. Running tmux terminal sessions keep running.',
+    {
+      title: 'Restart Conclave server?',
+      tone: 'warn',
+      confirmText: 'Restart server',
+    }
+  );
+  if (!ok) return false;
+
+  const progress = uiProgress({
+    title: 'Restarting Conclave…',
+    text: 'Sending restart signal to the Conclave server…',
+    tone: 'info',
+    icon: 'restart',
+    spinning: true,
+  });
+
+  const res = await api('api/system/restart', { method: 'POST' });
+  if (!res.ok) {
+    progress.close();
+    await uiAlert(errorText(res, 'Could not restart the Conclave server.'), {
+      title: 'Restart failed',
+      tone: 'danger',
+    });
+    return false;
+  }
+
+  const info = res.json?.data ?? res.json ?? {};
+  const oldPid = info.pid;
+  const oldStartedAt = info.startedAt;
+
+  if (info.dryRun) {
+    progress.setState({
+      title: 'Restart requested',
+      text: 'Server restart was acknowledged in test mode.',
+      tone: 'success',
+      icon: 'success',
+      spinning: false,
+    });
+    progress.setActions([{ label: 'Done', primary: true, onClick: (close) => close() }]);
+    return true;
+  }
+
+  progress.setText(
+    `Stopping current server${oldPid ? ` (PID ${oldPid})` : ''} and waiting for Conclave to come back online…`
+  );
+
+  const deadline = Date.now() + 35_000;
+  let sawDisconnect = false;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  await wait(800);
+
+  while (Date.now() < deadline) {
+    try {
+      const probe = await fetch(BASE + 'api/system/runtime', {
+        cache: 'no-store',
+        credentials: 'same-origin',
+      });
+      if (probe.status === 401 && sawDisconnect) {
+        progress.setState({
+          title: 'Conclave is back online',
+          text: 'Reloading workspace…',
+          tone: 'success',
+          icon: 'success',
+          spinning: false,
+        });
+        await wait(450);
+        location.reload();
+        return true;
+      }
+      if (probe.ok) {
+        const body = await probe.json().catch(() => null);
+        const cur = body?.data ?? body;
+        const instanceChanged =
+          (cur?.startedAt && oldStartedAt && cur.startedAt !== oldStartedAt) ||
+          (cur?.pid && oldPid && cur.pid !== oldPid);
+        if (instanceChanged || sawDisconnect) {
+          progress.setState({
+            title: 'Conclave is back online',
+            text: `Server restarted${cur?.pid ? ` (PID ${cur.pid})` : ''}. Reloading workspace…`,
+            tone: 'success',
+            icon: 'success',
+            spinning: false,
+          });
+          await wait(550);
+          location.reload();
+          return true;
+        }
+      } else if (probe.status >= 502 && probe.status <= 504) {
+        sawDisconnect = true;
+        progress.setText('Server is restarting… waiting for Conclave to come back online…');
+      }
+    } catch {
+      sawDisconnect = true;
+      progress.setText('Server is restarting… waiting for Conclave to come back online…');
+    }
+    await wait(700);
+  }
+
+  progress.setState({
+    title: 'Still waiting for Conclave',
+    text: 'The server has not answered yet. Reload to retry, or check ~/.conclave/web.log if it did not start automatically.',
+    tone: 'warn',
+    icon: 'warn',
+    spinning: false,
+  });
+  progress.setActions([
+    { label: 'Dismiss', onClick: (close) => close() },
+    { label: 'Reload now', primary: true, onClick: () => location.reload() },
+  ]);
+  return false;
+}
+
 export function DoctorSettings() {
+  const [runtime, reloadRuntime, runtimeErr] = useFetch('api/system/runtime');
   const [report, reload, err] = useFetch('api/doctor');
+  const [restarting, setRestarting] = useState(false);
   const checks = Array.isArray(report?.checks)
     ? report.checks
     : Array.isArray(report?.tools)
@@ -1832,31 +1975,101 @@ export function DoctorSettings() {
         ? report.dependencies
         : [];
 
-  return html`<section class="pg-box stack" aria-labelledby="doc-h">
-    <div class="pg-row-between">
-      <h2 id="doc-h">System Health & Diagnostics</h2>
-      <button type="button" class="btn small primary" onClick=${reload}>Run diagnostics</button>
-    </div>
-    <p class="hint">Checks installed CLIs, tmux, git, Node, and runtime prerequisites on this host.</p>
-    <${LoadStatus} error=${err} />
-    ${!report && !err && html`<p class="hint">Running diagnostics…</p>`}
-    ${checks.length > 0
-      ? html`<ul class="list">
-          ${checks.map(
-            (c, i) =>
-              html`<li key=${c.name ?? c.id ?? i} class="panel pg-row-between">
-                <span class="grow">
-                  <strong>${c.name || c.label || c.id}</strong>
-                  <span class="meta block mono">${c.version || c.path || c.detail || c.message || ''}</span>
-                </span>
-                <span class=${'badge' + (c.ok === false || c.status === 'missing' ? ' warn' : '')}>
-                  ${c.ok === true || c.status === 'ok' || c.installed ? 'OK' : c.status || 'Missing'}
-                </span>
-              </li>`
-          )}
-        </ul>`
-      : report && html`<pre class="mono">${JSON.stringify(report, null, 2).slice(0, 4000)}</pre>`}
-  </section>`;
+  const handleRestart = async () => {
+    setRestarting(true);
+    try {
+      await restartConclaveServer();
+    } finally {
+      setRestarting(false);
+    }
+  };
+
+  return html`<div class="stack">
+    <section class="pg-box stack" aria-labelledby="srv-ctrl-h">
+      <div class="pg-row-between">
+        <div>
+          <h2 id="srv-ctrl-h">Conclave Server</h2>
+          <p class="hint">
+            Restart your running Conclave server right from the browser — useful when running as a background daemon or
+            service. Active tmux sessions stay alive.
+          </p>
+        </div>
+        <div class="pg-actions">
+          <button type="button" class="btn small" onClick=${reloadRuntime} disabled=${restarting}>Refresh</button>
+          <button
+            type="button"
+            class="btn small primary"
+            onClick=${handleRestart}
+            disabled=${restarting || runtime?.canRestart === false}
+            title=${runtime?.canRestart === false ? 'Disabled via CONCLAVE_DISABLE_WEB_RESTART=1' : undefined}
+          >
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+              <polyline points="21 3 21 9 15 9" />
+            </svg>
+            ${restarting ? 'Restarting…' : 'Restart Conclave'}
+          </button>
+        </div>
+      </div>
+      <${LoadStatus} error=${runtimeErr} />
+      ${runtime &&
+      html`<div class="pg-grid-4">
+          <div class="runtime-stat-card">
+            <span class="runtime-stat-label">Version</span>
+            <span class="runtime-stat-value mono">v${runtime.version}</span>
+          </div>
+          <div class="runtime-stat-card">
+            <span class="runtime-stat-label">Process ID</span>
+            <span class="runtime-stat-value mono">${runtime.pid}</span>
+          </div>
+          <div class="runtime-stat-card">
+            <span class="runtime-stat-label">Uptime</span>
+            <span class="runtime-stat-value mono">${formatRuntimeUptime(runtime.uptimeSec)}</span>
+          </div>
+          <div class="runtime-stat-card">
+            <span class="runtime-stat-label">Run mode</span>
+            <span class="runtime-stat-value">${RUN_MODE_LABEL[runtime.runMode] || runtime.runMode}</span>
+          </div>
+        </div>
+        ${runtime.logPath && html`<p class="meta mono" style="margin:0">Log file: ${runtime.logPath}</p>`}`}
+    </section>
+
+    <section class="pg-box stack" aria-labelledby="doc-h">
+      <div class="pg-row-between">
+        <h2 id="doc-h">System Health & Diagnostics</h2>
+        <button type="button" class="btn small primary" onClick=${reload}>Run diagnostics</button>
+      </div>
+      <p class="hint">Checks installed CLIs, tmux, git, Node, and runtime prerequisites on this host.</p>
+      <${LoadStatus} error=${err} />
+      ${!report && !err && html`<p class="hint">Running diagnostics…</p>`}
+      ${checks.length > 0
+        ? html`<ul class="list">
+            ${checks.map(
+              (c, i) =>
+                html`<li key=${c.name ?? c.id ?? i} class="panel pg-row-between">
+                  <span class="grow">
+                    <strong>${c.name || c.label || c.id}</strong>
+                    <span class="meta block mono">${c.version || c.path || c.detail || c.message || ''}</span>
+                  </span>
+                  <span class=${'badge' + (c.ok === false || c.status === 'missing' ? ' warn' : '')}>
+                    ${c.ok === true || c.status === 'ok' || c.installed ? 'OK' : c.status || 'Missing'}
+                  </span>
+                </li>`
+            )}
+          </ul>`
+        : report && html`<pre class="mono">${JSON.stringify(report, null, 2).slice(0, 4000)}</pre>`}
+    </section>
+  </div>`;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

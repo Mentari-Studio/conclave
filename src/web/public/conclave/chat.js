@@ -30,6 +30,7 @@ import {
   TalkModeButton,
   VoiceDictationButton,
   isTalkModeEnabled,
+  restartConclaveServer,
   speakText,
 } from './v2-panels.js';
 import {
@@ -3490,12 +3491,24 @@ function MeMenu({ me, shell }) {
                 role="menuitem"
                 href=${BASE + 'settings'}
                 onClick=${(e) => {
-                  close();
+                  setOpen(false);
+                  setView('');
                   link('/settings')(e);
                 }}
               >
                 Profile & settings
               </a>
+              ${me?.role === 'admin' &&
+              html`<button
+                role="menuitem"
+                onClick=${() => {
+                  setOpen(false);
+                  setView('');
+                  void restartConclaveServer();
+                }}
+              >
+                Restart server…
+              </button>`}
               <button role="menuitem" class="danger-item" onClick=${() => shell?.onLogout?.()}>Sign out</button>`}
     </div>`}
   </div>`;
