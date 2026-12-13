@@ -1294,7 +1294,7 @@ export function McpIntegrationsSettings() {
     <section class="pg-box stack" aria-labelledby="mcp-sync-h">
       <div class="pg-row-between">
         <h2 id="mcp-sync-h">Cross-CLI MCP Sync</h2>
-        <button type="button" class="btn small primary" disabled=${!!action.busy || !syncEnabled} onClick=${applySync}>
+        <button type="button" class="btn small" disabled=${!!action.busy || !syncEnabled} onClick=${applySync}>
           Sync installed CLIs
         </button>
       </div>
@@ -1331,7 +1331,213 @@ export function McpIntegrationsSettings() {
         <dd class="mono">${mcpInfo.acpCommand}</dd>
       </dl>`}
     </section>
+
+    <${LocalPluginsPanel} />
   </div>`;
+}
+
+function LocalPluginsPanel() {
+  const [data, reload] = useFetch('api/plugins');
+  const action = usePageAction();
+  const enabled = !!data?.config?.enabled;
+  const plugins = Array.isArray(data?.plugins) ? data.plugins : [];
+
+  const toggleEnabled = (next) =>
+    action.run(next ? 'Enabling local plugins…' : 'Disabling local plugins…', async () => {
+      await actionRequest(
+        'api/plugins/config',
+        { method: 'PUT', body: { enabled: next } },
+        'Could not update plugins.'
+      );
+      await reload();
+      return next ? 'Local JS plugins enabled (approved hashes only).' : 'Local JS plugins disabled.';
+    });
+
+  const approve = (file) =>
+    action.run(`Approving ${file}…`, async () => {
+      await actionRequest('api/plugins/approve', { method: 'POST', body: { file } }, 'Could not approve plugin.');
+      await reload();
+      return `Pinned SHA-256 hash for ${file}.`;
+    });
+
+  return html`<section class="pg-box stack" aria-labelledby="mcp-plug-h">
+    <div class="pg-row-between">
+      <h2 id="mcp-plug-h">Local JS Plugins (SHA-256 Hash-Pinned)</h2>
+      <span class=${'badge' + (enabled ? '' : ' warn')}>${enabled ? 'Enabled' : 'Disabled'}</span>
+    </div>
+    <p class="hint">
+      Drop <code>.mjs</code> plugins in <code class="mono">${data?.dir || '~/.conclave/plugins'}</code> to intercept MCP
+      <code>onBeforeTool</code> / <code>onAfterTool</code> and <code>onTaskEvent</code>. Files never execute until their
+      exact SHA-256 hash is approved below.
+    </p>
+    <label class="pg-check-label">
+      <input
+        type="checkbox"
+        checked=${enabled}
+        disabled=${!!action.busy}
+        onChange=${(e) => toggleEnabled(e.currentTarget.checked)}
+      />
+      <span>Enable local hash-pinned JS plugins</span>
+    </label>
+    ${plugins.length === 0
+      ? html`<p class="pg-none">No <code>.mjs</code> plugins found in the plugins folder.</p>`
+      : html`<div class="pg-table-wrap">
+          <table class="pg-data-table">
+            <thead>
+              <tr>
+                <th>Plugin file</th>
+                <th>SHA-256</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${plugins.map(
+                (p) =>
+                  html`<tr key=${p.file}>
+                    <td class="mono">${p.file}${p.name ? ` (${p.name})` : ''}</td>
+                    <td class="mono trunc" title=${p.sha256}>${p.sha256.slice(0, 14)}…</td>
+                    <td>
+                      <span class=${'badge' + (p.approved ? '' : ' warn')}
+                        >${p.approved ? 'Approved' : 'Unapproved'}</span
+                      >
+                    </td>
+                    <td>
+                      ${p.approved
+                        ? html`<span class="meta">Pinned</span>`
+                        : html`<button
+                            type="button"
+                            class="btn small"
+                            disabled=${!!action.busy}
+                            onClick=${() => approve(p.file)}
+                          >
+                            Approve hash
+                          </button>`}
+                    </td>
+                  </tr>`
+              )}
+            </tbody>
+          </table>
+        </div>`}
+    <${ActionStatus} action=${action} />
+  </section>`;
+}
+
+export function EmbeddingSettingsPanel() {
+  const [cfg, reload] = useFetch('api/memory/embeddings');
+  const action = usePageAction();
+  const [enabled, setEnabled] = useState(false);
+  const [provider, setProvider] = useState('ollama');
+  const [baseUrl, setBaseUrl] = useState('http://127.0.0.1:11434');
+  const [model, setModel] = useState('nomic-embed-text');
+  const [apiKey, setApiKey] = useState('');
+
+  useEffect(() => {
+    if (!cfg) return;
+    setEnabled(!!cfg.enabled);
+    setProvider(cfg.provider || 'ollama');
+    setBaseUrl(cfg.baseUrl || (cfg.provider === 'openai' ? 'https://api.openai.com/v1' : 'http://127.0.0.1:11434'));
+    setModel(cfg.model || (cfg.provider === 'openai' ? 'text-embedding-3-small' : 'nomic-embed-text'));
+  }, [cfg]);
+
+  const save = (e) => {
+    e.preventDefault();
+    void action.run('Saving embedding settings…', async () => {
+      await actionRequest(
+        'api/memory/embeddings',
+        {
+          method: 'PUT',
+          body: {
+            enabled,
+            provider,
+            baseUrl: baseUrl.trim(),
+            model: model.trim(),
+            ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
+          },
+        },
+        'Check the base URL and embedding model name.'
+      );
+      setApiKey('');
+      await reload();
+      return enabled
+        ? `Dense embeddings enabled (${provider} · ${model.trim()}).`
+        : 'Dense embeddings disabled (FTS5 BM25 only).';
+    });
+  };
+
+  return html`<form class="pg-box stack" onSubmit=${save} aria-labelledby="emb-h">
+    <div class="pg-row-between">
+      <h2 id="emb-h">Dense Neural Memory Embeddings (RRF Hybrid Search)</h2>
+      <span class=${'badge' + (enabled ? '' : ' warn')}>${enabled ? `${provider}` : 'FTS5 only'}</span>
+    </div>
+    <p class="hint">
+      Optional vector embeddings via local Ollama (<code>/api/embed</code>) or OpenAI-compatible
+      (<code>/v1/embeddings</code>), fused with SQLite FTS5 BM25 via Reciprocal Rank Fusion.
+    </p>
+    <label class="pg-check-label">
+      <input type="checkbox" checked=${enabled} onChange=${(e) => setEnabled(e.currentTarget.checked)} />
+      <span>Enable dense vector embeddings for agent memory search</span>
+    </label>
+    <div class="pg-form-grid">
+      <div class="field">
+        <label for="emb-prov">Provider</label>
+        <select
+          id="emb-prov"
+          value=${provider}
+          onChange=${(e) => {
+            const p = e.currentTarget.value;
+            setProvider(p);
+            if (p === 'openai' && baseUrl.includes('11434')) {
+              setBaseUrl('https://api.openai.com/v1');
+              setModel('text-embedding-3-small');
+            } else if (p === 'ollama' && baseUrl.includes('openai.com')) {
+              setBaseUrl('http://127.0.0.1:11434');
+              setModel('nomic-embed-text');
+            }
+          }}
+        >
+          <option value="ollama">Ollama (local / LAN)</option>
+          <option value="openai">OpenAI-compatible API</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="emb-model">Embedding model</label>
+        <input
+          id="emb-model"
+          class="mono"
+          value=${model}
+          onInput=${(e) => setModel(e.currentTarget.value)}
+          placeholder="nomic-embed-text"
+          required
+        />
+      </div>
+      <div class="field">
+        <label for="emb-url">Endpoint base URL</label>
+        <input
+          id="emb-url"
+          type="url"
+          class="mono"
+          value=${baseUrl}
+          onInput=${(e) => setBaseUrl(e.currentTarget.value)}
+          required
+        />
+      </div>
+      <div class="field">
+        <label for="emb-key">API key (optional for Ollama)</label>
+        <input
+          id="emb-key"
+          type="password"
+          placeholder=${cfg?.hasApiKey ? 'Saved (leave blank to keep)' : 'sk-…'}
+          value=${apiKey}
+          onInput=${(e) => setApiKey(e.currentTarget.value)}
+        />
+      </div>
+    </div>
+    <div class="pg-actions form-actions">
+      <button type="submit" class="btn" disabled=${!!action.busy}>${action.busy || 'Save embeddings'}</button>
+    </div>
+    <${ActionStatus} action=${action} />
+  </form>`;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1620,6 +1826,9 @@ export function SkillWorkshopPanel({ agents, onReload }) {
   const [hubQuery, setHubQuery] = useState('');
   const [liveHub, setLiveHub] = useState(false);
   const [hubItems] = useFetch(`api/skills/hub?q=${enc(hubQuery)}${liveHub ? '&live=1' : ''}`, [hubQuery, liveHub]);
+  const [updates, setUpdates] = useState(null);
+  const [scanText, setScanText] = useState('');
+  const [scanResult, setScanResult] = useState(null);
   const action = usePageAction();
 
   if (!agents?.length) return null;
@@ -1657,6 +1866,38 @@ export function SkillWorkshopPanel({ agents, onReload }) {
       return count ? `Archived ${count} stale skill(s).` : 'No stale unpinned skills to archive.';
     });
 
+  const checkUpdates = () =>
+    action.run('Checking upstream skill updates…', async () => {
+      const r = await actionRequest(
+        `api/agents/${enc(agentId)}/skills/updates`,
+        undefined,
+        'Could not check upstream skill updates.'
+      );
+      const list = Array.isArray(r.json?.data) ? r.json.data : [];
+      setUpdates(list);
+      const avail = list.filter((u) => u.hasUpdate).length;
+      return avail
+        ? `${avail} upstream skill update(s) available.`
+        : `Checked ${list.length} imported skill(s) — all up to date.`;
+    });
+
+  const runSkillScan = (e) => {
+    e.preventDefault();
+    if (!scanText.trim()) return;
+    void action.run('Scanning skill content…', async () => {
+      const r = await actionRequest(
+        'api/skills/scan',
+        { method: 'POST', body: { files: { 'SKILL.md': scanText } } },
+        'Could not run static skill scan.'
+      );
+      const rep = r.json?.data;
+      setScanResult(rep);
+      return rep?.safe
+        ? 'Skill scan clean (low risk).'
+        : `Skill scan flagged ${rep?.risk} risk (${rep?.findings?.length ?? 0} finding(s)).`;
+    });
+  };
+
   return html`<section class="pg-box stack" aria-labelledby="sw-h">
     <div class="pg-row-between">
       <h2 id="sw-h">Skill Workshop</h2>
@@ -1664,6 +1905,7 @@ export function SkillWorkshopPanel({ agents, onReload }) {
         <select aria-label="Agent for skill workshop" value=${agentId} onChange=${(e) => setSelected(e.target.value)}>
           ${agents.map((a) => html`<option key=${a.id} value=${a.id}>${a.name}</option>`)}
         </select>
+        <button type="button" class="btn small" disabled=${!!action.busy} onClick=${checkUpdates}>Check updates</button>
         <button type="button" class="btn small" disabled=${!!action.busy} onClick=${archiveStale}>
           Archive stale (>30d)
         </button>
@@ -1734,6 +1976,38 @@ export function SkillWorkshopPanel({ agents, onReload }) {
         )}
       </ul>`}
     </div>
+    ${Array.isArray(updates) &&
+    updates.length > 0 &&
+    html`<ul class="list">
+      ${updates.map(
+        (u) =>
+          html`<li key=${u.name} class="panel pg-row-between">
+            <span><strong>${u.name}</strong> <span class="meta mono">${u.sourceUrl || ''}</span></span>
+            <span class=${'badge' + (u.hasUpdate ? ' warn' : '')}
+              >${u.hasUpdate ? 'Update available' : 'Up to date'}</span
+            >
+          </li>`
+      )}
+    </ul>`}
+    <form class="stack" onSubmit=${runSkillScan}>
+      <div class="pg-row-between">
+        <strong>Static Skill Security Scanner</strong>
+        <button type="submit" class="btn small" disabled=${!!action.busy || !scanText.trim()}>Scan markdown</button>
+      </div>
+      <textarea
+        rows="2"
+        aria-label="Paste SKILL.md content to scan for threats"
+        placeholder="Paste SKILL.md content to check for prompt injection, curl|sh, bidi unicode, or cred exfil…"
+        value=${scanText}
+        onInput=${(e) => setScanText(e.currentTarget.value)}
+      ></textarea>
+      ${scanResult &&
+      html`<p class="meta">
+        Risk: <strong>${scanResult.risk}</strong> ·
+        ${scanResult.safe ? 'Safe' : `${scanResult.findings?.length ?? 0} finding(s)`}
+        ${scanResult.findings?.length ? ` — ${scanResult.findings.map((f) => f.code).join(', ')}` : ''}
+      </p>`}
+    </form>
     <${ActionStatus} action=${action} />
   </section>`;
 }
@@ -2343,6 +2617,8 @@ export function GlobalSearchPalette() {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [results, setResults] = useState(null);
+  const [catalog, setCatalog] = useState({ workspaces: [], agents: [], tasks: [] });
+  const [activeIdx, setActiveIdx] = useState(0);
   const [canvas, setCanvas] = useState(null);
   const [canvasEvents, setCanvasEvents] = useState(0);
   const inputRef = useRef(null);
@@ -2393,10 +2669,22 @@ export function GlobalSearchPalette() {
   }, []);
 
   useEffect(() => {
-    if (open) setTimeout(() => inputRef.current?.focus(), 20);
-    else {
+    if (open) {
+      setActiveIdx(0);
+      setTimeout(() => inputRef.current?.focus(), 20);
+      Promise.all([api('api/workspaces'), api('api/agents'), api('api/tasks')])
+        .then(([ws, ag, tk]) => {
+          setCatalog({
+            workspaces: Array.isArray(unwrap(ws)) ? unwrap(ws) : [],
+            agents: Array.isArray(unwrap(ag)) ? unwrap(ag) : [],
+            tasks: Array.isArray(unwrap(tk)) ? unwrap(tk) : [],
+          });
+        })
+        .catch(() => {});
+    } else {
       setQ('');
       setResults(null);
+      setActiveIdx(0);
     }
   }, [open]);
 
@@ -2449,11 +2737,84 @@ export function GlobalSearchPalette() {
 
   const ql = q.trim().toLowerCase();
   const matchedPages = QUICK_ROUTES.filter((r) => !ql || r.label.toLowerCase().includes(ql) || r.keywords.includes(ql));
+  const matchedWorkspaces = catalog.workspaces
+    .filter((w) => !ql || `${w.name || ''} ${w.id} ${w.caseName || ''}`.toLowerCase().includes(ql))
+    .slice(0, 5);
+  const matchedAgents = catalog.agents
+    .filter((a) => !ql || `${a.name || ''} ${a.id} ${a.role || ''}`.toLowerCase().includes(ql))
+    .slice(0, 5);
+  const matchedTasks = ql
+    ? catalog.tasks
+        .filter((t) => `${t.title || ''} ${t.brief || ''} ${t.to || ''}`.toLowerCase().includes(ql))
+        .slice(0, 5)
+    : [];
   const groups = Array.isArray(results?.groups) ? results.groups : [];
 
   const go = (path) => {
     setOpen(false);
     navigate(path);
+  };
+
+  const navItems = [
+    ...matchedWorkspaces.map((w) => ({
+      key: `ws:${w.id}`,
+      badge: 'Workspace',
+      title: w.name || w.id,
+      sub: w.caseName || w.id,
+      run: () => go(`/w/${enc(w.id)}`),
+    })),
+    ...matchedAgents.map((a) => ({
+      key: `ag:${a.id}`,
+      badge: 'Agent',
+      title: a.name || a.id,
+      sub: a.role || a.preferredCli || a.id,
+      run: () => go(`/agents?agent=${enc(a.id)}`),
+    })),
+    ...matchedTasks.map((t) => ({
+      key: `tk:${t.id}`,
+      badge: `Task · ${t.state}`,
+      title: t.title || t.id,
+      sub: `Assigned to ${t.to}`,
+      run: () => go('/tasks'),
+    })),
+    ...groups.flatMap((g) =>
+      (Array.isArray(g.results) ? g.results.slice(0, 4) : []).map((item, i) => {
+        const sid = item.sessionId || item.id;
+        return {
+          key: `sr:${g.type}:${sid || i}`,
+          badge: g.type,
+          title: item.title || item.name || item.path || sid,
+          sub: (item.snippet || item.workingDir || item.details || '').slice(0, 120),
+          run: () => {
+            setOpen(false);
+            if (sid) location.assign(`${BASE}session/${enc(sid)}`);
+          },
+        };
+      })
+    ),
+    ...matchedPages.slice(0, 6).map((p) => ({
+      key: `pg:${p.path}`,
+      badge: 'Page',
+      title: p.label,
+      sub: p.path,
+      run: () => go(p.path),
+    })),
+  ];
+
+  const safeIdx = navItems.length ? Math.min(activeIdx, navItems.length - 1) : 0;
+
+  const onInputKeyDown = (e) => {
+    if (!navItems.length) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setActiveIdx((i) => (i + 1) % navItems.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActiveIdx((i) => (i - 1 + navItems.length) % navItems.length);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      navItems[safeIdx]?.run();
+    }
   };
 
   return html`<div
@@ -2489,57 +2850,38 @@ export function GlobalSearchPalette() {
         <input
           ref=${inputRef}
           class="grow"
-          aria-label="Search sessions, events, files, and pages"
-          placeholder="Search sessions, run events, files, or jump to a page… (Esc to close)"
+          aria-label="Search workspaces, agents, tasks, sessions, and pages"
+          placeholder="Search workspaces, agents, tasks, sessions, or pages… (↑↓ Enter · Esc)"
           value=${q}
-          onInput=${(e) => setQ(e.currentTarget.value)}
+          onInput=${(e) => {
+            setQ(e.currentTarget.value);
+            setActiveIdx(0);
+          }}
+          onKeyDown=${onInputKeyDown}
         />
         <button type="button" class="btn small" onClick=${() => setOpen(false)}>Close</button>
       </div>
-      ${groups.map(
-        (g) =>
-          Array.isArray(g.results) &&
-          g.results.length > 0 &&
-          html`<div key=${g.type} class="stack">
-            <span class="meta"><strong>${g.type.toUpperCase()} (${g.results.length})</strong></span>
-            <ul class="list">
-              ${g.results.slice(0, 6).map((item, i) => {
-                const sid = item.sessionId || item.id;
-                return html`<li key=${sid || i} class="panel pg-row-between">
-                  <span class="grow">
-                    <strong>${item.title || item.name || item.path || sid}</strong>
-                    ${(item.snippet || item.workingDir || item.details) &&
-                    html`<span class="meta block"
-                      >${(item.snippet || item.workingDir || item.details).slice(0, 120)}</span
-                    >`}
-                  </span>
-                  ${sid &&
-                  html`<a
-                    class="btn small primary"
-                    href=${`${BASE}session/${enc(sid)}`}
-                    onClick=${() => setOpen(false)}
+      ${navItems.length === 0
+        ? html`<p class="pg-none">No matching workspaces, agents, tasks, sessions, or pages.</p>`
+        : html`<ul class="list" role="listbox" aria-label="Search results">
+            ${navItems.map(
+              (item, idx) =>
+                html`<li key=${item.key} role="option" aria-selected=${idx === safeIdx}>
+                  <button
+                    type="button"
+                    class=${'v2-tree-btn' + (idx === safeIdx ? ' active' : '')}
+                    onMouseEnter=${() => setActiveIdx(idx)}
+                    onClick=${item.run}
                   >
-                    Open
-                  </a>`}
-                </li>`;
-              })}
-            </ul>
-          </div>`
-      )}
-      ${matchedPages.length > 0 &&
-      html`<div class="stack">
-        <span class="meta"><strong>PAGES</strong></span>
-        <div class="pg-actions">
-          ${matchedPages
-            .slice(0, 6)
-            .map(
-              (p) =>
-                html`<button key=${p.path} type="button" class="btn small" onClick=${() => go(p.path)}>
-                  ${p.label}
-                </button>`
+                    <span class="grow">
+                      <strong>${item.title}</strong>
+                      ${item.sub && html`<span class="meta block">${item.sub}</span>`}
+                    </span>
+                    <span class="badge">${item.badge}</span>
+                  </button>
+                </li>`
             )}
-        </div>
-      </div>`}
+          </ul>`}
     </div>
   </div>`;
 }

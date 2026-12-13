@@ -7,6 +7,7 @@
  * (`tick`) fails a task past its deadline or budget, or whose worker session is gone, cancels everything on
  * e-stop, and starts queued tasks when a slot frees. IO is injected (`DelegationDeps`) so tests drive it.
  */
+import { join } from 'node:path';
 import { AgentStoreError, getAgent, type AgentProfile } from './agent-store.js';
 import { isEstopActive } from './estop.js';
 import { canDelegate, readOrg, ORG_ROOT } from './org-store.js';
@@ -14,7 +15,9 @@ import { orgForCase, workspaceForCase } from './workspace-store.js';
 import { benchKey, type LimitVerdict } from './limit-rules.js';
 import { isFreeCloudChoice } from './free-mode.js';
 import { verifyTaskResult, type VerifyRunResult } from './verify-gate.js';
+import { getCasesDir } from '../config/cases-dir.js';
 import { getDataDir } from '../config/instance.js';
+import { readRepoConfig } from '../config/repo-config.js';
 import { readCustomModelHosts } from '../custom-model-hosts.js';
 import { THREAD_TOKEN_LIMIT } from './thread-tokens.js';
 import {
@@ -379,6 +382,12 @@ export async function reportResult(workerSessionId: string, raw: unknown, deps: 
   if (source && result.status !== 'failed')
     await deps.unbench?.(t.model ? [source, `${source}#${t.model}`] : [source]).catch(() => {});
   await deps.stopSession(workerSessionId).catch(() => {});
+  if (next.state === 'done' && t.worktree && t.caseName && deps.cleanupWorktree) {
+    const repoCfg = await readRepoConfig(join(getCasesDir(), t.caseName)).catch(() => null);
+    if (repoCfg?.worktree?.autoCleanupOnDone) {
+      await deps.cleanupWorktree(t.caseName, t.id).catch(() => {});
+    }
+  }
   await pump(deps);
   return next;
 }
@@ -403,6 +412,12 @@ export async function acceptTask(
   if (!t) throw new AgentStoreError(`Task ${id} not found`, 'not_found');
   await assertReviewer(t, by);
   const next = await applyTaskEvent(id, { type: 'accept', note, now: now(deps) });
+  if (t.worktree && t.caseName && deps.cleanupWorktree) {
+    const repoCfg = await readRepoConfig(join(getCasesDir(), t.caseName)).catch(() => null);
+    if (repoCfg?.worktree?.autoCleanupOnDone) {
+      await deps.cleanupWorktree(t.caseName, t.id).catch(() => {});
+    }
+  }
   deps.notify(next, 'done');
   await pump(deps);
   return next;

@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { claudeProjectsDir } from '../utils/claude-transcript.js';
 import { claudeProjectDirName } from '../case-rename.js';
 import { agentDir, readJsonFile, sessionsOfAgent } from './agent-store.js';
+import { getDoc, putDoc } from './conclave-db.js';
 import { readMemory } from './memory-store.js';
 import { listSkills, readLearned, skillUsage } from './skill-store.js';
 
@@ -18,19 +19,46 @@ export interface LiveCounters {
   totalCost: number;
 }
 
-const snapshotCacheState = new Map<string, { builds: number; hits: number; lastPrefixHash: string }>();
+interface SnapshotCacheEntry {
+  builds: number;
+  hits: number;
+  lastPrefixHash: string;
+}
+
+const snapshotCacheState = new Map<string, SnapshotCacheEntry>();
+
+function readPersistedCache(agentId: string): SnapshotCacheEntry | undefined {
+  const mem = snapshotCacheState.get(agentId);
+  if (mem) return mem;
+  try {
+    const stored = getDoc<SnapshotCacheEntry>('prompt-cache-stats', agentId);
+    if (stored && typeof stored.builds === 'number') {
+      snapshotCacheState.set(agentId, stored);
+      return stored;
+    }
+  } catch {
+    /* standalone test without db */
+  }
+  return undefined;
+}
 
 /** Records a snapshot build's static+stable prefix hash; returns true when prefix matched previous build (cache hit). */
 export function recordSnapshotCacheBuild(agentId: string, prefixHash: string): boolean {
-  const prev = snapshotCacheState.get(agentId);
-  if (!prev) {
-    snapshotCacheState.set(agentId, { builds: 1, hits: 0, lastPrefixHash: prefixHash });
-    return false;
+  const prev = readPersistedCache(agentId);
+  const next: SnapshotCacheEntry = !prev
+    ? { builds: 1, hits: 0, lastPrefixHash: prefixHash }
+    : {
+        builds: prev.builds + 1,
+        hits: prev.hits + (prev.lastPrefixHash === prefixHash ? 1 : 0),
+        lastPrefixHash: prefixHash,
+      };
+  const hit = !!prev && prev.lastPrefixHash === prefixHash;
+  snapshotCacheState.set(agentId, next);
+  try {
+    putDoc('prompt-cache-stats', agentId, next);
+  } catch {
+    /* standalone test without db */
   }
-  const hit = prev.lastPrefixHash === prefixHash;
-  prev.builds += 1;
-  if (hit) prev.hits += 1;
-  prev.lastPrefixHash = prefixHash;
   return hit;
 }
 
@@ -40,7 +68,7 @@ export function getSnapshotCacheStats(agentId: string): {
   hitRate: number;
   lastPrefixHash: string | null;
 } {
-  const cur = snapshotCacheState.get(agentId);
+  const cur = readPersistedCache(agentId);
   if (!cur) return { builds: 0, prefixHits: 0, hitRate: 0, lastPrefixHash: null };
   return {
     builds: cur.builds,

@@ -129,14 +129,18 @@ export async function runHeartbeatCheck(
 
   const report: HeartbeatReport = { at: now, status, findings, digest, notified: shouldNotify };
   lastReport = report;
-  if (shouldNotify && opts.onActionNeeded) {
-    await opts.onActionNeeded(report);
+  const handler = opts.onActionNeeded ?? registeredOnActionNeeded;
+  if (shouldNotify && handler) {
+    await handler(report);
   }
   return report;
 }
 
+let registeredOnActionNeeded: ((report: HeartbeatReport) => void | Promise<void>) | undefined;
+
 export function startHeartbeatScheduler(onActionNeeded: (report: HeartbeatReport) => void | Promise<void>): void {
   stopHeartbeatScheduler();
+  registeredOnActionNeeded = onActionNeeded;
   let lastRun = 0;
   timer = setInterval(() => {
     if (isEstopActive()) return;
@@ -151,6 +155,7 @@ export function startHeartbeatScheduler(onActionNeeded: (report: HeartbeatReport
 }
 
 export function stopHeartbeatScheduler(): void {
+  registeredOnActionNeeded = undefined;
   if (timer) {
     clearInterval(timer);
     timer = null;

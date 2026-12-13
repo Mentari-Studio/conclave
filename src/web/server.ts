@@ -59,6 +59,7 @@ import { MatrixBridge } from '../matrix-bridge.js';
 import { startHeartbeatScheduler, stopHeartbeatScheduler } from '../cron/heartbeat.js';
 import { emitLifecycleHook } from '../agents/lifecycle-hooks.js';
 import { sendEnterpriseAlert } from '../agents/enterprise-channels.js';
+import { closeAllBrowserSessions } from '../agents/browser-runner.js';
 import { runTaskEventPlugins } from '../agents/plugin-runtime.js';
 import { startPaBriefScheduler, stopPaBriefScheduler } from '../cron/pa-brief-scheduler.js';
 import { answerDecision, listDecisions } from '../agents/decision-gate.js';
@@ -5407,10 +5408,11 @@ export class WebServer extends EventEmitter {
     // only by the periodic idle sweep, whose interval is disposed just below.
     closeAllLlamaSwapLogTails();
 
-    // Close external messaging gateways (Discord + Telegram) cleanly.
+    // Close external messaging gateways (Discord + Telegram) and headless browser pool cleanly.
     this.discordBridge.stop();
     this.messagingGateway.stopAll();
     stopPaBriefScheduler();
+    void closeAllBrowserSessions().catch(() => {});
     this.relayTunnel?.stop();
     this.relayTunnel = null;
 

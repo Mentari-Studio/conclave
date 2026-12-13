@@ -100,6 +100,7 @@ export function tx<T>(fn: (d: Db) => T): T {
 export type DocKind =
   | 'org'
   | 'quota'
+  | 'prompt-cache-stats'
   | 'member'
   | 'device-token'
   | 'profile'

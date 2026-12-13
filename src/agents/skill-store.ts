@@ -18,6 +18,7 @@ import fs from 'node:fs/promises';
 import { join } from 'node:path';
 import { AgentStoreError, agentDir, agentsRoot, readJsonFile, serialized, writeFileAtomic } from './agent-store.js';
 import { firstThreatMessage, redactSecrets } from './text-safety.js';
+import { scanSkillFiles } from './skill-scanner.js';
 import type { Writer } from './memory-store.js';
 import { db, tx } from './conclave-db.js';
 
@@ -191,10 +192,18 @@ export function saveSkill(
     if (current?.pinned && w.writer !== 'human') {
       throw new AgentStoreError(`Skill "${w.name}" is pinned; only a human can change it`, 'forbidden');
     }
-    const { description, body, threat } = cleanSkillText(
-      w.description ?? current?.description ?? '',
-      w.body ?? current?.body ?? ''
-    );
+    const {
+      description,
+      body,
+      threat: textThreat,
+    } = cleanSkillText(w.description ?? current?.description ?? '', w.body ?? current?.body ?? '');
+    const filesToScan: Record<string, string> = { 'SKILL.md': body };
+    if (imported?.refs) {
+      for (const [rel, content] of imported.refs) filesToScan[rel] = content;
+    }
+    const scanReport = scanSkillFiles(filesToScan);
+    const scannerHit = !scanReport.safe ? scanReport.findings[0]?.detail : undefined;
+    const threat = textThreat ?? scannerHit;
     if (current) await snapshotVersion(agentId, w.name, current);
     // A human edit keeps the status; an agent/curator edit of an active skill is approved again
     // only by the same auto-approve rule, and a scan hit always lands as a draft.

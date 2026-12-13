@@ -25,6 +25,14 @@ interface PlaywrightPage {
     clip?: { x: number; y: number; width: number; height: number };
     timeout?: number;
   }): Promise<Buffer>;
+  route?(
+    url: string,
+    handler: (route: {
+      request(): { url(): string };
+      abort(errorCode?: string): Promise<void>;
+      continue(): Promise<void>;
+    }) => Promise<void> | void
+  ): Promise<unknown>;
   close(): Promise<void>;
   isClosed(): boolean;
 }
@@ -78,7 +86,7 @@ async function getBrowser(): Promise<PlaywrightBrowser> {
   if (sharedBrowser?.isConnected()) return sharedBrowser;
   let pw: { chromium?: { launch(opts?: Record<string, unknown>): Promise<PlaywrightBrowser> } };
   try {
-    pw = (await import('playwright')) as typeof pw;
+    pw = (await import('playwright')) as unknown as typeof pw;
   } catch {
     throw new AgentStoreError(
       'Playwright Chromium is not installed. Run `npx playwright install chromium` to enable browser tools.',
@@ -107,7 +115,7 @@ async function getBrowser(): Promise<PlaywrightBrowser> {
   return sharedBrowser;
 }
 
-async function getOrCreatePage(sessionKey: string): Promise<PlaywrightPage> {
+async function getOrCreatePage(sessionKey: string, allowLoopback = false): Promise<PlaywrightPage> {
   const existing = sessions.get(sessionKey);
   if (existing && !existing.page.isClosed()) {
     existing.lastUsedAt = Date.now();
@@ -131,6 +139,20 @@ async function getOrCreatePage(sessionKey: string): Promise<PlaywrightPage> {
   const browser = await getBrowser();
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await ctx.newPage();
+  if (typeof page.route === 'function') {
+    await page.route('**/*', async (route) => {
+      const reqUrl = route.request().url();
+      if (reqUrl.startsWith('http://') || reqUrl.startsWith('https://')) {
+        try {
+          assertAllowedBrowserUrl(reqUrl, allowLoopback);
+        } catch {
+          await route.abort('blockedbyclient');
+          return;
+        }
+      }
+      await route.continue();
+    });
+  }
   sessions.set(sessionKey, { page, closeContext: () => ctx.close(), lastUsedAt: Date.now() });
   return page;
 }

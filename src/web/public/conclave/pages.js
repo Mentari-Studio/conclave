@@ -47,6 +47,7 @@ import {
   CronSettings,
   DecisionGatesBanner,
   DoctorSettings,
+  EmbeddingSettingsPanel,
   LearningToolsPanel,
   LocalModelAdvisorPanel,
   McpIntegrationsSettings,
@@ -1503,6 +1504,12 @@ function AgentUsage({ a }) {
     <dd>${v.skills.active} active · ${v.skills.draft} waiting</dd>
     <dt>Reviews</dt>
     <dd>${v.reviews.total}${v.reviews.lastAt ? ` · last ${ago(v.reviews.lastAt)}` : ''}</dd>
+    ${v.promptCache &&
+    html`<dt>Prompt cache</dt>
+      <dd>
+        ${Math.round((v.promptCache.hitRate ?? 0) * 100)}% prefix hits
+        (${v.promptCache.prefixHits ?? 0}/${v.promptCache.builds ?? 0} builds)
+      </dd>`}
   </dl>`;
 }
 
@@ -4079,7 +4086,8 @@ export function SettingsPage({ me, multiUser }) {
       </div>
       ${tab === 'Your profile' && html`<${ProfileStep} me=${me} onSaved=${() => {}} />`}
       ${tab === 'AI Engines' && html`<${AgentsStep} />`}
-      ${tab === 'Models' && html`<div class="stack"><${ModelsStep} /><${LocalModelAdvisorPanel} /></div>`}
+      ${tab === 'Models' &&
+      html`<div class="stack"><${ModelsStep} /><${EmbeddingSettingsPanel} /><${LocalModelAdvisorPanel} /></div>`}
       ${tab === 'MCP & IDEs' && html`<${McpIntegrationsSettings} />`}
       ${tab === 'Automations' && html`<${CronSettings} />`} ${tab === 'Channels' && html`<${ChannelsSettings} />`}
       ${tab === 'Computers' && html`<${ComputersStep} />`} ${tab === 'Remote access' && html`<${RemoteAccess} />`}
