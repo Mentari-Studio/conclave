@@ -133,9 +133,50 @@ main.page h2 {
 /* Built-in Monaco workspace code editor */
 .v2-editor-shell {
   display: grid;
-  grid-template-columns: minmax(220px, 260px) 1fr;
+  grid-template-columns: minmax(220px, 280px) 1fr;
   gap: var(--ui-space-4);
   min-height: 540px;
+}
+.v2-side-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-1);
+}
+.v2-side-tabs .btn.on {
+  background: var(--ui-accent-soft);
+  border-color: var(--ui-accent);
+  color: var(--ui-accent);
+}
+.v2-tab-strip {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: var(--ui-space-1);
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.v2-tab-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface-2);
+  font-size: 12px;
+}
+.v2-tab-chip.active {
+  background: var(--ui-surface);
+  border-color: var(--ui-accent);
+  color: var(--ui-accent);
+}
+.v2-tab-name,
+.v2-tab-close {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: inherit;
 }
 .v2-editor-tree {
   list-style: none;

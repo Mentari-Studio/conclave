@@ -477,8 +477,9 @@ function BoardTask({ t, agents, w, reload, action, active, setActive }) {
   </article>`;
 }
 
-function TaskDagGraph({ list, agents, byCase, onAddChild }) {
+function TaskDagGraph({ list, agents, byCase, onAddChild, onAct }) {
   const [selectedId, setSelectedId] = useState(null);
+  const [zoom, setZoom] = useState(1);
   const byId = new Map(list.map((t) => [t.id, t]));
   const depthMemo = new Map();
   const depthOf = (id, seen = new Set()) => {
@@ -533,47 +534,100 @@ function TaskDagGraph({ list, agents, byCase, onAddChild }) {
       edges.push({ key: `${depId}->${t.id}`, d: `M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`, active });
     }
   }
+  const selectedTask = selectedId ? byId.get(selectedId) : null;
   return html`<section class="pg-box stack" aria-label="Task dependency graph">
     <div class="pg-row-between">
-      <span class="meta">Click a task node to highlight its dependencies or create a dependent follow-up task.</span>
-      ${selectedId &&
-      byId.has(selectedId) &&
-      html`<button type="button" class="btn small" onClick=${() => onAddChild(selectedId)}>
-        + Add task depending on "${byId.get(selectedId).title.slice(0, 28)}"
-      </button>`}
-    </div>
-    <div class="v2-dag-wrap">
-      <div class="v2-dag-canvas" style=${{ width: `${totalW}px`, height: `${totalH}px` }}>
-        <svg class="v2-dag-svg" width=${totalW} height=${totalH} aria-hidden="true">
-          ${edges.map(
-            (e) => html`<path key=${e.key} d=${e.d} class=${'v2-dag-edge' + (e.active ? ' active' : '')} fill="none" />`
-          )}
-        </svg>
-        ${list.map((t) => {
-          const p = pos.get(t.id);
-          const w = byCase.get(t.caseName);
-          return html`<button
-            key=${t.id}
-            type="button"
-            class=${'v2-dag-node' + (selectedId === t.id ? ' selected' : '')}
-            style=${{ left: `${p.x}px`, top: `${p.y}px`, width: `${NODE_W}px`, height: `${NODE_H}px` }}
-            onClick=${() => setSelectedId((cur) => (cur === t.id ? null : t.id))}
-          >
-            <div class="pg-row-between">
-              <span
-                class=${'badge' +
-                (t.state === 'blocked' || t.state === 'failed' || t.state === 'review' ? ' warn' : '')}
-              >
-                ${t.state}
-              </span>
-              <span class="meta">${who(agents, t.to)}</span>
-            </div>
-            <strong class="v2-dag-title">${t.title}</strong>
-            <span class="meta">${w?.name || t.caseName || 'default'}</span>
-          </button>`;
-        })}
+      <span class="meta">Click a task node to inspect details, highlight dependencies, or add a follow-up task.</span>
+      <div class="pg-actions">
+        <button type="button" class="btn small" onClick=${() => setZoom((z) => Math.max(0.6, +(z - 0.15).toFixed(2)))}>
+          -
+        </button>
+        <button type="button" class="btn small" onClick=${() => setZoom(1)}>${Math.round(zoom * 100)}%</button>
+        <button type="button" class="btn small" onClick=${() => setZoom((z) => Math.min(1.4, +(z + 0.15).toFixed(2)))}>
+          +
+        </button>
+        ${selectedTask &&
+        html`<button type="button" class="btn small" onClick=${() => onAddChild(selectedTask.id)}>
+          + Add dependent task
+        </button>`}
       </div>
     </div>
+    <div class="v2-dag-wrap">
+      <div
+        class="v2-dag-canvas"
+        style=${{
+          width: `${Math.round(totalW * zoom)}px`,
+          height: `${Math.round(totalH * zoom)}px`,
+        }}
+      >
+        <div
+          style=${{
+            width: `${totalW}px`,
+            height: `${totalH}px`,
+            transform: `scale(${zoom})`,
+            transformOrigin: 'top left',
+            position: 'relative',
+          }}
+        >
+          <svg class="v2-dag-svg" width=${totalW} height=${totalH} aria-hidden="true">
+            ${edges.map(
+              (e) =>
+                html`<path key=${e.key} d=${e.d} class=${'v2-dag-edge' + (e.active ? ' active' : '')} fill="none" />`
+            )}
+          </svg>
+          ${list.map((t) => {
+            const p = pos.get(t.id);
+            const w = byCase.get(t.caseName);
+            return html`<button
+              key=${t.id}
+              type="button"
+              class=${'v2-dag-node' + (selectedId === t.id ? ' selected' : '')}
+              style=${{ left: `${p.x}px`, top: `${p.y}px`, width: `${NODE_W}px`, height: `${NODE_H}px` }}
+              onClick=${() => setSelectedId((cur) => (cur === t.id ? null : t.id))}
+            >
+              <div class="pg-row-between">
+                <span
+                  class=${'badge' +
+                  (t.state === 'blocked' || t.state === 'failed' || t.state === 'review' ? ' warn' : '')}
+                >
+                  ${t.state}
+                </span>
+                <span class="meta">${who(agents, t.to)}</span>
+              </div>
+              <strong class="v2-dag-title">${t.title}</strong>
+              <span class="meta">${w?.name || t.caseName || 'default'}</span>
+            </button>`;
+          })}
+        </div>
+      </div>
+    </div>
+    ${selectedTask &&
+    html`<div class="panel stack" role="region" aria-label="Selected task details">
+      <div class="pg-row-between">
+        <div>
+          <strong>${selectedTask.title}</strong>
+          <span class="meta block">
+            Assigned to ${who(agents, selectedTask.to)} · State: ${selectedTask.state}
+            ${selectedTask.dependsOn?.length ? ` · Depends on ${selectedTask.dependsOn.length} task(s)` : ''}
+          </span>
+        </div>
+        <div class="pg-actions">
+          ${selectedTask.state === 'review' &&
+          onAct &&
+          html`<button type="button" class="btn small" onClick=${() => onAct(selectedTask, 'accept')}>Accept</button>
+            <button type="button" class="btn small" onClick=${() => onAct(selectedTask, 'reject')}>Reject</button>`}
+          ${(selectedTask.state === 'failed' || selectedTask.state === 'cancelled') &&
+          onAct &&
+          html`<button type="button" class="btn small" onClick=${() => onAct(selectedTask, 'retry')}>Retry</button>`}
+          ${(selectedTask.state === 'queued' || selectedTask.state === 'running' || selectedTask.state === 'blocked') &&
+          onAct &&
+          html`<button type="button" class="btn small" onClick=${() => onAct(selectedTask, 'cancel')}>Cancel</button>`}
+        </div>
+      </div>
+      <p class="meta">${selectedTask.brief}</p>
+      ${selectedTask.result?.summary &&
+      html`<p class="meta"><strong>Result:</strong> ${selectedTask.result.summary}</p>`}
+    </div>`}
   </section>`;
 }
 
@@ -758,6 +812,13 @@ export function TaskBoardPage() {
             list=${list}
             agents=${agents}
             byCase=${byCase}
+            onAct=${async (task, verb) => {
+              const r = await api(`api/tasks/${enc(task.id)}/${verb}`, {
+                method: 'POST',
+                body: verb === 'reject' ? { reason: 'Needs revision' } : {},
+              });
+              if (r.ok) reload();
+            }}
             onAddChild=${(parentId) => {
               setDependsOn((prev) => (prev.includes(parentId) ? prev : [...prev, parentId]));
               setCreating(true);

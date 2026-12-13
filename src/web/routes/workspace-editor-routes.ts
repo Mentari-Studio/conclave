@@ -3,7 +3,7 @@
  */
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
-import { join, relative, resolve, sep } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -187,6 +187,326 @@ export function registerWorkspaceEditorRoutes(app: FastifyInstance): void {
           mtimeMs: st.mtimeMs,
         },
       };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  // ---- File CRUD (create, rename, delete) ----
+
+  app.post<{ Params: { id: string } }>('/api/workspaces/:id/code/file', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      if (req.headers['x-conclave-parent-session']) {
+        throw new AgentStoreError('Only the user creates files via the web code editor', 'forbidden');
+      }
+      const rootDir = await resolveWorkspaceRoot(req.params.id, req);
+      const b = z
+        .object({
+          path: z.string().trim().min(1).max(500),
+          content: z.string().max(MAX_EDITOR_BYTES).default(''),
+        })
+        .strict()
+        .parse(req.body ?? {});
+      const target = await resolveSafeFile(rootDir, b.path);
+      const exists = await fs
+        .stat(target)
+        .then(() => true)
+        .catch(() => false);
+      if (exists) throw new AgentStoreError('File already exists', 'conflict');
+      await fs.mkdir(dirname(target), { recursive: true });
+      await fs.writeFile(target, b.content, 'utf-8');
+      return { success: true, data: { path: relative(rootDir, target).split(sep).join('/') } };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.patch<{ Params: { id: string } }>('/api/workspaces/:id/code/file', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      if (req.headers['x-conclave-parent-session']) {
+        throw new AgentStoreError('Only the user renames files via the web code editor', 'forbidden');
+      }
+      const rootDir = await resolveWorkspaceRoot(req.params.id, req);
+      const b = z
+        .object({
+          from: z.string().trim().min(1).max(500),
+          to: z.string().trim().min(1).max(500),
+        })
+        .strict()
+        .parse(req.body ?? {});
+      const src = await resolveSafeFile(rootDir, b.from);
+      const dst = await resolveSafeFile(rootDir, b.to);
+      await fs.mkdir(dirname(dst), { recursive: true });
+      await fs.rename(src, dst);
+      return {
+        success: true,
+        data: {
+          from: relative(rootDir, src).split(sep).join('/'),
+          to: relative(rootDir, dst).split(sep).join('/'),
+        },
+      };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.delete<{ Params: { id: string }; Querystring: { path?: string } }>(
+    '/api/workspaces/:id/code/file',
+    async (req, reply) => {
+      if (!agentGate(req, reply)) return;
+      try {
+        if (req.headers['x-conclave-parent-session']) {
+          throw new AgentStoreError('Only the user deletes files via the web code editor', 'forbidden');
+        }
+        const rootDir = await resolveWorkspaceRoot(req.params.id, req);
+        const target = await resolveSafeFile(rootDir, String(req.query.path ?? ''));
+        const st = await fs.stat(target).catch(() => {
+          throw new AgentStoreError('File not found', 'not_found');
+        });
+        if (!st.isFile()) throw new AgentStoreError('Only regular files can be deleted here', 'invalid');
+        await fs.unlink(target);
+        return { success: true, data: { deleted: relative(rootDir, target).split(sep).join('/') } };
+      } catch (err) {
+        return agentErrorReply(reply, err);
+      }
+    }
+  );
+
+  // ---- Workspace Ripgrep / Text Search (Cmd+Shift+F) ----
+
+  app.get<{ Params: { id: string }; Querystring: { q?: string } }>(
+    '/api/workspaces/:id/code/search',
+    async (req, reply) => {
+      if (!agentGate(req, reply)) return;
+      try {
+        const rootDir = await resolveWorkspaceRoot(req.params.id, req);
+        const q = String(req.query.q ?? '').trim();
+        if (q.length < 2) return { success: true, data: { matches: [] } };
+        const matches: Array<{ path: string; line: number; preview: string }> = [];
+        try {
+          const { stdout } = await execFileAsync(
+            'rg',
+            ['--json', '--fixed-strings', '--ignore-case', '--max-count', '5', '--max-filesize', '512K', '--', q, '.'],
+            { cwd: rootDir, timeout: 4000, maxBuffer: 512 * 1024 }
+          );
+          for (const line of stdout.split('\n')) {
+            if (!line || matches.length >= 60) break;
+            try {
+              const ev = JSON.parse(line) as {
+                type?: string;
+                data?: { path?: { text?: string }; line_number?: number; lines?: { text?: string } };
+              };
+              if (ev.type === 'match' && ev.data?.path?.text) {
+                matches.push({
+                  path: ev.data.path.text.replace(/^\.\//, ''),
+                  line: ev.data.line_number ?? 1,
+                  preview: String(ev.data.lines?.text ?? '')
+                    .trim()
+                    .slice(0, 180),
+                });
+              }
+            } catch {
+              /* ignore malformed line */
+            }
+          }
+        } catch (err) {
+          // Exit code 1 from rg means zero matches; ENOENT means rg not installed -> pure Node fallback.
+          if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+            const entries = await listTree(rootDir, rootDir, new Map());
+            const needle = q.toLowerCase();
+            for (const ent of entries) {
+              if (ent.kind !== 'file' || matches.length >= 60) continue;
+              if ((ent.size ?? 0) > 512 * 1024) continue;
+              const txt = await fs.readFile(join(rootDir, ent.path), 'utf8').catch(() => '');
+              const lines = txt.split('\n');
+              for (let i = 0; i < lines.length && matches.length < 60; i++) {
+                if (lines[i].toLowerCase().includes(needle)) {
+                  matches.push({ path: ent.path, line: i + 1, preview: lines[i].trim().slice(0, 180) });
+                }
+              }
+            }
+          }
+        }
+        return { success: true, data: { matches } };
+      } catch (err) {
+        return agentErrorReply(reply, err);
+      }
+    }
+  );
+
+  // ---- Side-by-Side Git Diff for Monaco Diff Editor ----
+
+  app.get<{ Params: { id: string }; Querystring: { path?: string } }>(
+    '/api/workspaces/:id/code/git-diff',
+    async (req, reply) => {
+      if (!agentGate(req, reply)) return;
+      try {
+        const rootDir = await resolveWorkspaceRoot(req.params.id, req);
+        const target = await resolveSafeFile(rootDir, String(req.query.path ?? ''));
+        const rel = relative(rootDir, target).split(sep).join('/');
+        const modified = await fs.readFile(target, 'utf-8').catch(() => '');
+        let original = '';
+        let hasHead = false;
+        try {
+          const { stdout } = await execFileAsync('git', ['show', `HEAD:${rel}`], {
+            cwd: rootDir,
+            timeout: 3000,
+            maxBuffer: MAX_EDITOR_BYTES,
+          });
+          original = stdout;
+          hasHead = true;
+        } catch {
+          original = '';
+        }
+        return { success: true, data: { path: rel, original, modified, hasHead } };
+      } catch (err) {
+        return agentErrorReply(reply, err);
+      }
+    }
+  );
+
+  // ---- Git Source Control (status, stage, unstage, commit) ----
+
+  app.get<{ Params: { id: string } }>('/api/workspaces/:id/code/git/status', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      const rootDir = await resolveWorkspaceRoot(req.params.id, req);
+      let branch = '';
+      try {
+        const b = await execFileAsync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: rootDir, timeout: 3000 });
+        branch = b.stdout.trim();
+      } catch {
+        return { success: true, data: { isGitRepo: false, branch: '', staged: [], unstaged: [], untracked: [] } };
+      }
+      const { stdout } = await execFileAsync('git', ['status', '--porcelain=v1'], {
+        cwd: rootDir,
+        timeout: 3000,
+        maxBuffer: 256 * 1024,
+      });
+      const staged: Array<{ path: string; code: string }> = [];
+      const unstaged: Array<{ path: string; code: string }> = [];
+      const untracked: string[] = [];
+      for (const line of stdout.split('\n')) {
+        if (line.length < 4) continue;
+        const x = line[0];
+        const y = line[1];
+        const file = line.slice(3).trim().replace(/^"|"$/g, '');
+        if (!file) continue;
+        if (x === '?' && y === '?') untracked.push(file);
+        else {
+          if (x !== ' ' && x !== '?') staged.push({ path: file, code: x });
+          if (y !== ' ' && y !== '?') unstaged.push({ path: file, code: y });
+        }
+      }
+      return { success: true, data: { isGitRepo: true, branch, staged, unstaged, untracked } };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.post<{ Params: { id: string } }>('/api/workspaces/:id/code/git/stage', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      if (req.headers['x-conclave-parent-session']) throw new AgentStoreError('Human only', 'forbidden');
+      const rootDir = await resolveWorkspaceRoot(req.params.id, req);
+      const b = z
+        .object({ paths: z.array(z.string().min(1).max(500)).max(200).optional(), all: z.boolean().optional() })
+        .strict()
+        .parse(req.body ?? {});
+      if (b.all) {
+        await execFileAsync('git', ['add', '-A'], { cwd: rootDir, timeout: 5000 });
+      } else if (b.paths?.length) {
+        for (const p of b.paths) await resolveSafeFile(rootDir, p);
+        await execFileAsync('git', ['add', '--', ...b.paths], { cwd: rootDir, timeout: 5000 });
+      }
+      return { success: true };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.post<{ Params: { id: string } }>('/api/workspaces/:id/code/git/unstage', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      if (req.headers['x-conclave-parent-session']) throw new AgentStoreError('Human only', 'forbidden');
+      const rootDir = await resolveWorkspaceRoot(req.params.id, req);
+      const b = z
+        .object({ paths: z.array(z.string().min(1).max(500)).min(1).max(200) })
+        .strict()
+        .parse(req.body ?? {});
+      for (const p of b.paths) await resolveSafeFile(rootDir, p);
+      await execFileAsync('git', ['reset', 'HEAD', '--', ...b.paths], { cwd: rootDir, timeout: 5000 });
+      return { success: true };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.post<{ Params: { id: string } }>('/api/workspaces/:id/code/git/commit', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      if (req.headers['x-conclave-parent-session']) throw new AgentStoreError('Human only', 'forbidden');
+      const rootDir = await resolveWorkspaceRoot(req.params.id, req);
+      const b = z
+        .object({ message: z.string().trim().min(1).max(2000) })
+        .strict()
+        .parse(req.body ?? {});
+      const { stdout } = await execFileAsync('git', ['commit', '-m', b.message], { cwd: rootDir, timeout: 8000 });
+      return { success: true, data: { output: stdout.trim().slice(0, 1000) } };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  // ---- GitHub PR Workflow via local `gh` CLI ----
+
+  app.get<{ Params: { id: string } }>('/api/workspaces/:id/code/prs', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      const rootDir = await resolveWorkspaceRoot(req.params.id, req);
+      try {
+        const { stdout } = await execFileAsync(
+          'gh',
+          ['pr', 'list', '--limit', '20', '--json', 'number,title,state,headRefName,url,author,updatedAt'],
+          { cwd: rootDir, timeout: 6000, maxBuffer: 512 * 1024 }
+        );
+        const prs = JSON.parse(stdout || '[]') as unknown[];
+        return { success: true, data: { available: true, prs } };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'gh CLI unavailable';
+        return {
+          success: true,
+          data: {
+            available: false,
+            prs: [],
+            reason: msg.includes('ENOENT') ? 'Install GitHub CLI (`gh`) and run `gh auth login`.' : msg.slice(0, 200),
+          },
+        };
+      }
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.post<{ Params: { id: string } }>('/api/workspaces/:id/code/prs', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      if (req.headers['x-conclave-parent-session']) throw new AgentStoreError('Human only', 'forbidden');
+      const rootDir = await resolveWorkspaceRoot(req.params.id, req);
+      const b = z
+        .object({
+          title: z.string().trim().min(2).max(200),
+          body: z.string().max(10_000).default(''),
+          base: z.string().trim().max(100).optional(),
+        })
+        .strict()
+        .parse(req.body ?? {});
+      const args = ['pr', 'create', '--title', b.title, '--body', b.body];
+      if (b.base) args.push('--base', b.base);
+      const { stdout } = await execFileAsync('gh', args, { cwd: rootDir, timeout: 15_000 });
+      return { success: true, data: { url: stdout.trim() } };
     } catch (err) {
       return agentErrorReply(reply, err);
     }
