@@ -42,12 +42,27 @@ main.page h1,
   align-items: flex-end;
   gap: var(--ui-space-4);
 }
+.pg-head > .pg-actions {
+  margin: 0;
+}
 .pg-head-text {
   flex: 1 1 320px;
   min-width: 0;
   overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
+  gap: var(--ui-space-2);
+}
+.pg-actions.form-actions {
+  justify-content: flex-end;
+  margin: 0;
+}
+.field.list-search {
+  max-width: min(220px, 100%);
+}
+.prompt-chips {
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--ui-space-2);
 }
 .pg-sec {

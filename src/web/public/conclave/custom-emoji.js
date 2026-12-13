@@ -38,7 +38,6 @@ export function useCustomEmoji() {
   return names;
 }
 
-export const customNames = () => names;
 export const customUrl = (name) => `${BASE}api/emoji/${encodeURIComponent(name)}`;
 
 /** `:name:` of a custom emoji that exists, else null. */

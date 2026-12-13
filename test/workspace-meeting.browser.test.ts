@@ -93,7 +93,7 @@ it('keeps Chat composer menus inside the phone viewport with formatting open', a
       await page.goto(base + '/w/meeting-audit/c/general');
       const formatting = page.getByRole('button', { name: 'Show formatting', exact: true });
       if ((await formatting.getAttribute('aria-pressed')) !== 'true') await formatting.click();
-      await page.getByRole('group', { name: 'Formatting', exact: true }).waitFor();
+      await page.getByRole('toolbar', { name: 'Formatting', exact: true }).waitFor();
       await page.locator('#compose-main').fill('Draft for the schedule menu');
       const [formatButton, send] = await Promise.all([
         formatting.boundingBox(),
@@ -225,6 +225,69 @@ it('opens Learning at the team map, then drills into an agent’s real skill and
   await page.getByLabel('View', { exact: true }).selectOption('');
   await team.getByRole('link', { name: 'About you' }).click();
   await page.getByLabel('Display name').waitFor();
+
+  await page.goto(base + '/skills');
+  const search = page.getByRole('searchbox', { name: 'Filter skills' });
+  const library = page.getByRole('table', { name: 'Skill library' });
+  await search.fill('review-notes');
+  const row = library.getByRole('row').filter({ hasText: 'review-notes' });
+  await row.getByRole('button', { name: 'Options for review-notes' }).click();
+  await row.getByRole('menuitem', { name: 'Pin to the top' }).waitFor();
+  await page.keyboard.press('Escape');
+  await search.fill('no-matching-skill');
+  await page.getByRole('status').filter({ hasText: 'No skills match your search.' }).waitFor();
+});
+
+it('shows session loading and request errors without an empty-state message', async () => {
+  const failure = Promise.withResolvers<void>();
+  await page.route('**/api/sessions', async (route) => {
+    await failure.promise;
+    await route.fulfill({ status: 503, json: { error: 'Sessions are temporarily unavailable.' } });
+  });
+  try {
+    await page.goto(base + '/sessions', { waitUntil: 'domcontentloaded' });
+    const main = page.getByRole('main');
+    await main.getByRole('status').filter({ hasText: 'Loading…' }).waitFor();
+    failure.resolve();
+    await main.getByRole('alert').filter({ hasText: 'Sessions are temporarily unavailable.' }).waitFor();
+    expect(await main.getByText('No session is running').count()).toBe(0);
+  } finally {
+    failure.resolve();
+    await page.unroute('**/api/sessions');
+  }
+});
+
+it('filters earlier conversations and distinguishes no matches from empty history', async () => {
+  await page.route('**/api/history/sessions', (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          sessions: [
+            {
+              sessionId: 'fixture-session',
+              firstPrompt: 'Review the migration',
+              workingDir: casePath('MeetingAudit'),
+              gitBranch: 'feature/migration',
+              lastModified: '2026-12-12T10:00:00.000Z',
+            },
+          ],
+        },
+      },
+    })
+  );
+  try {
+    await page.goto(base + '/sessions');
+    await page.getByRole('button', { name: 'History', exact: true }).click();
+    const search = page.getByRole('searchbox', { name: 'Filter session history' });
+    await search.fill('FEATURE/MIGRATION');
+    await page.getByText('Review the migration').waitFor();
+    await search.fill('missing');
+    await page.getByRole('status').filter({ hasText: 'No conversations match your search.' }).waitFor();
+    expect(await page.getByText('Review the migration').count()).toBe(0);
+    expect(await page.getByText('No earlier conversations').count()).toBe(0);
+  } finally {
+    await page.unroute('**/api/history/sessions');
+  }
 });
 
 it('uses one Sessions toolbar for live terminals, layout changes, history and mobile selection', async () => {
@@ -276,6 +339,54 @@ it('uses one Sessions toolbar for live terminals, layout changes, history and mo
   } finally {
     await page.setViewportSize({ width: 1440, height: 900 });
     for (const id of ids) await page.request.delete(base + '/api/sessions/' + id);
+  }
+});
+
+it('shows an Assistant load error in place of the setup form', async () => {
+  await page.route('**/api/agents', (route) =>
+    route.fulfill({ status: 503, json: { error: 'The agent directory is temporarily unavailable.' } })
+  );
+  try {
+    await page.goto(base + '/assistant');
+    const main = page.getByRole('main');
+    await main.getByRole('alert').filter({ hasText: 'The agent directory is temporarily unavailable.' }).waitFor();
+    expect(await main.getByRole('heading', { name: 'Set up your Personal Assistant' }).count()).toBe(0);
+  } finally {
+    await page.unroute('**/api/agents');
+  }
+});
+
+it('fills and focuses the draft from Assistant prompts and Support templates', async () => {
+  const response = await page.request.get(base + '/api/agents');
+  expect(response.ok()).toBe(true);
+  const agents = (await response.json()).data;
+  const desk = agents.find((agent: { id: string }) => agent.id === agentId);
+  await page.route('**/api/agents', (route) =>
+    route.fulfill({ json: { data: [{ ...desk, permissions: { ...desk.permissions, assistant: true } }] } })
+  );
+  await page.route('**/api/support', (route) => route.fulfill({ json: { data: { available: true, tickets: [] } } }));
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(base + '/assistant');
+    const message = page.getByRole('textbox', { name: 'Message Audit Agent' });
+    await message.fill('Previous draft');
+    await page.getByRole('group', { name: 'Quick prompts' }).getByRole('button', { name: "Today's brief" }).click();
+    expect(await message.inputValue()).toMatch(/^Give me today's brief/);
+    expect(await message.evaluate((el) => el === document.activeElement)).toBe(true);
+
+    await page.goto(base + '/support');
+    const draft = page.locator('#support-text');
+    const templates = page.getByRole('group', { name: 'Quick templates' });
+    await templates.getByRole('button', { name: 'Fix UI bug' }).click();
+    expect(await draft.inputValue()).toBe('Fix UI/UX issue in Conclave: ');
+    await draft.fill('Existing support draft');
+    await templates.getByRole('button', { name: 'Investigate error' }).click();
+    expect(await draft.inputValue()).toBe('Existing support draft');
+    expect(await draft.evaluate((el) => el === document.activeElement)).toBe(true);
+  } finally {
+    await page.unroute('**/api/agents');
+    await page.unroute('**/api/support');
+    await page.setViewportSize({ width: 1440, height: 900 });
   }
 });
 
@@ -372,6 +483,12 @@ it('switches agents and settings sections through compact phone controls', async
     await page.getByRole('heading', { name: 'Models', exact: true }).waitFor();
     await page.getByLabel('Gateway URL').waitFor();
     expect(await page.getByRole('navigation', { name: 'Settings sections' }).isVisible()).toBe(false);
+
+    await sections.selectOption('Appearance');
+    const title = page.getByRole('heading', { name: 'Appearance', exact: true });
+    const faces = page.getByRole('region', { name: 'Face style for new agents' });
+    expect((await title.boundingBox())!.y).toBeLessThan((await sections.boundingBox())!.y);
+    expect(await faces.evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(390);
   } finally {
     await page.setViewportSize({ width: 1440, height: 900 });
   }
@@ -412,6 +529,43 @@ it('shares page headings and card surfaces at desktop and phone widths', async (
     }
   } finally {
     await page.setViewportSize({ width: 1440, height: 900 });
+  }
+});
+
+it('reuses the saved gateway key only at the configured address', async () => {
+  const baseUrl = 'http://127.0.0.1:18577/v1';
+  const endpoint = '/api/model-endpoints/conclave-credits';
+  const saved = await page.request.post(base + '/api/model-endpoints', {
+    data: { id: 'conclave-credits', label: 'Conclave Credits', baseUrl, apiKey: 'fixture-key', authStyle: 'bearer' },
+  });
+  expect(saved.ok()).toBe(true);
+  await page.route('**' + endpoint + '/discover-models', (route) =>
+    route.fulfill({ json: { success: true, data: { models: ['fixture-model'] } } })
+  );
+  try {
+    await page.goto(base + '/settings?tab=Models');
+    const form = page.getByRole('form', { name: 'Conclave Credits (Unified Gateway)' });
+    const address = form.getByLabel('Gateway URL');
+    const key = form.getByLabel('Gateway key');
+    await address.fill(baseUrl + '/');
+    expect(await key.getAttribute('required')).toBeNull();
+    expect(await key.inputValue()).toBe('');
+    await form.getByRole('button', { name: 'Save and find models' }).click();
+    await form.getByRole('status').filter({ hasText: '1 model found' }).waitFor();
+
+    const response = await page.request.get(base + '/api/model-endpoints');
+    const { data: endpoints } = await response.json();
+    expect(endpoints).toContainEqual(expect.objectContaining({ id: 'conclave-credits', baseUrl, apiKeySet: true }));
+    const newAddress = 'http://127.0.0.1:18584/v1';
+    await address.fill(newAddress);
+    expect(await key.evaluate((el: HTMLInputElement) => el.validity.valueMissing)).toBe(true);
+    const update = await page.request.put(base + endpoint, {
+      data: { label: 'Conclave Credits', baseUrl: newAddress },
+    });
+    expect(await update.json()).toMatchObject({ success: false, errorCode: 'INVALID_INPUT' });
+  } finally {
+    await page.unroute('**' + endpoint + '/discover-models');
+    await page.request.delete(base + endpoint);
   }
 });
 

@@ -142,7 +142,7 @@ function redactApiKey(host: CustomModelHost): Omit<CustomModelHost, 'apiKey'> & 
 }
 
 /**
- * A PUT body with no `apiKey` (or a blank one) means "leave it alone", never
+ * At the same address, a PUT body with no `apiKey` (or a blank one) means "leave it alone", never
  * "clear it": the editor never receives the real value to resend deliberately
  * unchanged (see redactApiKey), so the only way it can tell the two apart is
  * by omission. There is deliberately no way to CLEAR a key back to unset this
@@ -1018,9 +1018,22 @@ export function registerCustomModelRoutes(app: FastifyInstance): void {
       return await mutateCustomModelHosts<ApiResponse<{ host: RedactedHost }>>((hosts) => {
         const index = hosts.findIndex((item) => item.id === id);
         if (index === -1) return { result: createErrorResponse(ApiErrorCode.NOT_FOUND, 'Model endpoint not found') };
-        const merged = applyDiscoveredFields(applyStoredApiKey(incoming, hosts[index]), hosts[index]);
+        const existing = hosts[index];
+        if (
+          existing.apiKey &&
+          !incoming.apiKey &&
+          incoming.baseUrl.replace(/\/+$/, '') !== existing.baseUrl.replace(/\/+$/, '')
+        ) {
+          return {
+            result: createErrorResponse(
+              ApiErrorCode.INVALID_INPUT,
+              'Enter an API key when changing the endpoint address'
+            ),
+          };
+        }
+        const merged = applyDiscoveredFields(applyStoredApiKey(incoming, existing), existing);
         // Free-only is sticky: an editor that does not know the flag must not drop it, nor send back a paid list.
-        const freeModelsOnly = incoming.freeModelsOnly ?? hosts[index].freeModelsOnly;
+        const freeModelsOnly = incoming.freeModelsOnly ?? existing.freeModelsOnly;
         const host = freeModelsOnly
           ? { ...merged, freeModelsOnly, models: merged.models?.filter((id) => isFreeModelForHost(merged, id)) }
           : merged;

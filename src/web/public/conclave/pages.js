@@ -4,10 +4,19 @@
  * Learning, Usage, Computers, Settings, Sessions. Every page reads the existing API (quota floors use
  * GET/PUT /api/agents/quota). Everything an agent or a pane supplied renders as text.
  */
-import { html, useEffect, useState } from './vendor/htm-preact-standalone-3.1.1.js';
+import { html, useEffect, useLayoutEffect, useState } from './vendor/htm-preact-standalone-3.1.1.js';
 import { ActionDot, actionLabel, taskNeedsAction } from './action-dot.js';
 import { api, errorText } from './api.js';
-import { ActionStatus, actionRequest, Empty, PageHead, RowMenu, usePageAction } from './page-controls.js';
+import {
+  ActionStatus,
+  actionRequest,
+  Empty,
+  ListSearch,
+  LoadStatus,
+  PageHead,
+  RowMenu,
+  usePageAction,
+} from './page-controls.js';
 import { BASE, link, markSaved, navigate } from './router.js';
 import { subscribe } from './events.js';
 import { NOTIFY0, refreshNotifyPrefs } from './notify.js';
@@ -72,27 +81,18 @@ function useQueryTab(param, fallback, allowed) {
     return allowed.find((a) => a.toLowerCase() === v.toLowerCase()) ?? fallback;
   };
   const [val, setVal] = useState(read);
-  // Keep the address bar honest: an unknown or differently cased tab is rewritten to the shown one.
-  useEffect(() => {
+  // Sync before paint so the initial normalization cannot overwrite a quick selection.
+  useLayoutEffect(() => {
     const u = new URL(location.href);
     const raw = u.searchParams.getAll(param);
-    const want = val === fallback ? [] : [val];
+    const want = !val || val === fallback ? [] : [val];
     if (raw.length === want.length && raw.every((r, i) => r === want[i])) return;
     u.searchParams.delete(param);
     if (want.length) u.searchParams.set(param, val);
     history.replaceState(null, '', u.pathname + u.search);
-  }, []);
-  const set = (next) => {
-    setVal(next);
-    const u = new URL(location.href);
-    if (!next || next === fallback) u.searchParams.delete(param);
-    else u.searchParams.set(param, next);
-    history.replaceState(null, '', u.pathname + u.search);
-  };
-  return [val, set];
+  }, [param, fallback, val]);
+  return [val, setVal];
 }
-const loading = (v) => v === null && html`<p class="hint">Loading…</p>`;
-const failed = (v) => v && v.error && html`<p class="error" role="alert">${v.error}</p>`;
 
 function useAgents() {
   const [list, reload] = useApi('api/agents');
@@ -298,7 +298,7 @@ export function ActivityPage() {
     <h2>
       ${items.length > 0 && html`<${ActionDot} />`} Needs your approval${items.length ? ` · ${items.length}` : ''}
     </h2>
-    ${loading(appr)}${failed(appr)}
+    <${LoadStatus} value=${appr} />
     ${appr &&
     !appr.error &&
     (items.length
@@ -474,7 +474,7 @@ export function TaskBoardPage() {
         </select>
       </div>
     <//>
-    ${loading(tasks)}${failed(tasks)}
+    <${LoadStatus} value=${tasks} />
     ${Array.isArray(tasks) && tasks.length === 0
       ? html`<${Empty}
           title="No tasks yet"
@@ -736,7 +736,7 @@ export function AgentsPage({ id, tab }) {
     <//>
     <main class="pg-main">
       ${raw === null || raw.error
-        ? loading(raw) || failed(raw)
+        ? html`<${LoadStatus} value=${raw} />`
         : adding || !list.length
           ? html`<${PageHead} title="New agent" />
               <${NewAgent}
@@ -1060,7 +1060,7 @@ function AgentPersonality({ a }) {
   const [v] = useApi(`api/agents/${enc(a.id)}/soul`, [a.id]);
   const [text, setText] = useState(null);
   const action = usePageAction();
-  if (!v || v.error) return loading(v) || failed(v);
+  if (!v || v.error) return html`<${LoadStatus} value=${v} />`;
   const cur = text ?? (typeof v === 'string' ? v : (v.text ?? ''));
   const save = () =>
     action.run('Saving…', async () => {
@@ -1086,7 +1086,7 @@ function AgentPersonality({ a }) {
 function AgentMemory({ a }) {
   const [v, reload] = useApi(`api/agents/${enc(a.id)}/memory?target=memory`, [a.id]);
   const action = usePageAction();
-  if (!v || v.error) return loading(v) || failed(v);
+  if (!v || v.error) return html`<${LoadStatus} value=${v} />`;
   const remove = (e) =>
     confirm('Remove this memory?') &&
     action.run('Removing…', async () => {
@@ -1133,7 +1133,7 @@ function AgentMemory({ a }) {
 
 function AgentSessions({ a }) {
   const [v] = useApi(`api/agents/${enc(a.id)}`, [a.id]);
-  if (!v || v.error) return loading(v) || failed(v);
+  if (!v || v.error) return html`<${LoadStatus} value=${v} />`;
   const list = v.sessions ?? [];
   return list.length
     ? html`<ul class="list">
@@ -1208,7 +1208,7 @@ function AgentGoals({ a }) {
 
 function AgentUsage({ a }) {
   const [v] = useApi(`api/agents/${enc(a.id)}/insights`, [a.id]);
-  if (!v || v.error) return loading(v) || failed(v);
+  if (!v || v.error) return html`<${LoadStatus} value=${v} />`;
   return html`<dl class="facts">
     <dt>Sessions</dt>
     <dd>${v.sessions.total} (${v.sessions.live} live)</dd>
@@ -1246,7 +1246,7 @@ function AgentDetail({ id, initialTab, onChanged }) {
   const mappedInit = initialTab === 'Appearance' || initialTab === 'Profile' ? 'Overview' : initialTab;
   const [tab, setTab] = useQueryTab('tab', mappedInit ?? 'Overview', AGENT_TABS);
   const action = usePageAction();
-  if (!a || a.error) return html`${loading(a)}${failed(a)}`;
+  if (!a || a.error) return html`<${LoadStatus} value=${a} />`;
   const Body =
     {
       Overview: AgentOverview,
@@ -1276,7 +1276,7 @@ function AgentDetail({ id, initialTab, onChanged }) {
         <${PageHead} title=${a.name} lead=${a.role} />
         <${AgentRoles} a=${a} />
       </div>
-      <div class="pg-actions pg-agent-actions">
+      <div class="pg-actions pg-agent-actions" role="group" aria-label="Agent actions">
         <button
           class="btn"
           title="Assign a background task the agent finishes on its own"
@@ -1373,7 +1373,7 @@ function SkillView({ s, onClose }) {
     <div class="pg-actions">
       <strong class="grow">${s.name}</strong><button class="btn small" onClick=${onClose}>Close</button>
     </div>
-    ${loading(v)}${failed(v)}
+    <${LoadStatus} value=${v} />
     ${v &&
     !v.error &&
     html`${v.sourceUrl &&
@@ -1388,7 +1388,7 @@ function SkillView({ s, onClose }) {
 function SkillList({ a }) {
   const [list, reload] = useApi(`api/agents/${enc(a.id)}/skills`, [a.id]);
   const action = usePageAction();
-  if (!list || list.error) return loading(list) || failed(list);
+  if (!list || list.error) return html`<${LoadStatus} value=${list} />`;
   return html`<${ActionStatus} action=${action} /><${SkillTable}
       action=${action}
       skills=${list.map((s) => ({ ...s, agent: a }))}
@@ -1401,7 +1401,7 @@ function SkillFile({ s, file }) {
   const [v] = useApi(`api/agents/${enc(s.agent.id)}/skills/${enc(s.name)}/file?file=${enc(file)}`, [s.name, file]);
   return html`<details>
     <summary class="mono">${file}</summary>
-    ${loading(v)}${failed(v)} ${v && !v.error && html`<pre class="pg-pre">${v.content}</pre>`}
+    <${LoadStatus} value=${v} /> ${v && !v.error && html`<pre class="pg-pre">${v.content}</pre>`}
   </details>`;
 }
 
@@ -1445,51 +1445,50 @@ function WaitingCard({ s, reload, action }) {
       </button>
     </div>
     ${open &&
-    html`${loading(v)}${failed(v)}
-    ${v &&
-    !v.error &&
-    html`<div class="pg-skill-review">
-      <label class="field">
-        <span>Description</span>
-        <input
-          value=${fields.description}
-          disabled=${!!action.busy}
-          onInput=${(e) => setEdit({ description: e.currentTarget.value, body: fields.body })}
-        />
-      </label>
-      <label class="field">
-        <span>Skill instructions</span>
-        <textarea
-          rows="8"
-          value=${fields.body}
-          disabled=${!!action.busy}
-          onInput=${(e) => setEdit({ description: fields.description, body: e.currentTarget.value })}
-        ></textarea>
-      </label>
-      ${(v.files ?? []).map((f) => html`<${SkillFile} key=${f} s=${s} file=${f} />`)}
-      <div class="pg-actions">
-        ${dirty &&
-        html`<button class="btn small primary" disabled=${!!action.busy} onClick=${saveEdit}>Save changes</button>
-          <button class="btn small" disabled=${!!action.busy} onClick=${() => setEdit(null)}>Discard edits</button>`}
-        <button
-          class=${'btn small' + (dirty ? '' : ' primary')}
-          disabled=${dirty || !!action.busy}
-          onClick=${() => state({ status: 'active' })}
-        >
-          Approve
-        </button>
-        <button class="btn small" disabled=${dirty || !!action.busy} onClick=${() => state({ status: 'archived' })}>
-          Reject
-        </button>
-      </div>
-      ${dirty && html`<p class="meta">Save or discard your edits before deciding.</p>`}
-    </div>`}`}
+    html`<${LoadStatus} value=${v} /> ${v &&
+      !v.error &&
+      html`<div class="pg-skill-review">
+        <label class="field">
+          <span>Description</span>
+          <input
+            value=${fields.description}
+            disabled=${!!action.busy}
+            onInput=${(e) => setEdit({ description: e.currentTarget.value, body: fields.body })}
+          />
+        </label>
+        <label class="field">
+          <span>Skill instructions</span>
+          <textarea
+            rows="8"
+            value=${fields.body}
+            disabled=${!!action.busy}
+            onInput=${(e) => setEdit({ description: fields.description, body: e.currentTarget.value })}
+          ></textarea>
+        </label>
+        ${(v.files ?? []).map((f) => html`<${SkillFile} key=${f} s=${s} file=${f} />`)}
+        <div class="pg-actions">
+          ${dirty &&
+          html`<button class="btn small primary" disabled=${!!action.busy} onClick=${saveEdit}>Save changes</button>
+            <button class="btn small" disabled=${!!action.busy} onClick=${() => setEdit(null)}>Discard edits</button>`}
+          <button
+            class=${'btn small' + (dirty ? '' : ' primary')}
+            disabled=${dirty || !!action.busy}
+            onClick=${() => state({ status: 'active' })}
+          >
+            Approve
+          </button>
+          <button class="btn small" disabled=${dirty || !!action.busy} onClick=${() => state({ status: 'archived' })}>
+            Reject
+          </button>
+        </div>
+        ${dirty && html`<p class="meta">Save or discard your edits before deciding.</p>`}
+      </div>`}`}
   </li>`;
 }
 
 function SkillTable({ skills, reload, action, uses = {}, emptyText = 'No skills here.' }) {
   const [open, setOpen] = useState(null);
-  if (!skills.length) return html`<p class="hint">${emptyText}</p>`;
+  if (!skills.length) return html`<p class="pg-none" role="status">${emptyText}</p>`;
   const keyOf = (s) => s.agent.id + s.name;
   return html`<div class="pg-table-scroll">
     <table class="pg-table" aria-label="Skill library">
@@ -1521,15 +1520,11 @@ function SkillTable({ skills, reload, action, uses = {}, emptyText = 'No skills 
               <td class="num">${uses[s.name] ?? 0}</td>
               <td class="num opt">v${s.version}</td>
               <td class="row-end">
-                ${s.status === 'draft' &&
-                html`<button
-                  class="btn small primary"
-                  disabled=${!!action.busy}
-                  onClick=${() => state({ status: 'active' })}
-                >
-                  Approve
-                </button>`}
                 <${RowMenu} label=${'Options for ' + s.name}>
+                  ${s.status === 'draft' &&
+                  html`<button role="menuitem" disabled=${!!action.busy} onClick=${() => state({ status: 'active' })}>
+                    Approve
+                  </button>`}
                   <button role="menuitem" disabled=${!!action.busy} onClick=${() => state({ pinned: !s.pinned })}>
                     ${s.pinned ? 'Unpin' : 'Pin to the top'}
                   </button>
@@ -1689,17 +1684,20 @@ export function SkillsPage({ waitingCount }) {
       title="Skills"
       lead="Procedures agents reuse. New ones an agent learns stay off until you approve them."
     >
-      ${agents.length > 0 &&
-      html`<button class="btn" aria-expanded=${importing} onClick=${() => setImporting(!importing)}>
-        Import from Skills.sh
-      </button>`}
-      ${(all === null || skills.length > 0) &&
-      html`<button class="btn" aria-expanded=${teach} onClick=${() => setTeach(!teach)}>
-        Teach a skill (/learn)
-      </button>`}
+      ${(agents.length > 0 || all === null || skills.length > 0) &&
+      html`<div class="pg-actions" role="group" aria-label="Skill actions">
+        ${agents.length > 0 &&
+        html`<button class="btn" aria-expanded=${importing} onClick=${() => setImporting(!importing)}>
+          Import from Skills.sh
+        </button>`}
+        ${(all === null || skills.length > 0) &&
+        html`<button class="btn" aria-expanded=${teach} onClick=${() => setTeach(!teach)}>
+          Teach a skill (/learn)
+        </button>`}
+      </div>`}
     <//>
     <${ActionStatus} action=${action} />
-    ${failed(directory)} ${error && html`<p class="error" role="alert">${error}</p>`}
+    <${LoadStatus} error=${directory?.error} /> <${LoadStatus} error=${error} />
     ${importing &&
     html`<${ImportSkillLink}
       agents=${agents}
@@ -1727,18 +1725,10 @@ export function SkillsPage({ waitingCount }) {
             ${k === 'Waiting for OK' && skills.some(test) && html`<${ActionDot} />`}
           </button>`
       )}
-      <input
-        class="pg-nav-search"
-        type="search"
-        placeholder="Filter skills…"
-        aria-label="Filter skills"
-        value=${q}
-        onInput=${(e) => setQ(e.currentTarget.value)}
-        style="margin-inline-start:auto;max-width:220px"
-      />
+      <${ListSearch} label="Filter skills" value=${q} onInput=${(e) => setQ(e.currentTarget.value)} />
     </div>`}
     ${all === null
-      ? !error && !directory?.error && html`<p class="hint">Loading…</p>`
+      ? !error && !directory?.error && html`<${LoadStatus} value=${all} />`
       : !skills.length
         ? html`<${Empty}
             title="No skills yet"
@@ -1770,11 +1760,13 @@ export function SkillsPage({ waitingCount }) {
               reload=${reload}
               uses=${uses}
               action=${action}
-              emptyText=${{
-                Active: 'Approved skills appear here.',
-                Pinned: 'Pin a skill to keep it here.',
-                Archived: 'Archived and rejected skills appear here.',
-              }[filter]}
+              emptyText=${needle
+                ? 'No skills match your search.'
+                : {
+                    Active: 'Approved skills appear here.',
+                    Pinned: 'Pin a skill to keep it here.',
+                    Archived: 'Archived and rejected skills appear here.',
+                  }[filter]}
             />
           </section>`}`}
   </main>`;
@@ -1786,7 +1778,7 @@ export function SkillsPage({ waitingCount }) {
 function Graph({ agent }) {
   const [g] = useApi(`api/agents/${enc(agent.id)}/graph`, [agent.id]);
   const [picked, setPicked] = useState(null);
-  if (!g || g.error) return loading(g) || failed(g);
+  if (!g || g.error) return html`<${LoadStatus} value=${g} />`;
   if (!g.nodes.length)
     return html`<${Empty} title=${`${agent.name} has learned nothing yet`}>
       Skills and memories appear here once ${agent.name} finishes a session and writes them down.
@@ -1846,7 +1838,7 @@ function Graph({ agent }) {
     </svg>
     <label class="field pg-graph-picker">
       <span>Skill or memory</span>
-      <select value=${picked ?? ''} onChange=${(e) => setPicked(e.currentTarget.value || null)}>
+      <select data-no-dirty value=${picked ?? ''} onChange=${(e) => setPicked(e.currentTarget.value || null)}>
         <option value="">Choose an item</option>
         ${g.nodes.map((n) => html`<option key=${n.id} value=${n.id}>${n.label} (${n.kind})</option>`)}
       </select>
@@ -1903,7 +1895,7 @@ function TeamKnowledge({ agents, directory, onPick }) {
     </ul>
     <section class="team-knowledge-shared" aria-labelledby="lg-shared">
       <h2 id="lg-shared">Shared skills</h2>
-      ${error ? html`<p class="error" role="alert">${error}</p>` : loading(skills)}
+      <${LoadStatus} value=${skills} error=${error} />
       ${skills &&
       (shared.length
         ? html`<ul>
@@ -1934,14 +1926,16 @@ export function LearningPage({ waitingCount }) {
         <div class="pg-filters">
           <div class="field inline">
             <label for="lg-a">View</label>
-            <select id="lg-a" value=${agent?.id ?? ''} onChange=${(e) => setPick(e.target.value)}>
+            <select id="lg-a" data-no-dirty value=${agent?.id ?? ''} onChange=${(e) => setPick(e.target.value)}>
               <option value="">Team overview</option>
               ${agents.map((a) => html`<option key=${a.id} value=${a.id}>${a.name}</option>`)}
             </select>
           </div>
         </div>
       <//>
-      ${agentData === null && html`<p class="hint pg-loading-tall">Loading…</p>`}${failed(agentData)}
+      ${agentData === null && html`<p class="hint pg-loading-tall">Loading…</p>`}<${LoadStatus}
+        error=${agentData?.error}
+      />
       ${agent
         ? html`<section class="pg-graph-box" aria-label=${`Knowledge of ${agent?.name ?? 'the agent'}`}>
             <${Graph} key=${agent.id} agent=${agent} />
@@ -1961,7 +1955,13 @@ export function LearningPage({ waitingCount }) {
       <div class="pg-sec-head">
         <h2 id="lg-feed" class="grow">${agent ? `What ${agent.name} learned` : 'What agents learned'}</h2>
         <label class="sr-only" for="lg-p">Activity period</label>
-        <select id="lg-p" class="pg-select-sm" value=${period} onChange=${(e) => setPeriod(Number(e.target.value))}>
+        <select
+          id="lg-p"
+          data-no-dirty
+          class="pg-select-sm"
+          value=${period}
+          onChange=${(e) => setPeriod(Number(e.target.value))}
+        >
           <option value="1">Today</option>
           <option value="7">Last 7 days</option>
           <option value="30">Last 30 days</option>
@@ -1974,7 +1974,7 @@ export function LearningPage({ waitingCount }) {
         aria-label=${actionLabel('Review waiting skills', waitingCount)}
         >Review waiting skills ${waitingCount > 0 && html`<${ActionDot} />`}</a
       >
-      ${loading(learned)}${failed(learned)}
+      <${LoadStatus} value=${learned} />
       ${Array.isArray(learned) &&
       (shown.length
         ? html`<ul class="pg-feed-cards">
@@ -1998,7 +1998,7 @@ export function LearningPage({ waitingCount }) {
 function QuotaFloors({ usage }) {
   const [q, reload] = useApi('api/agents/quota');
   const action = usePageAction();
-  if (!q || q.error) return loading(q) || failed(q);
+  if (!q || q.error) return html`<${LoadStatus} value=${q} />`;
   const put = (body) =>
     action.run('Saving…', async () => {
       await actionRequest(
@@ -2126,7 +2126,7 @@ export function UsagePage() {
     <${ActionStatus} action=${action} />
     <section class="pg-sec" aria-labelledby="us-lim">
       <h2 id="us-lim">Plan limits</h2>
-      ${loading(usage)}${failed(usage)}
+      <${LoadStatus} value=${usage} />
       ${Array.isArray(usage) &&
       (usage.length
         ? html`<ul class="pg-cards grid narrow">
@@ -2253,7 +2253,7 @@ function MemberDetails({ m, reload }) {
       <h3 class="grow">Log</h3>
       <button class="btn small" onClick=${reloadJobs}>Refresh</button>
     </div>
-    ${loading(jobs)}${failed(jobs)}
+    <${LoadStatus} value=${jobs} />
     ${Array.isArray(jobs) &&
     (jobs.length
       ? html`<ul class="list">
@@ -2539,7 +2539,7 @@ export function ComputersPage() {
       onCancel=${() => setConverting(false)}
     />`}
     ${adding && html`<${AddComputer} onDone=${reload} members=${Array.isArray(members) ? members : []} />`}
-    ${loading(members)}${failed(members)}
+    <${LoadStatus} value=${members} />
     <ul class="pg-cards grid wide-cards">
       <${ComputerCard}
         name="This computer"
@@ -2637,7 +2637,9 @@ function Safety() {
       />
       <span class="grow">${label}<span class="meta block">${note}</span></span>
     </label>`;
-  return html`${loading(agents)}${failed(agents)}${failed(settings)}${failed(estop)}
+  return html`<${LoadStatus} value=${agents} /><${LoadStatus} error=${settings?.error} /><${LoadStatus}
+      error=${estop?.error}
+    />
     <div class="grid2">
       ${row(
         holdSkills,
@@ -2885,20 +2887,22 @@ function Appearance() {
         </div>
       </fieldset>
     </div>
-    <h2>Face style for new agents</h2>
-    <div class="pg-faces">
-      ${AVATAR_STYLES.map(
-        (st) =>
-          html`<button
-            key=${st}
-            class=${'pg-face' + (st === v.avatarStyle ? ' on' : '')}
-            aria-pressed=${st === v.avatarStyle}
-            onClick=${() => set({ avatarStyle: st })}
-          >
-            <img src=${avatarUrl(st, 'Conclave')} alt=${st} width="56" height="56" />
-          </button>`
-      )}
-    </div>`;
+    <section class="pg-sec" aria-labelledby="appearance-face">
+      <h2 id="appearance-face">Face style for new agents</h2>
+      <div class="pg-faces">
+        ${AVATAR_STYLES.map(
+          (st) =>
+            html`<button
+              key=${st}
+              class=${'pg-face' + (st === v.avatarStyle ? ' on' : '')}
+              aria-pressed=${st === v.avatarStyle}
+              onClick=${() => set({ avatarStyle: st })}
+            >
+              <img src=${avatarUrl(st, 'Conclave')} alt=${st} width="56" height="56" />
+            </button>`
+        )}
+      </div>
+    </section>`;
 }
 
 /** Notifications (Mattermost parity C10): the levels follow the user; the browser permission is per device. */
@@ -3170,7 +3174,7 @@ function MailServerSettings() {
   const [d] = useApi('api/mail/smtp');
   const [v, setV] = useState(null);
   const action = usePageAction();
-  if (!d || d.error) return loading(d) || failed(d);
+  if (!d || d.error) return html`<${LoadStatus} value=${d} />`;
   const cur = v ?? { ...SMTP0, siteUrl: new URL(BASE, location.origin).href, ...(d ?? {}), password: '' };
   const set = (k, num) => (e) => setV({ ...cur, [k]: num ? Number(e.currentTarget.value) : e.currentTarget.value });
   const body = () => {
@@ -3282,7 +3286,7 @@ function NotifySettings() {
   const [kw, setKw] = useState('');
   const action = usePageAction();
   const [perm, setPerm] = useState(() => ('Notification' in window ? Notification.permission : 'unsupported'));
-  if (!p || p.error) return loading(p) || failed(p);
+  if (!p || p.error) return html`<${LoadStatus} value=${p} />`;
   const n = v ?? { ...NOTIFY0, ...p.notify };
   const save = (next) =>
     action.run('Saving…', async () => {
@@ -3402,7 +3406,7 @@ function NotifySettings() {
 
 function RemoteAccess() {
   const [t] = useApi('api/tunnel/status');
-  if (!t || t.error) return loading(t) || failed(t);
+  if (!t || t.error) return html`<${LoadStatus} value=${t} />`;
   return html`<section class="panel">
     <dl class="facts">
       <dt>Tunnel</dt>
@@ -3418,7 +3422,7 @@ function Backups() {
   const [b, reload] = useApi('api/config-backups');
   const [s3, reloadS3] = useApi('api/config-backups/s3');
   const action = usePageAction();
-  if (!b || b.error) return loading(b) || failed(b);
+  if (!b || b.error) return html`<${LoadStatus} value=${b} />`;
   const now = () =>
     action.run('Backing up…', async () => {
       const r = await actionRequest('api/config-backups', { method: 'POST', body: {} }, 'Try backing up again.');
@@ -3494,7 +3498,7 @@ function AnnouncementSettings({ me }) {
       return t.trim() ? 'Shown to everyone. Reload a page to see it.' : 'Removed.';
     });
   if (me?.role && me.role !== 'admin') return html`<p class="hint">Only an admin can set the announcement.</p>`;
-  if (!cur || cur.error) return loading(cur) || failed(cur);
+  if (!cur || cur.error) return html`<${LoadStatus} value=${cur} />`;
   return html`<form
     class="panel"
     onSubmit=${(e) => {
@@ -3630,20 +3634,6 @@ export function SettingsPage({ me, multiUser }) {
       })}
     <//>
     <main class="pg-main pg-settings">
-      <div class="field pg-section-picker">
-        <label for="settings-picker">Settings section</label>
-        <select id="settings-picker" value=${tab} onChange=${(e) => setTab(e.currentTarget.value)}>
-          ${SETTINGS_GROUPS.map(([heading, items]) => {
-            const shown = items.filter((item) => visibleSet.has(item));
-            return (
-              shown.length > 0 &&
-              html`<optgroup key=${heading} label=${heading}>
-                ${shown.map((item) => html`<option key=${item} value=${item}>${item}</option>`)}
-              </optgroup>`
-            );
-          })}
-        </select>
-      </div>
       <${PageHead}
         title=${tab}
         lead=${tab === 'Terminal Mode (Legacy)'
@@ -3657,6 +3647,20 @@ export function SettingsPage({ me, multiUser }) {
         me.role === 'admin' &&
         html`<a class="btn primary" href=${BASE + 'setup'} onClick=${link('/setup')}>Open setup</a>`}
       <//>
+      <div class="field pg-section-picker">
+        <label for="settings-picker">Settings section</label>
+        <select id="settings-picker" data-no-dirty value=${tab} onChange=${(e) => setTab(e.currentTarget.value)}>
+          ${SETTINGS_GROUPS.map(([heading, items]) => {
+            const shown = items.filter((item) => visibleSet.has(item));
+            return (
+              shown.length > 0 &&
+              html`<optgroup key=${heading} label=${heading}>
+                ${shown.map((item) => html`<option key=${item} value=${item}>${item}</option>`)}
+              </optgroup>`
+            );
+          })}
+        </select>
+      </div>
       ${tab === 'Your profile' && html`<${ProfileStep} me=${me} onSaved=${() => {}} />`}
       ${tab === 'AI Engines' && html`<${AgentsStep} />`} ${tab === 'Models' && html`<${ModelsStep} />`}
       ${tab === 'Computers' && html`<${ComputersStep} />`} ${tab === 'Remote access' && html`<${RemoteAccess} />`}
@@ -3710,7 +3714,7 @@ function NewSession({ onDone, onCancel }) {
       </button>
       ${onCancel && html`<button type="button" class="btn small" onClick=${onCancel}>Cancel</button>`}
     </div>
-    ${failed(cases)}${loading(clis)}${failed(clis)}
+    <${LoadStatus} error=${cases?.error} /><${LoadStatus} value=${clis} />
     ${Array.isArray(clis) &&
     !modes.length &&
     html`<p class="hint">Install a coding agent on this computer, then try again.</p>`}
@@ -3738,6 +3742,16 @@ const lastDir = (p) => (p || '').split('/').filter(Boolean).pop() || p;
 export function SessionsPage() {
   const [list, reload] = useApi('api/sessions');
   const [hist] = useApi('api/history/sessions');
+  const [historyQuery, setHistoryQuery] = useState('');
+  const history = hist?.sessions ?? [];
+  const query = historyQuery.trim().toLowerCase();
+  const matchingHistory = query
+    ? history.filter((h) =>
+        [h.lastPrompt, h.firstPrompt, h.workingDir, h.gitBranch, h.sessionId].some((part) =>
+          part?.toLowerCase().includes(query)
+        )
+      )
+    : history;
   const action = usePageAction();
   const [view, setView] = useState(null); // session id, 'new' or 'history'
   const [layout, setLayout] = useState('Single');
@@ -3827,7 +3841,7 @@ export function SessionsPage() {
         ${sessions.length > 0 &&
         html`<label class="pg-term-picker field">
           <span>Active session</span>
-          <select value=${open?.id ?? ''} onChange=${(e) => select(e.currentTarget.value)}>
+          <select data-no-dirty value=${open?.id ?? ''} onChange=${(e) => select(e.currentTarget.value)}>
             ${!open && html`<option value="" disabled>Choose a session</option>`}
             ${sessions.map(
               (s) => html`<option key=${s.id} value=${s.id}>${s.name || s.id} · ${sessionState(s)}</option>`
@@ -3858,7 +3872,7 @@ export function SessionsPage() {
           </button>
         </div>`}
       </header>
-      ${loading(list)}${failed(list)}
+      <${LoadStatus} value=${list} />
       <${ActionStatus} action=${action} />
       ${view === 'new' &&
       html`<${NewSession}
@@ -3869,51 +3883,61 @@ export function SessionsPage() {
         }}
       />`}
       ${view === 'history' &&
-      html`<h2>History</h2>
-        ${loading(hist)}${failed(hist)}
+      html`<section class="pg-sec" aria-labelledby="session-history">
+        <h2 id="session-history">History</h2>
+        <${LoadStatus} value=${hist} />
         ${hist &&
         !hist.error &&
-        (hist.sessions?.length
-          ? html`<ul class="list">
-              ${hist.sessions.slice(0, 30).map(
-                (h) =>
-                  html`<li key=${h.sessionId} class="row">
-                    <span class="grow"
-                      ><span class="name">${(h.lastPrompt || h.firstPrompt || h.sessionId).slice(0, 120)}</span
-                      ><span class="meta block">${h.workingDir}${h.gitBranch ? ` · ${h.gitBranch}` : ''}</span></span
-                    >
-                    <span class="meta">${ago(Date.parse(h.lastModified))}</span>
-                    <button
-                      class="btn small"
-                      disabled=${!!action.busy}
-                      onClick=${() =>
-                        action.run('Resuming…', async () => {
-                          const r = await actionRequest(
-                            'api/sessions',
-                            {
-                              method: 'POST',
-                              body: { workingDir: h.workingDir, mode: 'claude', resumeSessionId: h.sessionId },
-                            },
-                            'Check the folder and try again.'
-                          );
-                          const id = r.json?.data?.session?.id ?? r.json?.session?.id;
-                          if (!id) throw new Error('Did not resume.');
-                          await actionRequest(
-                            `api/sessions/${enc(id)}/interactive`,
-                            { method: 'POST', body: {} },
-                            'Check the terminal and try again.'
-                          );
-                          setView(id);
-                          await reload();
-                          return 'Session resumed.';
-                        })}
-                    >
-                      Resume
-                    </button>
-                  </li>`
-              )}
-            </ul>`
-          : html`<${Empty} title="No earlier conversations">Past Claude conversations appear here.<//>`)}`}
+        (history.length
+          ? html`<${ListSearch}
+                label="Filter session history"
+                value=${historyQuery}
+                onInput=${(e) => setHistoryQuery(e.currentTarget.value)}
+              />
+              ${!matchingHistory.length
+                ? html`<p class="pg-none" role="status">No conversations match your search.</p>`
+                : html`<ul class="list pg-session-history">
+                    ${matchingHistory.slice(0, 30).map((h) => {
+                      const title = h.lastPrompt || h.firstPrompt || h.sessionId;
+                      const location = h.workingDir + (h.gitBranch ? ` · ${h.gitBranch}` : '');
+                      return html`<li key=${h.sessionId} class="row">
+                        <span class="grow">
+                          <span class="name" title=${title}>${title}</span>
+                          <span class="meta block" title=${location}>${location}</span>
+                        </span>
+                        <span class="meta">${ago(Date.parse(h.lastModified))}</span>
+                        <button
+                          class="btn small"
+                          disabled=${!!action.busy}
+                          onClick=${() =>
+                            action.run('Resuming…', async () => {
+                              const r = await actionRequest(
+                                'api/sessions',
+                                {
+                                  method: 'POST',
+                                  body: { workingDir: h.workingDir, mode: 'claude', resumeSessionId: h.sessionId },
+                                },
+                                'Check the folder and try again.'
+                              );
+                              const id = r.json?.data?.session?.id ?? r.json?.session?.id;
+                              if (!id) throw new Error('Did not resume.');
+                              await actionRequest(
+                                `api/sessions/${enc(id)}/interactive`,
+                                { method: 'POST', body: {} },
+                                'Check the terminal and try again.'
+                              );
+                              setView(id);
+                              await reload();
+                              return 'Session resumed.';
+                            })}
+                        >
+                          Resume
+                        </button>
+                      </li>`;
+                    })}
+                  </ul>`}`
+          : html`<${Empty} title="No earlier conversations">Past Claude conversations appear here.<//>`)}
+      </section>`}
       ${open &&
       html`<div class=${`pg-term-box${panes.length > 1 ? ' multi' : ''}`}>
         ${panes.map(

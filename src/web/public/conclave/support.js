@@ -5,7 +5,7 @@
  */
 import { html, useEffect, useRef, useState } from './vendor/htm-preact-standalone-3.1.1.js';
 import { api, errorText } from './api.js';
-import { ActionStatus, actionRequest, PageHead, usePageAction } from './page-controls.js';
+import { ActionStatus, actionRequest, LoadStatus, PageHead, PromptChips, usePageAction } from './page-controls.js';
 
 const STATE = {
   working: 'Working',
@@ -340,15 +340,14 @@ export function SupportPage() {
   const open = tickets.find((t) => OPEN.includes(t.state) || ['checking', 'applying', 'restarting'].includes(t.state));
   const past = tickets.filter((t) => t !== open);
 
-  return html`<main class="page wide sp-page">
+  return html`<main class=${open ? 'page wide sp-page' : 'page sp-page'}>
     <${PageHead}
       title="Support"
       lead="Update or fix Conclave itself in an isolated copy. Pick any agent or coding CLI, review checks, and apply live with one click."
     />
     <${ActionStatus} action=${start} />
-    ${err && html`<p class="error" role="alert">${err}</p>`}
-    ${data && !data.available && html`<p class="error">${data.reason}</p>`}
-    ${data === null && !err && html`<p class="hint">Loading…</p>`}
+    <${LoadStatus} value=${data} error=${err} />
+    ${data && !data.available && html`<${LoadStatus} error=${data.reason} />`}
     ${data?.available &&
     (open
       ? html`<div class="stack">
@@ -357,57 +356,57 @@ export function SupportPage() {
           </p>
           <${Live} t=${open} onChanged=${load} />
         </div>`
-      : html`<form class="pg-box sp-new" onSubmit=${send}>
-          <div class="sp-new-head">
-            <label for="support-text"><strong>What do you want to change in Conclave?</strong></label>
-            <div class="sp-runner">
-              <label for="sp-agent">Agent / CLI</label>
-              <select id="sp-agent" value=${picked} onChange=${(e) => pickRunner(e.currentTarget.value)}>
-                ${agents.length > 0 &&
-                html`<optgroup label="Your agents">
-                  ${agents.map(
-                    (a) =>
-                      html`<option key=${a.id} value=${'agent:' + a.id}>
-                        ${a.name} (${a.preferredCli || 'claude'})
-                      </option>`
-                  )}
-                </optgroup>`}
-                <optgroup label="Installed coding CLIs">
-                  ${(clis.length ? clis : [{ id: 'claude', name: 'Claude Code' }]).map(
-                    (c) => html`<option key=${c.id} value=${'cli:' + c.id}>${c.name ?? c.label ?? c.id}</option>`
-                  )}
-                </optgroup>
-              </select>
-            </div>
-          </div>
-          <div class="sp-chips" aria-label="Quick templates">
-            ${TEMPLATES.map(
-              ([label, prefix]) =>
-                html`<button
-                  type="button"
-                  key=${label}
-                  class="chip"
-                  onClick=${() => {
-                    if (!text.trim()) setText(prefix);
-                    boxRef.current?.focus();
-                  }}
-                >
-                  ${label}
-                </button>`
-            )}
-          </div>
-          <textarea
-            id="support-text"
-            ref=${boxRef}
-            rows="3"
-            value=${text}
-            onInput=${(e) => setText(e.currentTarget.value)}
-            placeholder="e.g. Fix the End button on tablet, or add a dark-mode toggle in Settings"
-          ></textarea>
-          <div class="sp-actions">
-            <span class="meta"
-              >Runs in a separate git worktree so your live Conclave stays safe until you click Apply.</span
+      : html`<form class="panel" onSubmit=${send}>
+          <div class="field">
+            <label for="sp-agent">Agent / CLI</label>
+            <select
+              id="sp-agent"
+              value=${picked}
+              disabled=${!!start.busy}
+              onChange=${(e) => pickRunner(e.currentTarget.value)}
             >
+              ${agents.length > 0 &&
+              html`<optgroup label="Your agents">
+                ${agents.map(
+                  (a) =>
+                    html`<option key=${a.id} value=${'agent:' + a.id}>
+                      ${a.name} (${a.preferredCli || 'claude'})
+                    </option>`
+                )}
+              </optgroup>`}
+              <optgroup label="Installed coding CLIs">
+                ${(clis.length ? clis : [{ id: 'claude', name: 'Claude Code' }]).map(
+                  (c) => html`<option key=${c.id} value=${'cli:' + c.id}>${c.name ?? c.label ?? c.id}</option>`
+                )}
+              </optgroup>
+            </select>
+          </div>
+          <div class="field">
+            <label for="support-text">What do you want to change in Conclave?</label>
+            <${PromptChips}
+              label="Quick templates"
+              prompts=${TEMPLATES}
+              disabled=${!!start.busy}
+              onPick=${(prefix) => {
+                if (!text.trim()) setText(prefix);
+                boxRef.current?.focus();
+              }}
+            />
+            <textarea
+              id="support-text"
+              ref=${boxRef}
+              rows="3"
+              value=${text}
+              onInput=${(e) => setText(e.currentTarget.value)}
+              disabled=${!!start.busy}
+              required
+              placeholder="e.g. Fix the End button on tablet, or add a dark-mode toggle in Settings"
+            ></textarea>
+          </div>
+          <p class="hint sp-new-hint">
+            Runs in a separate git worktree so your live Conclave stays safe until you click Apply.
+          </p>
+          <div class="pg-actions form-actions">
             <button class="btn primary" disabled=${!!start.busy || !text.trim()}>
               ${start.busy || 'Start Support'}
             </button>

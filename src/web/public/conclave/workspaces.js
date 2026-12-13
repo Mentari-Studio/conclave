@@ -4,7 +4,7 @@
  */
 import { html, useEffect, useRef, useState } from './vendor/htm-preact-standalone-3.1.1.js';
 import { api, errorText } from './api.js';
-import { Empty, PageHead } from './page-controls.js';
+import { Empty, LoadStatus, PageHead } from './page-controls.js';
 import { BASE, link, markSaved, navigate } from './router.js';
 import { agentAvatar } from './avatar.js';
 import { freeProviderForEndpoint, isFreeTierAgent, useRoles } from './wizard.js';
@@ -398,8 +398,7 @@ export function Home({ admin = true }) {
       lead=${admin ? 'Open a workspace, or make a new one for another project.' : 'Open a workspace to chat.'}
       >${list_?.length > 0 && !creating && create}<//
     >
-    ${err && html`<p class="error" role="alert">${err}</p>`}
-    ${list_ === null && !err && html`<p class="lead">Loading…</p>`}
+    <${LoadStatus} value=${list_} error=${err} />
     ${ready &&
     list_ &&
     (creating
@@ -991,7 +990,7 @@ export function WorkspacePage({ id, onLogoChange }) {
 
   if (!ws)
     return html`<main class="page">
-      ${err ? html`<p class="error" role="alert">${err}</p>` : html`<p class="lead">Loading…</p>`}
+      <${LoadStatus} value=${ws} error=${err} />
       <a class="btn" href=${BASE + 'home'} onClick=${link('/home')} style="align-self:flex-start">All workspaces</a>
     </main>`;
 
@@ -1006,14 +1005,14 @@ export function WorkspacePage({ id, onLogoChange }) {
 
     <section class="panel stack">
       <form
-        class="folder-add"
+        class="stack"
         onSubmit=${(e) => {
           e.preventDefault();
           const n = nameDraft.trim();
           if (n && n !== ws.name) save({ name: n }, 'Name saved.');
         }}
       >
-        <div class="field grow">
+        <div class="field">
           <label for="ws-rename">Workspace name</label>
           <input
             id="ws-rename"
@@ -1023,7 +1022,9 @@ export function WorkspacePage({ id, onLogoChange }) {
             required
           />
         </div>
-        <button class="btn" disabled=${!nameDraft.trim() || nameDraft.trim() === ws.name}>Save name</button>
+        <div class="pg-actions form-actions">
+          <button class="btn" disabled=${!nameDraft.trim() || nameDraft.trim() === ws.name}>Save name</button>
+        </div>
       </form>
       <${LogoPicker}
         ws=${{ ...ws, logo: logoDraft || ws.logo }}
@@ -1031,7 +1032,7 @@ export function WorkspacePage({ id, onLogoChange }) {
         busy=${logoBusy}
         onBusy=${setLogoBusy}
       />
-      <div class="row-btns">
+      <div class="pg-actions form-actions">
         <button type="button" class="btn" disabled=${!logoDraft || logoBusy} onClick=${saveLogo}>Save logo</button>
       </div>
     </section>

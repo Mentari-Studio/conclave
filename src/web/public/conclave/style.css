@@ -133,32 +133,6 @@ a:hover {
   background: var(--ui-ok-bg);
   color: var(--ok);
 }
-.sp-new-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-.sp-runner {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-}
-.sp-runner select {
-  height: 34px;
-  padding: 0 10px;
-  border-radius: 6px;
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
-  font: inherit;
-}
-.sp-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
 .sp-msg-form {
   display: flex;
   gap: 8px;
@@ -246,11 +220,6 @@ a:hover {
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-}
-.pa-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
 }
 .pa-feed {
   display: flex;
@@ -1512,6 +1481,10 @@ h2.sub {
 .composer-box:focus-within {
   border-color: var(--muted);
   box-shadow: var(--ui-elevation-1);
+}
+.composer-box:has(textarea:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .composer-box .chips {
   padding: 10px 10px 0;
@@ -3986,8 +3959,7 @@ button.side-ws {
 .pg-faces {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin: 8px 0 16px;
+  gap: var(--sp-2);
 }
 .pg-face {
   padding: 4px;
@@ -4886,11 +4858,15 @@ button.composer-hint:hover {
   inset-inline-end: auto;
 }
 @media (max-width: 768px) {
+  .composer {
+    padding-inline: var(--sp-3);
+  }
   .composer-bar {
     position: relative;
-    gap: 6px;
+    gap: var(--sp-1);
   }
-  .composer-bar .spacer {
+  .composer-bar .spacer,
+  .composer-bar .composer-sep {
     display: none;
   }
   .composer-bar .send-later {
@@ -5734,6 +5710,9 @@ ul.plain li {
   flex-wrap: wrap;
   gap: 6px;
 }
+.pg-chips .list-search {
+  margin-inline-start: auto;
+}
 .pg-chips button {
   height: 34px;
   padding: 0 14px;
@@ -5999,6 +5978,18 @@ ul.plain li {
 }
 
 /* Sessions: the picked session's terminal fills the page. */
+.pg-session-history .grow {
+  min-width: 0;
+}
+.pg-session-history :is(.name, .meta.block) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pg-session-history .row > .meta {
+  white-space: nowrap;
+}
 .pg-term-head {
   display: flex;
   flex-direction: column;
@@ -6137,16 +6128,10 @@ ul.plain li {
 .model-options > :last-child .model-fields {
   max-width: 32rem;
 }
-.model-options > .panel > .pg-actions,
 .model-fields {
   margin-top: auto;
-}
-.model-fields {
   display: grid;
-  gap: 12px;
-}
-.model-options > form.panel > .pg-actions {
-  margin-top: 0;
+  gap: var(--sp-3);
 }
 .model-next {
   margin: 0;
@@ -7334,13 +7319,8 @@ span.dot {
   align-items: center;
   gap: 8px;
 }
-.sp-new .sp-actions {
-  justify-content: space-between;
-}
-.sp-new {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+.sp-new-hint {
+  margin: 0;
 }
 .sp-state {
   display: inline-block;
@@ -8059,11 +8039,6 @@ span.dot {
   .g-safety-label {
     display: none;
   }
-}
-.safety-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
 }
 .safety-banner {
   border-left: 3px solid var(--ok);

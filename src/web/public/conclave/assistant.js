@@ -7,7 +7,15 @@ import { html, useEffect, useRef, useState } from './vendor/htm-preact-standalon
 import { ActionDot, actionLabel } from './action-dot.js';
 import { api, errorText } from './api.js';
 import { subscribe } from './events.js';
-import { ActionStatus, actionRequest, Empty, PageHead, usePageAction } from './page-controls.js';
+import {
+  ActionStatus,
+  actionRequest,
+  Empty,
+  LoadStatus,
+  PageHead,
+  PromptChips,
+  usePageAction,
+} from './page-controls.js';
 import { BASE, link } from './router.js';
 import { agentAvatar } from './avatar.js';
 import { AnimatedAvatar, tileBackground } from './meeting.js';
@@ -100,7 +108,7 @@ export function AssistantPage() {
       api('api/me/reminders'),
       api('api/approvals'),
     ]);
-    setAgents(list(a));
+    setAgents(a.ok && a.json?.success !== false ? list(a) : { error: errorText(a, 'Could not load agents.') });
     setEndpoints(list(e));
     setWorkspaces(list(w));
     setReminders(list(r));
@@ -113,7 +121,7 @@ export function AssistantPage() {
     return () => clearInterval(timer);
   }, []);
 
-  const assistants = (agents ?? []).filter((a) => !!a.permissions?.assistant);
+  const assistants = Array.isArray(agents) ? agents.filter((a) => !!a.permissions?.assistant) : [];
   const pa = assistants.find((a) => a.id === paId) ?? assistants[0] ?? null;
   const paWorkspaces = pa ? workspaces.filter((w) => w.agents?.includes(pa.id)) : [];
   const activeWs = paWorkspaces.find((w) => w.id === wsId) ?? paWorkspaces[0] ?? null;
@@ -208,8 +216,8 @@ export function AssistantPage() {
       </a>`}
     <//>
 
-    ${agents === null
-      ? html`<p class="hint">Loading…</p>`
+    ${!Array.isArray(agents)
+      ? html`<${LoadStatus} value=${agents} />`
       : !pa
         ? html`<${PaSetup} agents=${agents} endpoints=${endpoints} onDone=${loadAll} />`
         : html`<div class="pa-grid">
@@ -261,25 +269,17 @@ export function AssistantPage() {
                         Open full DM
                       </a>
                     </div>
-                    <div class="pa-chips" aria-label="Quick prompts">
-                      ${QUICK_PROMPTS.map(
-                        ([label, prompt]) =>
-                          html`<button
-                            type="button"
-                            key=${label}
-                            class="chip"
-                            onClick=${() => {
-                              setText(prompt);
-                              inputRef.current?.focus();
-                            }}
-                          >
-                            ${label}
-                          </button>`
-                      )}
-                    </div>
+                    <${PromptChips}
+                      label="Quick prompts"
+                      prompts=${QUICK_PROMPTS}
+                      onPick=${(prompt) => {
+                        setText(prompt);
+                        inputRef.current?.focus();
+                      }}
+                    />
                     <div class="pa-feed" ref=${feedRef} aria-live="polite">
                       ${loadingMsgs
-                        ? html`<p class="hint">Loading conversation…</p>`
+                        ? html`<${LoadStatus} value=${null} loadingText="Loading conversation…" />`
                         : msgs.length === 0
                           ? html`<p class="hint">Ask ${pa.name} for today's brief, open questions, or a reminder.</p>`
                           : msgs.map(
@@ -294,7 +294,7 @@ export function AssistantPage() {
                             )}
                       ${typing && html`<p class="hint">${pa.name} is typing…</p>`}
                     </div>
-                    ${err && html`<p class="error" role="alert">${err}</p>`}
+                    <${LoadStatus} error=${err} />
                     <form class="pa-compose" onSubmit=${send}>
                       <label class="sr-only" for="pa-input">Message ${pa.name}</label>
                       <input

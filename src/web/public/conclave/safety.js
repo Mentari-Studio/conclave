@@ -2,7 +2,7 @@ import { html, useEffect, useState } from './vendor/htm-preact-standalone-3.1.1.
 import { ActionDot } from './action-dot.js';
 import { api } from './api.js';
 import { BASE, link } from './router.js';
-import { PageHead } from './page-controls.js';
+import { LoadStatus, PageHead } from './page-controls.js';
 
 function ShieldIcon({ size = 14 }) {
   return html`<svg
@@ -154,7 +154,7 @@ export function SafetyNetPage() {
       title="Safety Net"
       lead="Automatic fail-closed protection across every CLI agent — Claude, Codex, Gemini, OpenCode, Copilot, Antigravity, and more."
     >
-      <div class="safety-actions">
+      <div class="pg-actions" role="group" aria-label="Safety Net actions">
         <button class="btn" type="button" disabled=${Boolean(busy)} onClick=${() => load(true)}>
           Run deep scan
         </button>
@@ -165,7 +165,7 @@ export function SafetyNetPage() {
     </${PageHead}>
 
     ${busy && html`<p class="hint" role="status">${busy}</p>`}
-    ${err && html`<p class="error" role="alert">${err}</p>`}
+    <${LoadStatus} error=${err} />
 
     ${
       data &&

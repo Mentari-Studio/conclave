@@ -463,21 +463,33 @@ function modelNextStep(tier, inWizard) {
     installed on this computer.`;
 }
 
-function EndpointForm({ idPrefix, title, badge, badgeWarn, intro, fields, onSave, inWizard, tier }) {
+const modelBaseAddress = (value) => value.trim().replace(/\/+$/, '');
+
+function EndpointForm({ idPrefix, title, badge, badgeWarn, intro, fields, onSave, inWizard, tier, savedKeyAddress }) {
   const [vals, setVals] = useState(Object.fromEntries(fields.map((f) => [f.key, f.value || ''])));
-  const [msg, setMsg] = useState({});
+  const [result, setResult] = useState({});
   const [phase, setPhase] = useState('');
   const lock = useRef(false);
   const secret = fields.some((f) => f.type === 'password');
+  // A saved key can only be reused at the same address.
+  const reuseKey =
+    savedKeyAddress &&
+    (vals.baseUrl === undefined || modelBaseAddress(vals.baseUrl) === modelBaseAddress(savedKeyAddress));
+  const required = (field) => field.type !== 'password' || !reuseKey;
   async function submit(e) {
     e.preventDefault();
-    if (lock.current || fields.some((f) => !vals[f.key].trim())) return;
+    if (lock.current) return;
+    const missing = fields.find((f) => required(f) && !vals[f.key].trim());
+    if (missing) {
+      setResult({ error: `Enter ${missing.label.toLowerCase()}.` });
+      return;
+    }
     lock.current = true;
     setPhase('Saving…');
-    setMsg({});
+    setResult({});
     try {
       const res = await onSave(vals, () => setPhase(secret ? 'Checking the key…' : 'Checking the address…'));
-      setMsg(res);
+      setResult({ error: res.err, ok: res.ok, count: res.count });
       if (res.count > 0 && secret) {
         setVals((cur) => Object.fromEntries(fields.map((f) => [f.key, f.type === 'password' ? '' : cur[f.key]])));
       }
@@ -488,9 +500,9 @@ function EndpointForm({ idPrefix, title, badge, badgeWarn, intro, fields, onSave
   }
   // Only the card being filled in carries the page's main button; the rest stay quiet.
   const edited = fields.some((f) => (vals[f.key] || '') !== (f.value || ''));
-  return html`<form class="panel" onSubmit=${submit}>
+  return html`<form class="panel" aria-labelledby=${idPrefix + '-title'} onSubmit=${submit}>
     <div class="row-head">
-      <h3>${title}</h3>
+      <h3 id=${idPrefix + '-title'}>${title}</h3>
       ${badge && html`<span class=${'badge' + (badgeWarn ? ' warn' : '')}>${badge}</span>`}
     </div>
     <p class="hint">${intro}</p>
@@ -503,18 +515,20 @@ function EndpointForm({ idPrefix, title, badge, badgeWarn, intro, fields, onSave
               id=${idPrefix + '-' + f.key}
               type=${f.type || 'text'}
               value=${vals[f.key]}
-              placeholder=${f.placeholder || ''}
+              placeholder=${f.type === 'password' && savedKeyAddress && !reuseKey
+                ? 'Enter key for new address'
+                : f.placeholder || ''}
               onInput=${(e) => setVals({ ...vals, [f.key]: e.currentTarget.value })}
               disabled=${!!phase}
               autocomplete="off"
-              required
+              required=${required(f)}
             />
           </div>`
       )}
     </div>
-    <${Msg} err=${msg.err} ok=${phase || msg.ok} />
-    ${tier && msg.count > 0 && html`<p class="hint model-next">${modelNextStep(tier, inWizard)}</p>`}
-    <div class="pg-actions">
+    <${ActionStatus} action=${{ busy: phase, result }} />
+    ${tier && result.count > 0 && html`<p class="hint model-next">${modelNextStep(tier, inWizard)}</p>`}
+    <div class="pg-actions form-actions">
       <button class=${'btn' + (edited ? ' primary' : '')} disabled=${!!phase}>
         ${phase || 'Save and find models'}
       </button>
@@ -593,6 +607,7 @@ export function ModelsStep({ inWizard = false }) {
   }, []);
   const saved = (res) => (void load(), res);
   const byId = new Map((list ?? []).map((h) => [h.id, h]));
+  const gateway = byId.get('conclave-credits');
   return html` <section class="stack" aria-label="Harness status">
       <h3>Harness status</h3>
       <${HarnessStatus} />
@@ -620,20 +635,19 @@ export function ModelsStep({ inWizard = false }) {
         title="Conclave Credits (Unified Gateway)"
         badge="All models"
         inWizard=${inWizard}
+        savedKeyAddress=${gateway?.apiKeySet ? gateway.baseUrl : undefined}
         intro="One prepaid key for Claude, GPT, Gemini, and DeepSeek with automatic spend caps. Or use your own keys/subscriptions below."
         fields=${[
           {
             key: 'baseUrl',
             label: 'Gateway URL',
-            value: byId.get('conclave-credits')?.baseUrl || 'https://api.conclave.cloud/v1',
+            value: gateway?.baseUrl || 'https://api.conclave.cloud/v1',
           },
           {
             key: 'apiKey',
             label: 'Gateway key',
             type: 'password',
-            placeholder: byId.get('conclave-credits')?.apiKeySet
-              ? 'Key saved (enter new sk-conclave-… to replace)'
-              : 'sk-conclave-…',
+            placeholder: gateway?.apiKeySet ? 'Saved key (optional)' : 'sk-conclave-…',
           },
         ]}
         onSave=${async (v, check) =>
@@ -642,7 +656,7 @@ export function ModelsStep({ inWizard = false }) {
               {
                 id: 'conclave-credits',
                 label: 'Conclave Credits',
-                baseUrl: v.baseUrl.trim().replace(/\/+$/, ''),
+                baseUrl: modelBaseAddress(v.baseUrl),
                 ...(v.apiKey.trim() ? { apiKey: v.apiKey.trim() } : {}),
                 authStyle: 'bearer',
                 freeModelsOnly: false,
@@ -662,6 +676,7 @@ export function ModelsStep({ inWizard = false }) {
           />`;
         }
         const existing = byId.get(p.id);
+        const keySaved = existing?.apiKeySet && modelBaseAddress(existing.baseUrl) === modelBaseAddress(p.baseUrl);
         return html`<${EndpointForm}
           key=${p.id}
           idPrefix=${'ep-' + p.id}
@@ -671,14 +686,13 @@ export function ModelsStep({ inWizard = false }) {
           badge=${p.tierBadge}
           badgeWarn=${p.mayTrain}
           intro=${p.intro}
+          savedKeyAddress=${keySaved ? p.baseUrl : undefined}
           fields=${[
             {
               key: 'apiKey',
               label: p.keyLabel,
               type: 'password',
-              placeholder: existing?.apiKeySet
-                ? `Key saved (enter new ${p.keyPrefixHint} to replace)`
-                : p.keyPrefixHint,
+              placeholder: keySaved ? 'Key saved (leave blank to keep it)' : p.keyPrefixHint,
             },
           ]}
           onSave=${async (v, check) =>
@@ -688,7 +702,7 @@ export function ModelsStep({ inWizard = false }) {
                   id: p.id,
                   label: p.label,
                   baseUrl: p.baseUrl,
-                  apiKey: v.apiKey.trim(),
+                  ...(v.apiKey.trim() ? { apiKey: v.apiKey.trim() } : {}),
                   authStyle: 'bearer',
                   freeModelsOnly: p.freeModelsOnly,
                 },
@@ -713,7 +727,7 @@ export function ModelsStep({ inWizard = false }) {
                 id: 'local-llama',
                 label: 'Local model',
                 // The server appends /v1 itself (custom-model-hosts.ts: baseUrl is the root).
-                baseUrl: v.baseUrl.trim().replace(/\/+$/, '').replace(/\/v1$/, ''),
+                baseUrl: modelBaseAddress(v.baseUrl).replace(/\/v1$/, ''),
               },
               check
             )

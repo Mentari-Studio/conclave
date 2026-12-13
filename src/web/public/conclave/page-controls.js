@@ -21,6 +21,30 @@ export function Empty({ title, children, action }) {
   </div>`;
 }
 
+/** Feedback for API-backed content while it loads or when it cannot be shown. */
+export function LoadStatus({ value, error = value?.error, loadingText = 'Loading…' }) {
+  if (error) return html`<p class="error" role="alert">${error}</p>`;
+  if (value === null) return html`<p class="hint" role="status">${loadingText}</p>`;
+  return null;
+}
+
+export function PromptChips({ label, prompts, onPick, disabled }) {
+  return html`<div class="prompt-chips" role="group" aria-label=${label}>
+    ${prompts.map(
+      ([name, text]) =>
+        html`<button key=${name} type="button" class="chip" disabled=${disabled} onClick=${() => onPick(text)}>
+          ${name}
+        </button>`
+    )}
+  </div>`;
+}
+
+export function ListSearch({ label, value, onInput }) {
+  return html`<div class="field list-search">
+    <input type="search" aria-label=${label} placeholder=${label + '…'} value=${value} onInput=${onInput} />
+  </div>`;
+}
+
 export function usePageAction() {
   const locked = useRef(false);
   const [busy, setBusy] = useState('');
