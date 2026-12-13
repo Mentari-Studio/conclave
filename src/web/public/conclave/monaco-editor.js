@@ -144,6 +144,9 @@ export function WorkspaceCodeEditor({ ws }) {
     });
   };
 
+  const saveRef = useRef(null);
+  saveRef.current = saveFile;
+
   const sendSelectionToAgent = () => {
     if (!activePath) return;
     let snippet = '';
@@ -200,7 +203,7 @@ export function WorkspaceCodeEditor({ ws }) {
           setContent(ed.getValue());
         });
         ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
-          saveFile();
+          saveRef.current?.();
         });
         editorRef.current = ed;
       }

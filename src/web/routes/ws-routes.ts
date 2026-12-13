@@ -43,6 +43,7 @@ import type { SessionPort } from '../ports/session-port.js';
 import { MAX_INPUT_LENGTH } from '../../config/terminal-limits.js';
 import { isAllowedRequestHost, isAllowedRequestOrigin, type HostPolicy } from '../network-auth-policy.js';
 import { WsConnectionRegistry } from '../ws-connection-registry.js';
+import { canViewCollabSession, checkCollabWriteAccess } from '../session-collab.js';
 import { canAccessOwned, getAuthUser } from '../route-helpers.js';
 
 /** Micro-batch interval for terminal output (ms). Short enough for low latency,
@@ -108,7 +109,8 @@ export function registerWsRoutes(app: FastifyInstance, ctx: SessionPort, getHost
       // unauthenticated upgrade never reaches here — the hook 401s the handshake).
       // findSessionOrFail throws an HTTP-shaped error, so the check is inlined here
       // as a 4003 close. No-op in single-user mode (canAccessOwned returns true).
-      if (!canAccessOwned(getAuthUser(req), session.owner)) {
+      const authUser = getAuthUser(req);
+      if (!canAccessOwned(authUser, session.owner) && !canViewCollabSession(id, authUser.username)) {
         socket.close(4003, 'Forbidden');
         return;
       }
@@ -182,6 +184,13 @@ export function registerWsRoutes(app: FastifyInstance, ctx: SessionPort, getHost
       // Apply one input frame and ACK it. Runs inline, or later and in arrival order
       // when a guarded submit held the input lease as the frame arrived.
       const applyInputFrame = (msg: { d: string; seq?: unknown; cid?: unknown }) => {
+        const writeCheck = checkCollabWriteAccess(id, { username: authUser.username, role: authUser.role });
+        if (!writeCheck.allow) {
+          if (socket.readyState === 1) {
+            socket.send(JSON.stringify({ t: 'collab-locked', driver: writeCheck.driver, reason: writeCheck.reason }));
+          }
+          return;
+        }
         // Reliable delivery: when the frame carries a clientId + seq, apply it
         // exactly once (skip a duplicate redelivery) but ACK it regardless so
         // the client can drop it from its durable queue. Frames without seq

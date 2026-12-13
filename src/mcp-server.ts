@@ -33,6 +33,7 @@
  */
 import { createInterface } from 'node:readline';
 import { randomBytes } from 'node:crypto';
+import { runAfterToolPlugins, runBeforeToolPipeline } from './agents/plugin-runtime.js';
 import {
   buildInterruptBody,
   buildSendBody,
@@ -2222,6 +2223,8 @@ export interface McpServerOptions {
   /** Run modes start_session offers; defaults to the registry's enabled entries. */
   modes?: readonly string[];
   now?: () => number;
+  /** Authenticated user calling this MCP server (for Pro DLP policy & plugin context). */
+  username?: string;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -2335,9 +2338,42 @@ export function createMcpServer(options: McpServerOptions) {
         }
         const controller = new AbortController();
         inflight.set(id, controller);
+        const startedAt = Date.now();
         try {
-          const result = await runner.run(name, args, controller.signal);
+          const decision = await runBeforeToolPipeline({
+            tool: name,
+            args,
+            sessionId: config.selfId,
+            username: options.username,
+          });
+          if (controller.signal.aborted) return;
+          if (!decision.allow) {
+            sendResult(
+              id,
+              {
+                content: [
+                  {
+                    type: 'text',
+                    text: `Tool blocked (${decision.blockedBy || 'policy'}): ${decision.reason || 'denied'}`,
+                  },
+                ],
+                isError: true,
+              },
+              modern
+            );
+            return;
+          }
+          const effectiveArgs = decision.args;
+          const result = await runner.run(name, effectiveArgs, controller.signal);
           if (controller.signal.aborted) return; // cancelled: no further message for this id
+          await runAfterToolPlugins({
+            tool: name,
+            args: effectiveArgs,
+            sessionId: config.selfId,
+            username: options.username,
+            ok: !result.isError,
+            durationMs: Date.now() - startedAt,
+          });
           const payload: Record<string, unknown> = {
             content: [{ type: 'text', text: result.text }],
             isError: Boolean(result.isError),

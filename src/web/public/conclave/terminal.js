@@ -16,8 +16,9 @@ const barEl = document.getElementById('cc-term-bar');
 const ctrlcBtn = document.getElementById('cc-term-ctrlc');
 const reconnectBtn = document.getElementById('cc-term-reconnect');
 
-// Hide redundant top bar when embedded compactly via ?embed=1
-if (new URLSearchParams(location.search).get('embed') === '1' && barEl) {
+// Hide redundant top bar when embedded compactly via ?embed=1 or ?embed=terminal
+const embedParam = new URLSearchParams(location.search).get('embed');
+if ((embedParam === '1' || embedParam === 'terminal') && barEl) {
   barEl.style.display = 'none';
 }
 
@@ -30,9 +31,9 @@ function readTheme() {
   const cs = getComputedStyle(document.documentElement);
   const pick = (name, fallbackVar) => cs.getPropertyValue(name).trim() || cs.getPropertyValue(fallbackVar).trim();
   return {
-    background: pick('--term-bg', '--bg'),
-    foreground: pick('--term-fg', '--text'),
-    cursor: pick('--accent', '--text'),
+    background: pick('--ui-term-bg', '--ui-chrome'),
+    foreground: pick('--ui-dark-text', '--ui-text'),
+    cursor: pick('--ui-accent', '--ui-dark-text'),
   };
 }
 
@@ -50,6 +51,15 @@ if (!sessionId) {
   });
   const fitAddon = FitAddonCtor ? new FitAddonCtor() : null;
   if (fitAddon) term.loadAddon(fitAddon);
+  const Unicode11Ctor = window.Unicode11Addon?.Unicode11Addon ?? window.Unicode11Addon;
+  if (Unicode11Ctor) {
+    try {
+      term.loadAddon(new Unicode11Ctor());
+      term.unicode.activeVersion = '11';
+    } catch {
+      /* unicode11 optional */
+    }
+  }
   term.open(stageEl);
 
   const clientId = `cc-${Math.random().toString(36).slice(2, 10)}`;
@@ -139,6 +149,8 @@ if (!sessionId) {
           term.write(msg.d);
         } else if (msg.t === 'zc' && Number.isInteger(msg.c) && Number.isInteger(msg.r)) {
           if (term.cols !== msg.c || term.rows !== msg.r) term.resize(msg.c, msg.r);
+        } else if (msg.t === 'collab-locked') {
+          setStatus('warn', msg.reason || `Locked by ${msg.driver || 'driver'}`);
         }
       } catch {
         /* ignore malformed frame */

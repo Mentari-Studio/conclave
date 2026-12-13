@@ -564,7 +564,9 @@ export function registerAgentOrgRoutes(
   app.post<{ Params: { id: string } }>('/api/sessions/:id/collab/join', async (req, reply) => {
     try {
       const username = req.authUser?.username || 'owner';
-      return { success: true, data: joinCollabSession(req.params.id, { username, role: collabRole(req) }) };
+      const state = joinCollabSession(req.params.id, { username, role: collabRole(req) });
+      broadcast?.(SseEvent.SessionUpdated, { id: req.params.id, collab: state });
+      return { success: true, data: state };
     } catch (err) {
       return agentErrorReply(reply, err);
     }
@@ -573,7 +575,9 @@ export function registerAgentOrgRoutes(
   app.post<{ Params: { id: string } }>('/api/sessions/:id/collab/leave', async (req, reply) => {
     try {
       const username = req.authUser?.username || 'owner';
-      return { success: true, data: leaveCollabSession(req.params.id, username) };
+      const state = leaveCollabSession(req.params.id, username);
+      broadcast?.(SseEvent.SessionUpdated, { id: req.params.id, collab: state });
+      return { success: true, data: state };
     } catch (err) {
       return agentErrorReply(reply, err);
     }
@@ -582,7 +586,9 @@ export function registerAgentOrgRoutes(
   app.post<{ Params: { id: string } }>('/api/sessions/:id/collab/control', async (req, reply) => {
     try {
       const username = req.authUser?.username || 'owner';
-      return { success: true, data: requestCollabControl(req.params.id, { username, role: collabRole(req) }) };
+      const state = requestCollabControl(req.params.id, { username, role: collabRole(req) });
+      broadcast?.(SseEvent.SessionUpdated, { id: req.params.id, collab: state });
+      return { success: true, data: state };
     } catch (err) {
       return agentErrorReply(reply, err);
     }
@@ -591,7 +597,9 @@ export function registerAgentOrgRoutes(
   app.delete<{ Params: { id: string } }>('/api/sessions/:id/collab/control', async (req, reply) => {
     try {
       const username = req.authUser?.username || 'owner';
-      return { success: true, data: releaseCollabControl(req.params.id, username) };
+      const state = releaseCollabControl(req.params.id, username);
+      broadcast?.(SseEvent.SessionUpdated, { id: req.params.id, collab: state });
+      return { success: true, data: state };
     } catch (err) {
       return agentErrorReply(reply, err);
     }

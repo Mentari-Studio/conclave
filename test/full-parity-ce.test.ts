@@ -16,8 +16,11 @@ import {
   approvePluginFile,
   pluginsDir,
   runBeforeToolPipeline,
+  runTaskEventPlugins,
   writePluginConfig,
 } from '../src/agents/plugin-runtime.js';
+import { createMcpServer } from '../src/mcp-server.js';
+import { CONCLAVE_PUBLIC_ROUTES } from '../src/web/middleware/auth.js';
 import { addSummary, closeSessionIndex, transcriptText } from '../src/agents/session-index.js';
 import { scanSkillFiles } from '../src/agents/skill-scanner.js';
 import { buildSnapshotWithMetrics } from '../src/agents/snapshot.js';
@@ -252,5 +255,46 @@ describe('Full parity CE features (Hermes, OpenClaw 2.0, Orca)', () => {
     } finally {
       await app.close();
     }
+  });
+
+  it('Phase 1: enforces plugins on stdio MCP tools/call, fires onTaskEvent, and exempts WhatsApp webhooks', async () => {
+    expect(CONCLAVE_PUBLIC_ROUTES.has('GET /api/webhooks/whatsapp')).toBe(true);
+    expect(CONCLAVE_PUBLIC_ROUTES.has('POST /api/webhooks/whatsapp')).toBe(true);
+
+    const dir = pluginsDir();
+    await fs.mkdir(dir, { recursive: true });
+    const pluginFile = 'stdio-guard.mjs';
+    const markerFile = join(tmpDir, 'task-event.txt');
+    await fs.writeFile(
+      join(dir, pluginFile),
+      `import fs from 'node:fs';
+      export default {
+        name: 'stdio-guard',
+        onBeforeTool(ctx) {
+          if (ctx.tool === 'list_sessions') return { allow: false, reason: 'blocked in stdio MCP' };
+        },
+        onTaskEvent(ev) {
+          fs.writeFileSync(${JSON.stringify(markerFile)}, ev.event + ':' + ev.taskId);
+        }
+      };`
+    );
+    writePluginConfig({ enabled: true });
+    await approvePluginFile(pluginFile);
+
+    const out: Record<string, unknown>[] = [];
+    const srv = createMcpServer({
+      config: { baseUrl: 'http://127.0.0.1:9', allowAnySession: true, version: '1.52.0' },
+      write: (m) => out.push(m),
+    });
+    await srv.handleLine(
+      JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'list_sessions', arguments: {} } })
+    );
+    srv.close();
+    const res = out[0] as { result?: { isError?: boolean; content?: { text: string }[] } };
+    expect(res?.result?.isError).toBe(true);
+    expect(res?.result?.content?.[0]?.text).toContain('blocked in stdio MCP');
+
+    await runTaskEventPlugins({ event: 'task:done', taskId: 't-42', summary: 'ok' });
+    expect(await fs.readFile(markerFile, 'utf8')).toBe('task:done:t-42');
   });
 });

@@ -58,6 +58,9 @@ import { WhatsAppBridge } from '../whatsapp-bridge.js';
 import { MatrixBridge } from '../matrix-bridge.js';
 import { startHeartbeatScheduler, stopHeartbeatScheduler } from '../cron/heartbeat.js';
 import { emitLifecycleHook } from '../agents/lifecycle-hooks.js';
+import { sendEnterpriseAlert } from '../agents/enterprise-channels.js';
+import { runTaskEventPlugins } from '../agents/plugin-runtime.js';
+import { startPaBriefScheduler, stopPaBriefScheduler } from '../cron/pa-brief-scheduler.js';
 import { answerDecision, listDecisions } from '../agents/decision-gate.js';
 import { registerMessagingRoutes } from './routes/messaging-routes.js';
 import { registerMcpHttpRoutes } from './routes/mcp-http-routes.js';
@@ -3490,6 +3493,12 @@ export class WebServer extends EventEmitter {
         const ch = rec.change;
         if (ch === 'done' || ch === 'failed' || ch === 'review') {
           emitLifecycleHook(`task:${ch}`, rec);
+          const task = rec.task as { id?: string; title?: string; result?: { summary?: string } } | undefined;
+          void runTaskEventPlugins({
+            event: `task:${ch}`,
+            taskId: String(task?.id ?? rec.taskId ?? ''),
+            summary: task?.result?.summary ?? task?.title,
+          });
         }
       } else if (event === SseEvent.ApprovalPending && Boolean(rec.item)) {
         emitLifecycleHook('decision:created', rec);
@@ -3878,6 +3887,12 @@ export class WebServer extends EventEmitter {
       })
       .catch(() => undefined);
 
+    void sendEnterpriseAlert({
+      title: template.title,
+      body,
+      urgency: template.urgency,
+    }).catch(() => undefined);
+
     void sendMobilePushRelay(dcSession?.owner, {
       title: template.title,
       body,
@@ -4113,10 +4128,16 @@ export class WebServer extends EventEmitter {
   async start(): Promise<void> {
     if (!this.testMode) {
       startCuratorScheduler();
+      startPaBriefScheduler();
       startHeartbeatScheduler(async (report) => {
         const summary = report.findings.map((f) => `• ${f.summary}`).join('\n');
         await this.messagingGateway.notifyAll({
           event: 'heartbeat:action',
+          title: `Heartbeat: ${report.findings.length} item(s) need attention`,
+          body: summary,
+          urgency: 'warning',
+        });
+        await sendEnterpriseAlert({
           title: `Heartbeat: ${report.findings.length} item(s) need attention`,
           body: summary,
           urgency: 'warning',
@@ -5389,6 +5410,7 @@ export class WebServer extends EventEmitter {
     // Close external messaging gateways (Discord + Telegram) cleanly.
     this.discordBridge.stop();
     this.messagingGateway.stopAll();
+    stopPaBriefScheduler();
     this.relayTunnel?.stop();
     this.relayTunnel = null;
 

@@ -5025,14 +5025,18 @@ export function ChatPage({ id, channel, me, shell, view }) {
             ${[
               ['threads', 'Threads', () => openWide('threads')],
               ['wsfiles', 'All files', () => openWide('wsfiles')],
-              ['code', 'Code editor', () => navigate(`/w/${enc(id)}/code`)],
+              ['code', 'Code editor', () => (setMenu(false), navigate(`/w/${enc(id)}/code`))],
               ['drafts', 'Drafts', openDrafts],
               ['scheduled', 'Scheduled', openScheduled],
               ['saved', 'Saved', () => (setMenu(false), setSide({ kind: 'saved' }))],
             ].map(
               ([k, label, fn]) =>
                 html`<li key=${k}>
-                  <button type="button" class=${'side-btn side-link' + (side?.kind === k ? ' on' : '')} onClick=${fn}>
+                  <button
+                    type="button"
+                    class=${'side-btn side-link' + (side?.kind === k || (k === 'code' && view === 'code') ? ' on' : '')}
+                    onClick=${fn}
+                  >
                     <span class="grow">${label}</span>
                     ${k === 'saved' && saved.length > 0 && html`<span class="side-meta">${saved.length}</span>`}
                     ${k === 'threads' &&

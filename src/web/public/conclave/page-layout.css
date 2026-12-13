@@ -327,6 +327,36 @@ main.page h2 {
   white-space: pre-wrap;
   word-break: break-word;
 }
+.v2-canvas-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9998;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--ui-space-4);
+  background: color-mix(in srgb, var(--ui-text) 42%, transparent);
+}
+.v2-canvas-modal {
+  width: min(1100px, 96vw);
+  height: min(82vh, 840px);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-3);
+  padding: var(--ui-space-4);
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-xl);
+  box-shadow: var(--ui-shadow-pop);
+}
+.v2-canvas-frame {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-white);
+}
 
 @media (max-width: 768px) {
   .v2-editor-shell,

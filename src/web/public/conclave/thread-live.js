@@ -122,21 +122,26 @@ export function threadRecap(summary) {
 }
 
 /**
- * Opens the thread's page in a new tab, rendered in the server's sandbox (its own opaque origin, see
- * html-view-routes.ts). The tab opens on the click, before the request, so no popup blocker stops it.
+ * Opens the thread's HTML page inside Conclave's embedded sandboxed Live Canvas modal (so
+ * `window.parent.postMessage({ type: 'conclave-canvas-action', ... })` reaches the host), falling back
+ * to a detached tab if the host modal isn't mounted.
  */
 async function openPreview(workspace, path) {
-  const tab = window.open('', '_blank');
-  if (tab) tab.opener = null;
   const r = await api(`api/workspaces/${encodeURIComponent(workspace)}/html-view`, { method: 'POST', body: { path } });
   if (!r.ok) {
-    tab?.close();
     return r.json?.error || 'Could not open the preview.';
   }
   // The app's base path (router.js BASE), read here so this module loads without a document.
   const url = new URL(document.baseURI).pathname + r.json.data.url.replace(/^\//, '');
-  if (tab) tab.location.href = url;
-  else location.assign(url);
+  const ev = new CustomEvent('conclave:open-canvas', {
+    cancelable: true,
+    detail: { url, title: path, workspaceId: workspace },
+  });
+  const handled = !window.dispatchEvent(ev);
+  if (!handled) {
+    const tab = window.open(url, '_blank');
+    if (tab) tab.opener = null;
+  }
   return '';
 }
 

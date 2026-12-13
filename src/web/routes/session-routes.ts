@@ -51,6 +51,7 @@ import {
 } from '../../foreign-tmux-discovery.js';
 import { adoptTargetIdentity, foreignTargetKey, foreignViewSessionName } from '../../foreign-tmux.js';
 import { requireAdmin } from '../route-helpers.js';
+import { checkCollabWriteAccess } from '../session-collab.js';
 import type { SessionAdopt } from '../../types/session.js';
 import type { ForeignTmuxSession } from '../../types/foreign-tmux.js';
 import {
@@ -2353,6 +2354,15 @@ export function registerSessionRoutes(
     const { id } = req.params as { id: string };
     const { input, useMux, seq, clientId, wait, waitTimeout } = parseBody(SessionInputWithLimitSchema, req.body);
     const session = findSessionOrFail(ctx, id, req);
+    const authUser = getAuthUser(req);
+    const collabWrite = checkCollabWriteAccess(id, { username: authUser.username, role: authUser.role });
+    if (!collabWrite.allow) {
+      reply.code(collabWrite.code === 'forbidden' ? 403 : 409);
+      return createErrorResponse(
+        collabWrite.code === 'forbidden' ? ApiErrorCode.FORBIDDEN : ApiErrorCode.SESSION_BUSY,
+        collabWrite.reason
+      );
+    }
 
     let inputStr = String(input);
     if (inputStr.length > MAX_INPUT_LENGTH) {

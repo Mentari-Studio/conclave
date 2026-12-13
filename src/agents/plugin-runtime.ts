@@ -60,9 +60,13 @@ export function pluginsDir(): string {
 }
 
 export function readPluginConfig(): PluginConfig {
-  const raw = getDoc<PluginConfig>('plugin-config', 'global');
-  const parsed = PluginConfigSchema.safeParse(raw ?? {});
-  return parsed.success ? parsed.data : PluginConfigSchema.parse({});
+  try {
+    const raw = getDoc<PluginConfig>('plugin-config', 'global');
+    const parsed = PluginConfigSchema.safeParse(raw ?? {});
+    return parsed.success ? parsed.data : PluginConfigSchema.parse({});
+  } catch {
+    return PluginConfigSchema.parse({});
+  }
 }
 
 export function writePluginConfig(patch: Partial<PluginConfig>): PluginConfig {
@@ -189,6 +193,15 @@ export async function runAfterToolPlugins(ctx: BeforeToolContext & { ok: boolean
   for (const p of plugins) {
     if (typeof p.onAfterTool === 'function') {
       await Promise.resolve(p.onAfterTool(ctx)).catch(() => {});
+    }
+  }
+}
+
+export async function runTaskEventPlugins(ctx: { event: string; taskId: string; summary?: string }): Promise<void> {
+  const plugins = await ensurePluginsLoaded();
+  for (const p of plugins) {
+    if (typeof p.onTaskEvent === 'function') {
+      await Promise.resolve(p.onTaskEvent(ctx)).catch(() => {});
     }
   }
 }

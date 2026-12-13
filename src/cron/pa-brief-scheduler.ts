@@ -28,3 +28,9 @@ export async function runScheduledPaBriefs(
 ): Promise<{ ran: boolean; workspaces: number; emailed: number }> {
   throw proRequired();
 }
+
+/** CE seam: Community Edition has no scheduled PA brief background timer. */
+export function startPaBriefScheduler(): void {}
+
+/** CE seam: Community Edition has no scheduled PA brief background timer. */
+export function stopPaBriefScheduler(): void {}

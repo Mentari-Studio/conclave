@@ -174,20 +174,38 @@ export function registerMessagingRoutes(app: FastifyInstance, deps: MessagingRou
     });
 
     // Meta WhatsApp Business Cloud API webhook verification & inbound delivery.
-    app.get('/api/webhooks/whatsapp', async (req, reply) => {
-      const check = wa.verifyWebhookChallenge((req.query ?? {}) as Record<string, unknown>);
-      if (!check.ok) return reply.code(403).send('Forbidden');
-      return reply.type('text/plain').send(check.challenge ?? '');
-    });
+    // Scoped plugin preserves exact raw JSON bytes for X-Hub-Signature-256 HMAC verification.
+    app.register(async (waHook) => {
+      waHook.addContentTypeParser('application/json', { parseAs: 'buffer' }, (req, body, done) => {
+        const rawBuf = Buffer.isBuffer(body) ? body : Buffer.from(String(body ?? ''), 'utf8');
+        (req as unknown as { rawBody?: Buffer }).rawBody = rawBuf;
+        try {
+          done(null, rawBuf.length ? JSON.parse(rawBuf.toString('utf8')) : {});
+        } catch (err) {
+          done(err as Error);
+        }
+      });
 
-    app.post('/api/webhooks/whatsapp', async (req, reply) => {
-      const sig = req.headers['x-hub-signature-256'];
-      const raw = typeof req.body === 'string' ? req.body : JSON.stringify(req.body ?? {});
-      if (!wa.verifySignature(raw, typeof sig === 'string' ? sig : undefined)) {
-        return reply.code(401).send({ ok: false, error: 'Invalid WhatsApp webhook signature' });
-      }
-      const res = await wa.handleInboundWebhook(req.body);
-      return { ok: true, ...res };
+      waHook.get('/api/webhooks/whatsapp', async (req, reply) => {
+        const check = wa.verifyWebhookChallenge((req.query ?? {}) as Record<string, unknown>);
+        if (!check.ok) return reply.code(403).send('Forbidden');
+        return reply.type('text/plain').send(check.challenge ?? '');
+      });
+
+      waHook.post('/api/webhooks/whatsapp', async (req, reply) => {
+        const sig = req.headers['x-hub-signature-256'];
+        const rawBuf = (req as unknown as { rawBody?: Buffer }).rawBody;
+        const raw = rawBuf
+          ? rawBuf.toString('utf8')
+          : typeof req.body === 'string'
+            ? req.body
+            : JSON.stringify(req.body ?? {});
+        if (!wa.verifySignature(raw, typeof sig === 'string' ? sig : undefined)) {
+          return reply.code(401).send({ ok: false, error: 'Invalid WhatsApp webhook signature' });
+        }
+        const res = await wa.handleInboundWebhook(req.body);
+        return { ok: true, ...res };
+      });
     });
   }
 

@@ -27,6 +27,7 @@ export async function runOrgBeforeToolPolicy(_ctx: {
   tool: string;
   args: Record<string, unknown>;
   agentId?: string;
+  sessionId?: string;
   username?: string;
 }): Promise<OrgPolicyDecision> {
   return { allow: true };

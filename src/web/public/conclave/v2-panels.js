@@ -516,9 +516,12 @@ export function ChannelsSettings() {
   // WhatsApp Cloud API + DM pairing state
   const [waEnabled, setWaEnabled] = useState(false);
   const [waToken, setWaToken] = useState('');
+  const [waAppSecret, setWaAppSecret] = useState('');
   const [waPhoneId, setWaPhoneId] = useState('');
   const [waVerify, setWaVerify] = useState('');
   const [waNumbers, setWaNumbers] = useState('');
+  const [waWorkspaceId, setWaWorkspaceId] = useState('');
+  const [waChannel, setWaChannel] = useState('general');
   const [waPairCode, setWaPairCode] = useState('');
   useEffect(() => {
     if (!wa?.config) return;
@@ -526,6 +529,8 @@ export function ChannelsSettings() {
     setWaPhoneId(wa.config.phoneNumberId ?? '');
     setWaVerify(wa.config.verifyToken ?? '');
     setWaNumbers((wa.config.allowedNumbers ?? []).join(', '));
+    setWaWorkspaceId(wa.config.workspaceId ?? '');
+    setWaChannel(wa.config.channel ?? 'general');
   }, [wa]);
 
   const saveWhatsApp = (e) => {
@@ -536,12 +541,16 @@ export function ChannelsSettings() {
         body: {
           enabled: waEnabled,
           accessToken: waToken.trim() ? waToken.trim() : '__KEEP__',
+          appSecret: waAppSecret.trim() ? waAppSecret.trim() : '__KEEP__',
           phoneNumberId: waPhoneId.trim(),
           verifyToken: waVerify.trim(),
           allowedNumbers: waNumbers,
+          workspaceId: waWorkspaceId.trim(),
+          channel: waChannel.trim() || 'general',
         },
       });
       setWaToken('');
+      setWaAppSecret('');
       await reloadWa();
       return 'WhatsApp Cloud gateway saved.';
     });
@@ -970,8 +979,8 @@ export function ChannelsSettings() {
           <input type="checkbox" checked=${waEnabled} onChange=${(e) => setWaEnabled(e.currentTarget.checked)} />
           <span>Enable WhatsApp Cloud gateway</span>
         </label>
-        <div class="pg-actions">
-          <div class="field grow">
+        <div class="pg-form-grid">
+          <div class="field">
             <label for="wa-tok">Access Token</label>
             <input
               id="wa-tok"
@@ -982,12 +991,42 @@ export function ChannelsSettings() {
             />
           </div>
           <div class="field">
+            <label for="wa-sec">App Secret (HMAC verification)</label>
+            <input
+              id="wa-sec"
+              type="password"
+              placeholder=${wa?.config?.hasAppSecret ? 'Saved (leave blank to keep)' : 'Meta App Secret'}
+              value=${waAppSecret}
+              onInput=${(e) => setWaAppSecret(e.currentTarget.value)}
+            />
+          </div>
+          <div class="field">
             <label for="wa-pid">Phone Number ID</label>
             <input id="wa-pid" class="mono" value=${waPhoneId} onInput=${(e) => setWaPhoneId(e.currentTarget.value)} />
           </div>
           <div class="field">
             <label for="wa-vt">Verify Token</label>
             <input id="wa-vt" class="mono" value=${waVerify} onInput=${(e) => setWaVerify(e.currentTarget.value)} />
+          </div>
+          <div class="field">
+            <label for="wa-ws">Target Workspace ID (inbound DMs)</label>
+            <input
+              id="wa-ws"
+              class="mono"
+              placeholder="e.g. demo-app"
+              value=${waWorkspaceId}
+              onInput=${(e) => setWaWorkspaceId(e.currentTarget.value)}
+            />
+          </div>
+          <div class="field">
+            <label for="wa-ch">Target Channel</label>
+            <input
+              id="wa-ch"
+              class="mono"
+              placeholder="general"
+              value=${waChannel}
+              onInput=${(e) => setWaChannel(e.currentTarget.value)}
+            />
           </div>
         </div>
         <div class="field">
@@ -1000,6 +1039,23 @@ export function ChannelsSettings() {
             onInput=${(e) => setWaNumbers(e.currentTarget.value)}
           />
         </div>
+        ${Array.isArray(wa?.config?.pendingPairings) &&
+        wa.config.pendingPairings.length > 0 &&
+        html`<div class="pg-actions">
+          <span class="meta">Pending pairings:</span>
+          ${wa.config.pendingPairings.map(
+            (p) =>
+              html`<button
+                type="button"
+                key=${p.code}
+                class="chip"
+                disabled=${!!action.busy}
+                onClick=${() => approveWaPair(p.code)}
+              >
+                Approve ${p.from} (${p.code})
+              </button>`
+          )}
+        </div>`}
         <div class="pg-actions">
           <button class="btn" disabled=${!!action.busy}>Save WhatsApp</button>
           <button
@@ -2287,13 +2343,28 @@ export function GlobalSearchPalette() {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [results, setResults] = useState(null);
+  const [canvas, setCanvas] = useState(null);
+  const [canvasEvents, setCanvasEvents] = useState(0);
   const inputRef = useRef(null);
+
+  useEffect(() => {
+    const onOpenCanvas = (e) => {
+      const detail = e?.detail;
+      if (!detail?.url) return;
+      e.preventDefault();
+      setCanvas({ url: detail.url, title: detail.title || 'Live Canvas', workspaceId: detail.workspaceId });
+      setCanvasEvents(0);
+    };
+    window.addEventListener('conclave:open-canvas', onOpenCanvas);
+    return () => window.removeEventListener('conclave:open-canvas', onOpenCanvas);
+  }, []);
 
   useEffect(() => {
     const onMsg = (e) => {
       const d = e?.data;
       if (!d || typeof d !== 'object' || d.type !== 'conclave-canvas-action') return;
       if (typeof d.cap !== 'string' || typeof d.action !== 'string') return;
+      setCanvasEvents((n) => n + 1);
       void api(`api/html-view/${enc(d.cap)}/action`, {
         method: 'POST',
         body: {
@@ -2314,6 +2385,7 @@ export function GlobalSearchPalette() {
         setOpen((v) => !v);
       } else if (e.key === 'Escape') {
         setOpen(false);
+        setCanvas(null);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -2342,7 +2414,38 @@ export function GlobalSearchPalette() {
     return () => clearTimeout(timer);
   }, [open, q]);
 
-  if (!open) return null;
+  if (!open && !canvas) return null;
+
+  if (!open && canvas) {
+    return html`<div
+      class="v2-canvas-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label=${canvas.title}
+      onClick=${(e) => {
+        if (e.target === e.currentTarget) setCanvas(null);
+      }}
+    >
+      <div class="v2-canvas-modal panel">
+        <div class="pg-row-between">
+          <div class="pg-actions">
+            <strong>${canvas.title}</strong>
+            <span class="badge">Live Canvas${canvasEvents > 0 ? ` · ${canvasEvents} event(s)` : ''}</span>
+          </div>
+          <div class="pg-actions">
+            <a class="btn small" href=${canvas.url} target="_blank" rel="noopener noreferrer">Open in new tab</a>
+            <button type="button" class="btn small" onClick=${() => setCanvas(null)}>Close</button>
+          </div>
+        </div>
+        <iframe
+          class="v2-canvas-frame"
+          src=${canvas.url}
+          sandbox="allow-scripts allow-forms"
+          title=${canvas.title}
+        ></iframe>
+      </div>
+    </div>`;
+  }
 
   const ql = q.trim().toLowerCase();
   const matchedPages = QUICK_ROUTES.filter((r) => !ql || r.label.toLowerCase().includes(ql) || r.keywords.includes(ql));

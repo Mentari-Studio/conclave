@@ -45,3 +45,20 @@ export function releaseCollabControl(_sessionId: string, _username: string): Col
 export function getCollabState(_sessionId: string): CollabSessionState {
   throw proRequired();
 }
+
+export type CollabWriteCheck =
+  | { allow: true }
+  | { allow: false; code: 'forbidden' | 'conflict'; driver: string | null; reason: string };
+
+/** CE seam: Community Edition is single-owner, so collab sharing is always off. */
+export function canViewCollabSession(_sessionId: string, _username: string): boolean {
+  return false;
+}
+
+/** CE seam: Community Edition has no driver lock, so owner writes are always allowed. */
+export function checkCollabWriteAccess(
+  _sessionId: string,
+  _user: { username: string; role: string }
+): CollabWriteCheck {
+  return { allow: true };
+}

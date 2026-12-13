@@ -15,8 +15,6 @@ import {
   approvePluginFile,
   listDiscoveredPlugins,
   readPluginConfig,
-  runAfterToolPlugins,
-  runBeforeToolPipeline,
   writePluginConfig,
 } from '../../agents/plugin-runtime.js';
 import { createOrgPolicyRule, deleteOrgPolicyRule, listOrgPolicyRules } from '../../agents/policy-hooks.js';
@@ -80,60 +78,15 @@ export function registerMcpHttpRoutes(app: FastifyInstance, deps: McpHttpRouteDe
     const config = { ...baseConfig, ...(selfId ? { selfId } : {}), ...(agentToken ? { agentToken } : {}) };
     const server = createMcpServer({
       config,
+      username: req.authUser?.username,
       write: (msg) => {
         responses.push(msg);
       },
       log: () => {},
     });
 
-    const rpcObj = payload as {
-      id?: string | number | null;
-      method?: string;
-      params?: { name?: string; arguments?: Record<string, unknown> };
-    };
-    let effectivePayload: unknown = payload;
-    const isToolCall = rpcObj.method === 'tools/call' && typeof rpcObj.params?.name === 'string';
-    const callStartedAt = Date.now();
-    let toolArgs: Record<string, unknown> =
-      rpcObj.params?.arguments && typeof rpcObj.params.arguments === 'object' ? rpcObj.params.arguments : {};
-    if (isToolCall) {
-      const decision = await runBeforeToolPipeline({
-        tool: rpcObj.params!.name!,
-        args: toolArgs,
-        sessionId: selfId,
-        username: req.authUser?.username,
-      });
-      if (!decision.allow) {
-        return reply.code(200).send({
-          jsonrpc: '2.0',
-          id: rpcObj.id ?? null,
-          result: {
-            content: [
-              {
-                type: 'text',
-                text: `Tool blocked (${decision.blockedBy || 'policy'}): ${decision.reason || 'denied'}`,
-              },
-            ],
-            isError: true,
-          },
-        });
-      }
-      toolArgs = decision.args;
-      effectivePayload = { ...rpcObj, params: { ...rpcObj.params, arguments: toolArgs } };
-    }
-
     try {
-      await server.handleLine(JSON.stringify(effectivePayload));
-      if (isToolCall) {
-        await runAfterToolPlugins({
-          tool: rpcObj.params!.name!,
-          args: toolArgs,
-          sessionId: selfId,
-          username: req.authUser?.username,
-          ok: true,
-          durationMs: Date.now() - callStartedAt,
-        });
-      }
+      await server.handleLine(JSON.stringify(payload));
     } finally {
       server.close();
     }
