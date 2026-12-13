@@ -39,6 +39,17 @@ import { AnimatedAvatar, tileBackground } from './meeting.js';
 import { CharacterEditor } from './character/editor.js';
 import { QUALITY } from './character/player.js';
 import { meetingSound } from './meeting-audio.js';
+import {
+  AgentMcpAccess,
+  ChannelsSettings,
+  CronSettings,
+  DecisionGatesBanner,
+  DoctorSettings,
+  LearningToolsPanel,
+  LocalModelAdvisorPanel,
+  McpIntegrationsSettings,
+  SkillWorkshopPanel,
+} from './v2-panels.js';
 
 const enc = encodeURIComponent;
 const data = (r) => (r.ok ? (r.json?.data ?? r.json) : null);
@@ -294,7 +305,11 @@ export function ActivityPage() {
     .sort((a, b) => b.at - a.at)
     .slice(0, 40);
   return html`<main class="page wide">
-    <${PageHead} title="Activity" lead="Everything that needs you, from every workspace. Approvals first." />
+    <${PageHead}
+      title="Activity"
+      lead="Everything that needs you, from every workspace. Decisions and approvals first."
+    />
+    <${DecisionGatesBanner} />
     <h2>
       ${items.length > 0 && html`<${ActionDot} />`} Needs your approval${items.length ? ` · ${items.length}` : ''}
     </h2>
@@ -378,6 +393,7 @@ export function ActivityPage() {
 // ------------------------------------------------------------------------------------------- Task board
 
 const COLUMNS = [
+  ['Blocked', (t) => t.state === 'blocked'],
   ['Queued', (t) => t.state === 'queued'],
   ['Running', (t) => t.state === 'running'],
   ['Needs you', taskNeedsAction],
@@ -407,6 +423,7 @@ function BoardTask({ t, agents, w, reload, action, active, setActive }) {
   return html`<article key=${t.id} class="pg-card">
     <div class="row-head">
       <strong>${taskNeedsAction(t) && html`<${ActionDot} />`} ${t.title}</strong>
+      ${t.state === 'blocked' && html`<span class="badge warn">Blocked (${(t.dependsOn ?? []).length} dep)</span>`}
       ${t.state === 'review' && html`<span class="badge warn">Needs lead check</span>`}
       ${t.state === 'cancelled' && html`<span class="badge">Cancelled</span>`}
     </div>
@@ -418,7 +435,7 @@ function BoardTask({ t, agents, w, reload, action, active, setActive }) {
     ${(t.reason || t.result?.summary) && html`<p class="meta">${(t.result?.summary || t.reason).slice(0, 160)}</p>`}
     <div class="pg-actions">
       ${w && html`<a class="btn small" href=${BASE + threadPath.slice(1)} onClick=${link(threadPath)}>Open thread</a>`}
-      ${(t.state === 'queued' || t.state === 'running') &&
+      ${(t.state === 'blocked' || t.state === 'queued' || t.state === 'running') &&
       html`<button class="btn small" disabled=${!!action.busy} onClick=${() => act('cancel')}>Cancel</button>`}
       ${t.state === 'review' &&
       !rejecting &&
@@ -1308,7 +1325,10 @@ function AgentDetail({ id, initialTab, onChanged }) {
           }}
         />
       </div>
-      <aside class="pg-detail-side"><${CliChain} a=${a} /></aside>
+      <aside class="pg-detail-side">
+        <${CliChain} a=${a} />
+        <${AgentMcpAccess} agent=${a} onSaved=${reload} />
+      </aside>
     </div>`;
 }
 
@@ -1711,6 +1731,7 @@ export function SkillsPage({ waitingCount }) {
       }}
     />`}
     ${teach && html`<${TeachSkill} agents=${agents} onDone=${reload} onClose=${() => setTeach(false)} />`}
+    <${SkillWorkshopPanel} agents=${agents} onReload=${reload} />
     ${(all === null || skills.length > 0) &&
     html`<div class="pg-chips" role="group" aria-label="Skill filter">
       ${Object.entries(SKILL_FILTERS).map(
@@ -1937,12 +1958,18 @@ export function LearningPage({ waitingCount }) {
         error=${agentData?.error}
       />
       ${agent
-        ? html`<section class="pg-graph-box" aria-label=${`Knowledge of ${agent?.name ?? 'the agent'}`}>
-            <${Graph} key=${agent.id} agent=${agent} />
-            <p class="meta pg-legend">● skill · ○ memory · dashed line: shared words</p>
-          </section>`
+        ? html`<div class="stack">
+            <section class="pg-graph-box" aria-label=${`Knowledge of ${agent?.name ?? 'the agent'}`}>
+              <${Graph} key=${agent.id} agent=${agent} />
+              <p class="meta pg-legend">● skill · ○ memory · dashed line: shared words</p>
+            </section>
+            <${LearningToolsPanel} agent=${agent} />
+          </div>`
         : agents.length
-          ? html`<${TeamKnowledge} agents=${agents} directory=${agentData} onPick=${setPick} />`
+          ? html`<div class="stack">
+              <${TeamKnowledge} agents=${agents} directory=${agentData} onPick=${setPick} />
+              <${LearningToolsPanel} agent=${agents[0]} />
+            </div>`
           : Array.isArray(agentData) &&
             html`<${Empty}
               title="No agents yet"
@@ -2564,6 +2591,9 @@ const SETTINGS = [
   'Your profile',
   'AI Engines',
   'Models',
+  'MCP & IDEs',
+  'Automations',
+  'Channels',
   'Computers',
   'Safety',
   'Remote access',
@@ -2576,6 +2606,7 @@ const SETTINGS = [
   'Email server',
   'License',
   'Audit log',
+  'System health',
   'Setup',
 ];
 
@@ -3529,12 +3560,6 @@ function AnnouncementSettings({ me }) {
   </form>`;
 }
 
-function ClassicLink() {
-  return html`<a class="btn primary" href=${BASE + 'index.html'} target="_blank" rel="noopener"
-    >Open the classic view</a
-  >`;
-}
-
 function LicenseSettings() {
   return html`
     <section class="pg-box" aria-labelledby="lic-h">
@@ -3592,12 +3617,22 @@ function AuditLogSettings() {
 
 const SETTINGS_GROUPS = [
   ['You', ['Your profile', 'Appearance', 'Notifications', 'Custom emoji']],
-  ['AI & Agents', ['AI Engines', 'Models', 'Computers']],
+  ['AI & Agents', ['AI Engines', 'Models', 'MCP & IDEs', 'Automations', 'Computers']],
   [
     'Workspace & Admin',
-    ['Safety', 'Remote access', 'Backups', 'Announcement', 'Groups', 'Email server', 'License', 'Audit log'],
+    [
+      'Channels',
+      'Safety',
+      'Remote access',
+      'Backups',
+      'Announcement',
+      'Groups',
+      'Email server',
+      'License',
+      'Audit log',
+    ],
   ],
-  ['System', ['Setup']],
+  ['System', ['System health', 'Setup']],
 ];
 
 export function SettingsPage({ me, multiUser }) {
@@ -3636,13 +3671,8 @@ export function SettingsPage({ me, multiUser }) {
     <main class="pg-main pg-settings">
       <${PageHead}
         title=${tab}
-        lead=${tab === 'Terminal Mode (Legacy)'
-          ? 'Legacy terminal-first interface with split panes, files, git, and raw PTY.'
-          : tab === 'Setup'
-            ? 'Run the first-run setup again. Nothing is deleted; every step can be skipped.'
-            : null}
+        lead=${tab === 'Setup' ? 'Run the first-run setup again. Nothing is deleted; every step can be skipped.' : null}
       >
-        ${tab === 'Terminal Mode (Legacy)' && html`<${ClassicLink} />`}
         ${tab === 'Setup' &&
         me.role === 'admin' &&
         html`<a class="btn primary" href=${BASE + 'setup'} onClick=${link('/setup')}>Open setup</a>`}
@@ -3662,7 +3692,10 @@ export function SettingsPage({ me, multiUser }) {
         </select>
       </div>
       ${tab === 'Your profile' && html`<${ProfileStep} me=${me} onSaved=${() => {}} />`}
-      ${tab === 'AI Engines' && html`<${AgentsStep} />`} ${tab === 'Models' && html`<${ModelsStep} />`}
+      ${tab === 'AI Engines' && html`<${AgentsStep} />`}
+      ${tab === 'Models' && html`<div class="stack"><${ModelsStep} /><${LocalModelAdvisorPanel} /></div>`}
+      ${tab === 'MCP & IDEs' && html`<${McpIntegrationsSettings} />`}
+      ${tab === 'Automations' && html`<${CronSettings} />`} ${tab === 'Channels' && html`<${ChannelsSettings} />`}
       ${tab === 'Computers' && html`<${ComputersStep} />`} ${tab === 'Remote access' && html`<${RemoteAccess} />`}
       ${tab === 'Backups' && html`<${Backups} />`} ${tab === 'Safety' && html`<${Safety} />`}
       ${tab === 'Appearance' && html`<${Appearance} />`}
@@ -3671,6 +3704,7 @@ export function SettingsPage({ me, multiUser }) {
       ${tab === 'Audit log' && html`<${AuditLogSettings} />`}
       ${tab === 'Custom emoji' && html`<${CustomEmojiSettings} />`} ${tab === 'Groups' && html`<${GroupsSettings} />`}
       ${tab === 'Email server' && html`<${MailServerSettings} />`}
+      ${tab === 'System health' && html`<${DoctorSettings} />`}
       ${tab === 'Setup' && me.role !== 'admin' && html`<p class="hint">Only an admin can open setup.</p>`}
     </main>
   </div>`;

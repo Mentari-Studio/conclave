@@ -10,6 +10,7 @@ import { agentAvatar } from './avatar.js';
 import { freeProviderForEndpoint, isFreeTierAgent, useRoles } from './wizard.js';
 import { readMarks, useReadMarks } from './chat.js';
 import { LogoPicker, WorkspaceLogo } from './workspace-logo.js';
+import { WorkspaceV2Panels } from './v2-panels.js';
 
 /** When this device last opened a workspace's chat ("opened 12 min ago"), kept per device. */
 export function noteOpened(wsId) {
@@ -1337,6 +1338,8 @@ export function WorkspacePage({ id, onLogoChange }) {
         );
       })()}
     </section>
+
+    <${WorkspaceV2Panels} ws=${ws} />
 
     <${IncomingWebhooks} ws=${ws} />
     <${OutgoingWebhooks} ws=${ws} />

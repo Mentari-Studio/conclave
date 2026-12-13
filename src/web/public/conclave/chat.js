@@ -23,6 +23,7 @@ import { SafetyNetPill } from './safety.js';
 import { LiveCard, ThreadTokenBudget, liveRoomId, threadKey, useThreadLive } from './thread-live.js';
 import { LivePip, LiveRoom } from './live-room.js';
 import { DiscussBar } from './thread-discuss.js';
+import { DecisionGatesBanner } from './v2-panels.js';
 import {
   BROAD_MENTIONS,
   REACTIONS,
@@ -5310,6 +5311,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
                       >
                     </div>`
                 )}
+              <${DecisionGatesBanner} workspaceId=${id} />
               ${CH_VIEWS.has(side?.kind)
                 ? html`<div
                     class="ch-view"
