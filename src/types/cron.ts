@@ -13,7 +13,7 @@
 import type { SessionMode } from './session.js';
 
 /** How a job's fire times are computed. */
-export type ScheduleType = 'once' | 'interval' | 'daily' | 'weekly';
+export type ScheduleType = 'once' | 'interval' | 'daily' | 'weekly' | 'cron';
 
 /** Where the prompt text comes from. */
 export type PromptMode = 'inline_text' | 'prompt_file_path';
@@ -60,6 +60,8 @@ export interface CronJob {
   weeklyDays?: number[];
   /** weekly: 'HH:MM' (24h, server-local time). */
   weeklyTime?: string;
+  /** cron: standard 5-field cron expression (min hour dom month dow, server-local time). */
+  cronExpr?: string;
 
   enabled: boolean;
   notes?: string;

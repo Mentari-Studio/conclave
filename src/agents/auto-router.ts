@@ -27,6 +27,35 @@ export function rotatePool<T>(chain: T[], inPool: (c: T) => boolean, n: number):
   return out;
 }
 
+export type TaskComplexity = 'fast' | 'standard' | 'deep';
+
+const FAST_INTENT_RE =
+  /\b(summarize|summary|recap|format|lint|rename|typo|docstring|comment|changelog|list\s+files|translate|check\s+status|bump\s+version)\b/i;
+const DEEP_INTENT_RE =
+  /\b(architect|refactor|security|audit|race\s+condition|deadlock|migration|distributed|memory\s+leak|root\s+cause|debug|cryptograph|auth|rbac|concurrency)\b/i;
+const FAST_MODEL_RE = /(haiku|mini|flash|nano|lite|fast|small|8b|7b|3b|:floor)/i;
+
+/** Classify a task's intent complexity so simple tasks can prefer fast/cheap chain entries. */
+export function classifyTaskComplexity(title: string, brief: string): TaskComplexity {
+  const text = `${title} ${brief}`.trim();
+  if (text.length > 600 || DEEP_INTENT_RE.test(text)) return 'deep';
+  if (text.length <= 240 && FAST_INTENT_RE.test(text)) return 'fast';
+  return 'standard';
+}
+
+export function isFastModelChoice(c: CliChoice): boolean {
+  return Boolean((c.model && FAST_MODEL_RE.test(c.model)) || (c.endpoint && FAST_MODEL_RE.test(c.endpoint)));
+}
+
+/** For clearly simple/fast tasks, bubble fast-tier entries forward while preserving relative order. */
+export function orderChainByComplexity(chain: CliChoice[], complexity: TaskComplexity): CliChoice[] {
+  if (complexity !== 'fast' || chain.length < 2) return chain;
+  const fast = chain.filter(isFastModelChoice);
+  if (fast.length === 0 || fast.length === chain.length) return chain;
+  const rest = chain.filter((c) => !isFastModelChoice(c));
+  return [...fast, ...rest];
+}
+
 /** Why a chain entry may not run this task (free-mode.ts, sensitive-data.ts); undefined = it may. */
 export type ChoiceLimit = (
   task: Task,
@@ -48,7 +77,9 @@ export function createPickCli(
     const limit = await choiceLimit?.(task, agent);
     const inPool = await pool?.();
     const turn = turns.get(agent.id) ?? 0;
-    const chain = inPool ? rotatePool(chainOf(agent), inPool, turn) : chainOf(agent);
+    const rotated = inPool ? rotatePool(chainOf(agent), inPool, turn) : chainOf(agent);
+    const complexity = classifyTaskComplexity(task.title, task.brief);
+    const chain = orderChainByComplexity(rotated, complexity);
     const why: string[] = [];
     for (const c of chain) {
       const src = sourceOf(c);

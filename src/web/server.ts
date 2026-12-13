@@ -53,6 +53,9 @@ import { WebhookNotifier, readWebhookConfig } from '../webhook-notify.js';
 import { DiscordBridge, screenTail } from '../discord-bridge.js';
 import { MessagingGateway } from '../messaging-gateway.js';
 import { TelegramBridge } from '../telegram-bridge.js';
+import { SlackBridge } from '../slack-bridge.js';
+import { startHeartbeatScheduler, stopHeartbeatScheduler } from '../cron/heartbeat.js';
+import { emitLifecycleHook } from '../agents/lifecycle-hooks.js';
 import { answerDecision, listDecisions } from '../agents/decision-gate.js';
 import { registerMessagingRoutes } from './routes/messaging-routes.js';
 import { registerMcpHttpRoutes } from './routes/mcp-http-routes.js';
@@ -362,6 +365,9 @@ import {
 } from '../config/server-timing.js';
 import { agentForSession, updateAgentSession } from '../agents/agent-store.js';
 import { pruneSnapshots, removeSnapshot } from '../agents/snapshot.js';
+import { forgetAgentSession } from '../agents/review.js';
+import { RelayTunnelClient } from '../hub/relay-tunnel.js';
+import { sendMobilePushRelay } from '../push-relay.js';
 import { onSkillLearned } from '../agents/skill-store.js';
 import { isEstopActive } from '../agents/estop.js';
 import { stripAnsi as stripAnsiText } from '../utils/index.js';
@@ -693,6 +699,7 @@ export class WebServer extends EventEmitter {
         if (clean) {
           const answered = await answerDecision(pending[0].id, clean, msg.senderName).catch(() => undefined);
           if (answered) {
+            this.broadcast(SseEvent.ApprovalResolved, { id: answered.id, status: answered.status });
             this.broadcast('decision:answered', answered);
             return;
           }
@@ -702,16 +709,23 @@ export class WebServer extends EventEmitter {
       const wsList = await listWorkspaces().catch(() => []);
       const wsId = cfg.workspaceId || wsList[0]?.id;
       if (!wsId) return;
+      const channel = cfg.channel || 'general';
       await this.app
         .inject({
           method: 'POST',
-          url: `/api/workspaces/${encodeURIComponent(wsId)}/messages`,
-          payload: { channel: cfg.channel || 'general', text: `[Telegram · ${msg.senderName}] ${msg.text}` },
+          url: `/api/workspaces/${encodeURIComponent(wsId)}/channels/${encodeURIComponent(channel)}/messages`,
+          headers: { 'content-type': 'application/json', ...internalAuthHeaders() },
+          payload: { text: `[Telegram · ${msg.senderName}] ${msg.text}` },
         })
         .catch(() => {});
     },
   });
+  private slackBridge = new SlackBridge({
+    dataDir: getDataDir,
+    fetchImpl: webviewFetch,
+  });
   private messagingGateway = new MessagingGateway();
+  private relayTunnel: RelayTunnelClient | null = null;
   private teamWatcher: TeamWatcher = new TeamWatcher();
   private _orchestratorLoop: import('../orchestrator-loop.js').OrchestratorLoop | null = null;
   private readonly titleHostname: string;
@@ -1189,6 +1203,8 @@ export class WebServer extends EventEmitter {
     // non-JSON responses (buffers/streams) and non-/api routes.
     this.app.addHook('preSerialization', (req, reply, payload: unknown, done) => {
       if (!req.url.startsWith('/api')) return done(null, payload);
+      // JSON-RPC 2.0 MCP endpoint must return raw JSON-RPC envelopes unmodified.
+      if (req.url === '/api/mcp' || req.url.startsWith('/api/mcp?')) return done(null, payload);
       if (payload === null || typeof payload !== 'object') return done(null, payload);
       if (Buffer.isBuffer(payload) || typeof (payload as { pipe?: unknown }).pipe === 'function') {
         return done(null, payload);
@@ -2139,9 +2155,11 @@ export class WebServer extends EventEmitter {
       },
       stop: () => this.telegramBridge.stop(),
     });
+    this.messagingGateway.register(this.slackBridge);
     registerMessagingRoutes(this.app, {
       gateway: this.messagingGateway,
       telegram: this.telegramBridge,
+      slack: this.slackBridge,
     });
     registerMcpHttpRoutes(this.app, {
       getLoopbackUrl: () => `${this.https ? 'https' : 'http'}://127.0.0.1:${this.port}`,
@@ -2152,6 +2170,7 @@ export class WebServer extends EventEmitter {
       this.discordBridge.hold();
       void this.discordBridge.ensureLoaded().catch(() => undefined);
       void this.telegramBridge.ensureLoaded().catch(() => undefined);
+      void this.slackBridge.ensureLoaded().catch(() => undefined);
     }
     registerDoctorRoutes(this.app);
     registerSecurityRoutes(this.app);
@@ -2633,6 +2652,7 @@ export class WebServer extends EventEmitter {
           },
         }).catch(() => {});
         void removeSnapshot(sessionId).catch(() => {});
+        forgetAgentSession(sessionId);
       }
       await session.stop(killMux);
       this.sessions.delete(sessionId);
@@ -3419,6 +3439,28 @@ export class WebServer extends EventEmitter {
       this.chatIdleListener?.((data as { id: string }).id);
     }
     this.bridgeSessionEvent(event, data);
+    if (
+      data !== null &&
+      typeof data === 'object' &&
+      (event === SseEvent.ChatMessage ||
+        event === SseEvent.AgentTask ||
+        (event === SseEvent.ApprovalPending && Boolean((data as { item?: unknown }).item)))
+    ) {
+      void this.sendPushNotifications(event, data as Record<string, unknown>);
+    }
+    if (data !== null && typeof data === 'object') {
+      const rec = data as Record<string, unknown>;
+      if (event === SseEvent.AgentTask) {
+        const ch = rec.change;
+        if (ch === 'done' || ch === 'failed' || ch === 'review') {
+          emitLifecycleHook(`task:${ch}`, rec);
+        }
+      } else if (event === SseEvent.ApprovalPending && Boolean(rec.item)) {
+        emitLifecycleHook('decision:created', rec);
+      } else if (event === SseEvent.SessionDeleted) {
+        emitLifecycleHook('session:ended', rec);
+      }
+    }
   }
 
   /** Keep the Discord thread in step with the tab: created, renamed, deleted. Never throws. */
@@ -3800,6 +3842,12 @@ export class WebServer extends EventEmitter {
       })
       .catch(() => undefined);
 
+    void sendMobilePushRelay(dcSession?.owner, {
+      title: template.title,
+      body,
+      data: { event, ...(sessionId ? { sessionId } : {}) },
+    }).catch(() => undefined);
+
     const subscriptions = this.pushStore.getAll();
     if (subscriptions.length === 0) return;
 
@@ -4029,6 +4077,15 @@ export class WebServer extends EventEmitter {
   async start(): Promise<void> {
     if (!this.testMode) {
       startCuratorScheduler();
+      startHeartbeatScheduler(async (report) => {
+        const summary = report.findings.map((f) => `• ${f.summary}`).join('\n');
+        await this.messagingGateway.notifyAll({
+          event: 'heartbeat:action',
+          title: `Heartbeat: ${report.findings.length} item(s) need attention`,
+          body: summary,
+          urgency: 'warning',
+        });
+      });
       void pruneSnapshots().catch(() => {});
     }
     // Multi-user first boot: create the initial admin from CONCLAVE_USERNAME/PASSWORD
@@ -4046,6 +4103,10 @@ export class WebServer extends EventEmitter {
     }
 
     await this.setupRoutes();
+    if (!this.testMode) {
+      this.relayTunnel = new RelayTunnelClient(this.app);
+      this.relayTunnel.start();
+    }
 
     const lifecycleLog = getLifecycleLog();
     lifecycleLog.log({ event: 'server_started', sessionId: '*' });
@@ -5249,6 +5310,7 @@ export class WebServer extends EventEmitter {
   async stop(): Promise<void> {
     getLifecycleLog().log({ event: 'server_stopped', sessionId: '*' });
     stopCuratorScheduler();
+    stopHeartbeatScheduler();
     onSkillLearned(undefined);
     // Set stopping flag to prevent new timer creation during shutdown
     this.sse.setStopping();
@@ -5291,6 +5353,8 @@ export class WebServer extends EventEmitter {
     // Close external messaging gateways (Discord + Telegram) cleanly.
     this.discordBridge.stop();
     this.messagingGateway.stopAll();
+    this.relayTunnel?.stop();
+    this.relayTunnel = null;
 
     // Dispose all managed timers (intervals + resettable timeouts)
     this.cleanup.dispose();

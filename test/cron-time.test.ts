@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { parseHHMM, computeNextRunAt, dueKeyFor } from '../src/cron/cron-time.js';
+import { parseHHMM, parseCronExpr, computeNextRunAt, dueKeyFor } from '../src/cron/cron-time.js';
 import type { CronJob } from '../src/types/cron.js';
 
 function baseJob(partial: Partial<CronJob>): CronJob {
@@ -118,6 +118,36 @@ describe('computeNextRunAt — weekly', () => {
   it('returns null with no days or no time', () => {
     expect(computeNextRunAt(baseJob({ scheduleType: 'weekly', weeklyTime: '09:00' }), 0)).toBeNull();
     expect(computeNextRunAt(baseJob({ scheduleType: 'weekly', weeklyDays: [1] }), 0)).toBeNull();
+  });
+});
+
+describe('parseCronExpr & cron schedules', () => {
+  it('parses standard 5-field cron expressions including steps and ranges', () => {
+    const parsed = parseCronExpr('*/15 9-17 * * 1-5');
+    expect(parsed).not.toBeNull();
+    expect(parsed?.minutes.has(0)).toBe(true);
+    expect(parsed?.minutes.has(45)).toBe(true);
+    expect(parsed?.hours.has(9)).toBe(true);
+    expect(parsed?.hours.has(18)).toBe(false);
+    expect(parsed?.dows.has(1)).toBe(true);
+    expect(parsed?.dows.has(0)).toBe(false);
+  });
+
+  it('rejects malformed cron expressions', () => {
+    expect(parseCronExpr('0 9 * *')).toBeNull();
+    expect(parseCronExpr('60 9 * * *')).toBeNull();
+    expect(parseCronExpr('invalid')).toBeNull();
+  });
+
+  it('computes the next local fire time for a 5-field cron job', () => {
+    // Friday 2026-06-05 10:00 local -> next "0 9 * * 1-5" is Monday 2026-06-08 09:00 local.
+    const after = new Date(2026, 5, 5, 10, 0, 0, 0).getTime();
+    const next = computeNextRunAt(baseJob({ scheduleType: 'cron', cronExpr: '0 9 * * 1-5' }), after);
+    expect(next).not.toBeNull();
+    const d = new Date(next!);
+    expect(d.getDay()).toBe(1);
+    expect(d.getHours()).toBe(9);
+    expect(d.getMinutes()).toBe(0);
   });
 });
 

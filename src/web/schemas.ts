@@ -8,6 +8,7 @@
  */
 
 import { z } from 'zod';
+import { parseCronExpr } from '../cron/cron-time.js';
 import { SAFE_PATH_PATTERN, isSafePushEndpoint } from '../utils/index.js';
 import { isValidWebviewUrl } from './webview-proxy.js';
 import { isBlockedWebviewUrl } from './webview-egress-policy.js';
@@ -2139,12 +2140,13 @@ const CronJobBaseSchema = z.object({
     .optional(),
   promptFilePath: safePathSchema.optional(),
   inputMode: z.enum(['paste', 'typed']),
-  scheduleType: z.enum(['once', 'interval', 'daily', 'weekly']),
+  scheduleType: z.enum(['once', 'interval', 'daily', 'weekly', 'cron']),
   runAt: z.number().int().positive().optional(),
   intervalMinutes: z.number().int().min(1).max(525600).optional(),
   dailyTime: hhmmSchema.optional(),
   weeklyDays: z.array(z.number().int().min(0).max(6)).min(1).max(7).optional(),
   weeklyTime: hhmmSchema.optional(),
+  cronExpr: z.string().trim().min(9).max(120).optional(),
   enabled: z.boolean(),
   notes: z.string().max(2000).optional(),
   concurrencyPolicy: z.enum(['warn_only', 'skip_if_same_agent_running']),
@@ -2172,6 +2174,9 @@ function refineCronJob(val: z.infer<typeof CronJobBaseSchema>, ctx: z.Refinement
   }
   if (val.scheduleType === 'weekly' && (!val.weeklyTime || !val.weeklyDays?.length)) {
     add('weeklyDays and weeklyTime are required for a weekly schedule', 'weeklyTime');
+  }
+  if (val.scheduleType === 'cron' && !parseCronExpr(val.cronExpr)) {
+    add('cronExpr must be a valid 5-field cron expression (e.g. "0 9 * * 1-5")', 'cronExpr');
   }
 }
 

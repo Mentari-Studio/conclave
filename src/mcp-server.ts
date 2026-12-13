@@ -803,6 +803,11 @@ const AGENT_TOOL_DEFINITIONS: ToolDefinition[] = [
         },
         prompt: { type: 'string', minLength: 1, maxLength: 4000 },
         caseName: { type: 'string', maxLength: 100 },
+        workingDir: {
+          type: 'string',
+          maxLength: 500,
+          description: 'Absolute working directory (optional if caseName set)',
+        },
         mode: { type: 'string', maxLength: 20, description: 'CLI id (default: claude)' },
         enabled: { type: 'boolean', description: 'Default true' },
       },
@@ -862,7 +867,10 @@ const AGENT_TOOL_DEFINITIONS: ToolDefinition[] = [
       'List pending or recent structured inter-session messages delivered to your own Conclave session inbox for coordination.',
     inputSchema: {
       type: 'object',
-      properties: { status: { type: 'string', enum: ['pending', 'all'] } },
+      properties: {
+        status: { type: 'string', enum: ['pending', 'all'] },
+        wait_ms: { type: 'integer', minimum: 0, maximum: 600000, description: 'Optional long-poll wait in ms' },
+      },
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -908,6 +916,111 @@ const AGENT_TOOL_DEFINITIONS: ToolDefinition[] = [
       required: ['caseName', 'worktree'],
       additionalProperties: false,
     },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: 'worktree_create',
+    title: 'Create a parallel git worktree',
+    description:
+      'Create a new isolated git worktree and branch inside a Conclave case folder (automatically applies conclave.yaml shared paths and setup hooks).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        caseName: { type: 'string', minLength: 1, maxLength: 100 },
+        name: { type: 'string', minLength: 1, maxLength: 80, description: 'Worktree slug (e.g. fix-auth)' },
+        base: { type: 'string', maxLength: 120, description: 'Optional base ref/commit (default HEAD)' },
+      },
+      required: ['caseName', 'name'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  },
+  {
+    name: 'worktree_merge',
+    title: 'Merge a managed git worktree',
+    description:
+      'Merge a clean managed git worktree branch back into the main checkout branch, optionally cleaning up the worktree folder and branch.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        caseName: { type: 'string', minLength: 1, maxLength: 100 },
+        worktree: { type: 'string', minLength: 1, maxLength: 100 },
+        cleanup: { type: 'boolean', description: 'Remove worktree and merged branch after merge (default true)' },
+      },
+      required: ['caseName', 'worktree'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  },
+  {
+    name: 'channel_history',
+    title: 'Read workspace channel history',
+    description:
+      'Read recent messages from a workspace chat channel so you have full context before acting or replying.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        workspaceId: { type: 'string', minLength: 1, maxLength: 80 },
+        channel: { type: 'string', minLength: 1, maxLength: 80, description: 'Channel id (e.g. general, tasks)' },
+        limit: { type: 'integer', minimum: 1, maximum: 50, description: 'Max recent messages (default 20)' },
+      },
+      required: ['workspaceId', 'channel'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: 'meeting_list',
+    title: 'List workspace meetings',
+    description: 'List past and active workspace meetings with their topics, participants, and summaries.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        workspaceId: { type: 'string', minLength: 1, maxLength: 80 },
+      },
+      required: ['workspaceId'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: 'learn_skill',
+    title: 'Distill a reusable skill from text or session',
+    description:
+      'Trigger Conclave skill learning to distill a draft reusable SKILL.md from pasted technical notes or a completed sessionId.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', minLength: 20, maxLength: 20000 },
+        sessionId: { type: 'string', maxLength: 100 },
+        hint: { type: 'string', maxLength: 200, description: 'Optional skill focus hint' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  },
+  {
+    name: 'canvas_render',
+    title: 'Publish an interactive HTML canvas preview',
+    description:
+      'Turn an .html file you wrote inside your workspace into a live sandboxed Conclave canvas URL (/html-view/...) that the user can open interactively.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', minLength: 1, maxLength: 500, description: 'Path to .html file in workspace' },
+        workspaceId: { type: 'string', maxLength: 80, description: 'Optional workspace id instead of current session' },
+      },
+      required: ['path'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  },
+  {
+    name: 'dream_view',
+    title: 'Read agent Dream Diary',
+    description:
+      'Read your recent 3-phase memory consolidation Dream Diary entries (themes, promoted facts, and user-style insights).',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   // ── Blocking human decision gate (Orca-style ask_user) ──
@@ -1645,7 +1758,7 @@ export function createToolRunner(deps: ToolRunnerDeps) {
     async cron_list(_args, signal) {
       const res = await call({ method: 'GET', path: '/api/cron/jobs' }, signal);
       ensureOk(res);
-      const data = res.json?.data;
+      const data = res.json?.data ?? res.json;
       return structuredResult(
         Array.isArray(data) ? { items: data, count: data.length } : ((data ?? {}) as Record<string, unknown>)
       );
@@ -1655,18 +1768,37 @@ export function createToolRunner(deps: ToolRunnerDeps) {
       const schedule = readString(args, 'schedule', { required: true, max: 100 })!;
       const prompt = readString(args, 'prompt', { required: true, max: 4000 })!;
       const caseName = readString(args, 'caseName', { max: 100 });
+      let workingDir = readString(args, 'workingDir', { max: 500 });
       const mode = readString(args, 'mode', { max: 20 }) ?? 'claude';
       const enabled = args.enabled !== false;
+      if (!workingDir) {
+        const casesRes = await call({ method: 'GET', path: '/api/cases' }, signal);
+        if (casesRes.status >= 200 && casesRes.status < 300) {
+          const list = (casesRes.json?.data ?? casesRes.json) as Array<{ name?: string; path?: string }> | undefined;
+          if (Array.isArray(list)) {
+            const match = caseName ? list.find((c) => c.name === caseName) : list[0];
+            if (match?.path) workingDir = match.path;
+          }
+        }
+      }
+      if (!workingDir) {
+        throw new ToolError('cron_create requires workingDir or an existing caseName on the Conclave host.');
+      }
       const body = {
         name,
-        schedule,
-        prompt,
+        agentType: mode,
+        workingDir,
+        promptMode: 'inline_text',
+        promptText: prompt.replace(/[\r\n]+/g, ' ').trim(),
+        inputMode: 'paste',
+        scheduleType: 'cron',
+        cronExpr: schedule.trim(),
+        concurrencyPolicy: 'skip_if_same_agent_running',
         enabled,
-        target: { kind: 'new-session', mode, ...(caseName ? { caseName } : {}) },
       };
       const res = await call({ method: 'POST', path: '/api/cron/jobs', body }, signal);
       ensureOk(res);
-      return structuredResult((res.json?.data ?? {}) as Record<string, unknown>);
+      return structuredResult((res.json?.data ?? res.json ?? {}) as Record<string, unknown>);
     },
     async cron_delete(args, signal) {
       const id = readString(args, 'id', { required: true, max: 80 })!;
@@ -1681,17 +1813,18 @@ export function createToolRunner(deps: ToolRunnerDeps) {
         signal
       );
       ensureOk(res);
-      return structuredResult((res.json?.data ?? {}) as Record<string, unknown>);
+      return structuredResult((res.json?.data ?? res.json ?? {}) as Record<string, unknown>);
     },
     async inbox_post(args, signal) {
       const sid = readString(args, 'sessionId', { required: true, max: 80 })!;
       const bodyText = readString(args, 'body', { required: true, max: 4000 })!;
       const kind = readString(args, 'kind', { max: 20 }) ?? 'note';
+      const text = kind && kind !== 'note' ? `[${kind}] ${bodyText}` : bodyText;
       const res = await call(
         {
           method: 'POST',
           path: `/api/sessions/${encodeURIComponent(sid)}/inbox`,
-          body: { body: bodyText, kind, fromSessionId: config.selfId },
+          body: { text },
         },
         signal
       );
@@ -1700,11 +1833,15 @@ export function createToolRunner(deps: ToolRunnerDeps) {
     },
     async inbox_read(args, signal) {
       if (!config.selfId) throw new ToolError('inbox_read works only inside a Conclave session.');
-      const status = readString(args, 'status', { max: 20 }) ?? 'pending';
+      const waitMs =
+        typeof args.wait_ms === 'number' && Number.isFinite(args.wait_ms)
+          ? Math.max(0, Math.floor(args.wait_ms))
+          : undefined;
+      const query = waitMs !== undefined ? `?wait=${waitMs}` : '';
       const res = await call(
         {
           method: 'GET',
-          path: `/api/sessions/${encodeURIComponent(config.selfId)}/inbox?status=${encodeURIComponent(status)}`,
+          path: `/api/sessions/${encodeURIComponent(config.selfId)}/inbox${query}`,
         },
         signal
       );
@@ -1720,8 +1857,8 @@ export function createToolRunner(deps: ToolRunnerDeps) {
       const res = await call(
         {
           method: 'POST',
-          path: `/api/sessions/${encodeURIComponent(config.selfId)}/inbox/${encodeURIComponent(mid)}/ack`,
-          body: {},
+          path: `/api/sessions/${encodeURIComponent(config.selfId)}/inbox/ack`,
+          body: { ids: [mid] },
         },
         signal
       );
@@ -1746,6 +1883,95 @@ export function createToolRunner(deps: ToolRunnerDeps) {
       );
       ensureOk(res);
       return structuredResult((res.json?.data ?? {}) as Record<string, unknown>);
+    },
+    async worktree_create(args, signal) {
+      const caseName = readString(args, 'caseName', { required: true, max: 100 })!;
+      const name = readString(args, 'name', { required: true, max: 80 })!;
+      const base = readString(args, 'base', { max: 120 });
+      const res = await call(
+        {
+          method: 'POST',
+          path: `/api/cases/${encodeURIComponent(caseName)}/worktrees`,
+          body: { name, ...(base ? { base } : {}) },
+        },
+        signal
+      );
+      ensureOk(res);
+      return structuredResult((res.json?.data ?? {}) as Record<string, unknown>);
+    },
+    async worktree_merge(args, signal) {
+      const caseName = readString(args, 'caseName', { required: true, max: 100 })!;
+      const worktree = readString(args, 'worktree', { required: true, max: 100 })!;
+      const cleanup = args.cleanup !== false;
+      const res = await call(
+        {
+          method: 'POST',
+          path: `/api/cases/${encodeURIComponent(caseName)}/worktrees/${encodeURIComponent(worktree)}/merge`,
+          body: { cleanup },
+        },
+        signal
+      );
+      ensureOk(res);
+      return structuredResult((res.json?.data ?? {}) as Record<string, unknown>);
+    },
+    async channel_history(args, signal) {
+      const workspaceId = readString(args, 'workspaceId', { required: true, max: 80 })!;
+      const channel = readString(args, 'channel', { required: true, max: 80 })!;
+      const limit = readInt(args, 'limit', 20, 1, 50);
+      const res = await call(
+        {
+          method: 'GET',
+          path: `/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(channel)}/messages?limit=${limit}`,
+        },
+        signal
+      );
+      ensureOk(res);
+      const data = res.json?.data ?? res.json;
+      return structuredResult(
+        Array.isArray(data) ? { messages: data, count: data.length } : ((data ?? {}) as Record<string, unknown>)
+      );
+    },
+    async meeting_list(args, signal) {
+      const workspaceId = readString(args, 'workspaceId', { required: true, max: 80 })!;
+      const res = await call(
+        { method: 'GET', path: `/api/workspaces/${encodeURIComponent(workspaceId)}/meetings` },
+        signal
+      );
+      ensureOk(res);
+      const data = res.json?.data ?? res.json;
+      return structuredResult(
+        Array.isArray(data) ? { meetings: data, count: data.length } : ((data ?? {}) as Record<string, unknown>)
+      );
+    },
+    async learn_skill(args, signal) {
+      const text = readString(args, 'text', { max: 20000 });
+      const sessionId = readString(args, 'sessionId', { max: 100 });
+      const hint = readString(args, 'hint', { max: 200 });
+      if (!text && !sessionId) throw new ToolError('learn_skill requires either text or sessionId.');
+      return agentCall(
+        {
+          method: 'POST',
+          path: '/api/agents/self/learn',
+          body: { ...(text ? { text } : {}), ...(sessionId ? { sessionId } : {}), ...(hint ? { hint } : {}) },
+        },
+        signal
+      );
+    },
+    async canvas_render(args, signal) {
+      const filePath = readString(args, 'path', { required: true, max: 500 })!;
+      const workspaceId = readString(args, 'workspaceId', { max: 80 });
+      if (!workspaceId && !config.selfId) {
+        throw new ToolError('canvas_render requires workspaceId or running inside a Conclave session.');
+      }
+      const routePath = workspaceId
+        ? `/api/workspaces/${encodeURIComponent(workspaceId)}/html-view`
+        : `/api/sessions/${encodeURIComponent(config.selfId!)}/html-view`;
+      const res = await call({ method: 'POST', path: routePath, body: { path: filePath } }, signal);
+      ensureOk(res);
+      return structuredResult((res.json?.data ?? {}) as Record<string, unknown>);
+    },
+    async dream_view(_args, signal) {
+      return agentCall({ method: 'GET', path: '/api/agents/self/dreams' }, signal);
     },
     async ask_user(args, signal) {
       if (!config.selfId) throw new ToolError('ask_user works only inside a Conclave session.');

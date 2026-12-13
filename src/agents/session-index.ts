@@ -13,14 +13,17 @@
  * readers here when a review alone is not enough.
  */
 
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import fs from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { dataPath } from '../config/instance.js';
 import { claudeProjectsDir } from '../utils/claude-transcript.js';
 import { claudeProjectDirName } from '../case-rename.js';
 import { type AgentSessionEntry, sessionsOfAgent } from './agent-store.js';
-import { readMemory } from './memory-store.js';
+import { appendDailyNote, readMemory } from './memory-store.js';
+import { withoutSensitive } from './sensitive-data.js';
 import { redactSecrets } from './text-safety.js';
 
 export const RETENTION_DAYS = 90;
@@ -139,7 +142,9 @@ export async function indexMemoryDocs(agentId: string, caseName?: string): Promi
   for (const sc of scopes) {
     const mem = await readMemory(sc.target, agentId, sc.caseName).catch(() => undefined);
     const body = (mem?.entries ?? []).map((e) => e.text).join('\n');
-    const sig = body.length;
+    // Content hash (53-bit safe integer) so same-length edits always trigger re-indexing.
+    const digest = createHash('sha256').update(body).digest();
+    const sig = digest.readUInt32BE(0) * 0x200000 + (digest.readUInt32BE(4) >>> 11);
     const seen = d.prepare('SELECT mtimeMs FROM indexed WHERE sessionId = ?').get(sc.key);
     if (seen && Number(seen.mtimeMs) === sig) continue;
     const redacted = body ? redactSecrets(body) : '';
@@ -161,9 +166,32 @@ export async function indexMemoryDocs(agentId: string, caseName?: string): Promi
   }
 }
 
+async function findTranscriptFile(s: AgentSessionEntry & { sessionId: string }): Promise<string | undefined> {
+  if (s.workingDir) {
+    const claudeFile = join(claudeProjectsDir(), claudeProjectDirName(s.workingDir), `${s.sessionId}.jsonl`);
+    if (await fs.stat(claudeFile).catch(() => undefined)) return claudeFile;
+  }
+  // Codex rollouts live under $CODEX_HOME/sessions/YYYY/MM/DD/*<sessionId>*.jsonl
+  if (s.mode === 'codex') {
+    const codexHome = process.env.CODEX_HOME || join(homedir(), '.codex');
+    const started = new Date(s.startedAt || Date.now());
+    const dayDir = join(
+      codexHome,
+      'sessions',
+      String(started.getFullYear()),
+      String(started.getMonth() + 1).padStart(2, '0'),
+      String(started.getDate()).padStart(2, '0')
+    );
+    const files = await fs.readdir(dayDir).catch(() => [] as string[]);
+    const match = files.find((f) => f.endsWith('.jsonl') && f.includes(s.sessionId));
+    if (match) return join(dayDir, match);
+  }
+  return undefined;
+}
+
 async function indexTranscript(agentId: string, s: AgentSessionEntry & { sessionId: string }): Promise<void> {
-  if (!s.workingDir) return;
-  const file = join(claudeProjectsDir(), claudeProjectDirName(s.workingDir), `${s.sessionId}.jsonl`);
+  const file = await findTranscriptFile(s);
+  if (!file) return;
   const st = await fs.stat(file).catch(() => undefined);
   if (!st) return;
   const d = open();
@@ -191,11 +219,30 @@ export function addSummary(
   text: string,
   opts: { caseName?: string; pinned?: boolean } = {}
 ): void {
+  const clean = redactSecrets(text.trim());
   open()
     .prepare(
       "INSERT INTO docs(agentId, sessionId, kind, caseName, createdAt, pinned, text) VALUES (?, ?, 'summary', ?, ?, ?, ?)"
     )
-    .run(agentId, sessionId, opts.caseName ?? null, Date.now(), opts.pinned ? 1 : 0, redactSecrets(text.trim()));
+    .run(agentId, sessionId, opts.caseName ?? null, Date.now(), opts.pinned ? 1 : 0, clean);
+  void appendDailyNote(agentId, clean).catch(() => undefined);
+}
+
+/** Read recent episodic summaries stored in `agents.db` for background consolidation / dreaming. */
+export function recentSummaries(
+  agentId: string,
+  limit = 30
+): Array<{ text: string; createdAt: number; caseName?: string }> {
+  const rows = open()
+    .prepare(
+      "SELECT text, createdAt, caseName FROM docs WHERE agentId = ? AND kind = 'summary' ORDER BY createdAt DESC LIMIT ?"
+    )
+    .all(agentId, Math.min(Math.max(limit, 1), 100));
+  return rows.map((r) => ({
+    text: String(r.text),
+    createdAt: Number(r.createdAt),
+    ...(r.caseName ? { caseName: String(r.caseName) } : {}),
+  }));
 }
 
 export function pruneSummaries(now = Date.now(), days = RETENTION_DAYS): number {
@@ -259,6 +306,7 @@ export async function recallRelevantContext(
   opts: { caseName?: string; limit?: number } = {}
 ): Promise<string[]> {
   if (!query || query.trim().length < 6) return [];
-  const hits = await searchAgentSessions(agentId, query, opts.limit ?? 3, opts.caseName).catch(() => []);
+  const rawHits = await searchAgentSessions(agentId, query, opts.limit ?? 3, opts.caseName).catch(() => []);
+  const hits = await withoutSensitive(rawHits, opts.caseName).catch(() => rawHits);
   return hits.map((h) => `[${h.kind}] ${h.snippet.replace(/\s+/g, ' ').trim()}`);
 }

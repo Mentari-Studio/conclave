@@ -33,7 +33,7 @@ import {
   writeSkillReference,
 } from '../../agents/skill-store.js';
 import { type LearnSource, learnSkill, runCurator } from '../../agents/learning.js';
-import { readSkillsShLink } from '../../agents/skills-sh.js';
+import { readSkillsShLink, searchSkillHub } from '../../agents/skills-sh.js';
 import { assertStaysHere } from '../../agents/sensitive-data.js';
 import { getErrorMessage } from '../../types.js';
 import { agentErrorReply, agentGate } from './agent-routes.js';
@@ -242,6 +242,12 @@ export function registerAgentSkillRoutes(app: FastifyInstance): void {
     } catch (err) {
       return agentErrorReply(reply, err);
     }
+  });
+
+  // Searchable Skill Hub catalog (ClawHub / skills.sh browser).
+  app.get<{ Querystring: { q?: string } }>('/api/skills/hub', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    return { success: true, data: searchSkillHub(req.query.q ?? '') };
   });
 
   // Skill Workshop governance (OpenClaw 2.0): proposals/drafts, safety blocks, rollback history, stale >30d skills.

@@ -59,6 +59,12 @@
 import { spawn } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import { homedir } from 'node:os';
+import {
+  linkSharedWorktreePaths,
+  readRepoConfig,
+  runWorktreeHook,
+  unlinkSharedWorktreePaths,
+} from './config/repo-config.js';
 import { join, resolve, sep } from 'node:path';
 import { gitNonInteractiveEnv, isSafeGitRef, sanitizeGitOutput } from './git-clone.js';
 import { isInsideAny, isUnrelatedAncestor } from './git-workspace-status.js';
@@ -855,6 +861,16 @@ export async function createCaseWorktree(
       if (/already exists/i.test(text)) return fail('ALREADY_EXISTS', `git refused: ${text}`, text);
       return gitFailure(add, 'creating the worktree');
     }
+    const warnings: string[] = excluded.warning ? [excluded.warning] : [];
+    const repoCfg = await readRepoConfig(repo.repoRoot).catch(() => null);
+    if (repoCfg?.worktree.sharedPaths.length) {
+      const linked = await linkSharedWorktreePaths(repo.repoRoot, target, repoCfg.worktree.sharedPaths);
+      warnings.push(...linked.warnings);
+    }
+    if (repoCfg?.worktree.setup) {
+      const hook = await runWorktreeHook(repoCfg.worktree.setup, target);
+      if (!hook.ok && hook.warning) warnings.push(hook.warning);
+    }
     return {
       ok: true,
       worktree: {
@@ -864,7 +880,7 @@ export async function createCaseWorktree(
         base,
         head,
         excludeAdded: excluded.added,
-        warnings: excluded.warning ? [excluded.warning] : [],
+        warnings,
       },
     };
   });
@@ -922,6 +938,15 @@ export async function removeCaseWorktree(
         'CONFLICT',
         `Worktree "${req.name}" is locked${found.worktree.lockReason ? ` (${found.worktree.lockReason})` : ''}. Unlock it with git first.`
       );
+    }
+    if (!found.missing) {
+      const repoCfg = await readRepoConfig(repo.repoRoot).catch(() => null);
+      if (repoCfg?.worktree.teardown) {
+        await runWorktreeHook(repoCfg.worktree.teardown, found.path).catch(() => undefined);
+      }
+      if (repoCfg?.worktree.sharedPaths.length) {
+        await unlinkSharedWorktreePaths(found.path, repoCfg.worktree.sharedPaths).catch(() => undefined);
+      }
     }
     const removed = await git(repo.repoRoot, ['worktree', 'remove', '--', found.path], {
       timeoutMs: WORKTREE_REMOVE_TIMEOUT_MS,

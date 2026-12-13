@@ -4,7 +4,7 @@
  * Health (Doctor), Agent MCP Access, Memory Dreaming & Search, Skill Workshop, and Workspace
  * Verification / Worktree Diff-Merge / Team Topologies.
  */
-import { html, useEffect, useState } from './vendor/htm-preact-standalone-3.1.1.js';
+import { html, useEffect, useRef, useState } from './vendor/htm-preact-standalone-3.1.1.js';
 import { api, errorText } from './api.js';
 import { ActionStatus, actionRequest, LoadStatus, usePageAction } from './page-controls.js';
 import { subscribe } from './events.js';
@@ -41,17 +41,21 @@ export function DecisionGatesBanner({ workspaceId = '' }) {
   const action = usePageAction();
 
   useEffect(() => {
-    const off1 = subscribe('decision:pending', reload);
-    const off2 = subscribe('decision:answered', reload);
+    const off1 = subscribe('approval:pending', reload);
+    const off2 = subscribe('approval:resolved', reload);
+    const off3 = subscribe('decision:pending', reload);
+    const off4 = subscribe('decision:answered', reload);
     const t = setInterval(reload, 8000);
     return () => {
       off1();
       off2();
+      off3();
+      off4();
       clearInterval(t);
     };
   }, [path]);
 
-  const items = Array.isArray(data?.decisions) ? data.decisions : [];
+  const items = Array.isArray(data) ? data : Array.isArray(data?.decisions) ? data.decisions : [];
   if (!items.length) return null;
 
   const respond = (id, answer) =>
@@ -136,19 +140,97 @@ export function CronSettings() {
   const [jobsRes, reloadJobs, err] = useFetch('api/cron/jobs');
   const [runsRes, reloadRuns] = useFetch('api/cron/runs');
   const [cases] = useFetch('api/cases');
+  const [hbRes, reloadHb] = useFetch('api/heartbeat');
+  const [hooksRes, reloadHooks] = useFetch('api/lifecycle-hooks');
   const action = usePageAction();
   const [name, setName] = useState('');
   const [schedule, setSchedule] = useState('0 9 * * 1-5');
   const [prompt, setPrompt] = useState('');
   const [caseName, setCaseName] = useState('');
   const [cli, setCli] = useState('claude');
+  // Heartbeat state
+  const [hbEnabled, setHbEnabled] = useState(false);
+  const [hbMins, setHbMins] = useState('30');
+  // Lifecycle hook form
+  const [hkName, setHkName] = useState('');
+  const [hkEvent, setHkEvent] = useState('task:done');
+  const [hkKind, setHkKind] = useState('webhook');
+  const [hkTarget, setHkTarget] = useState('');
+
+  useEffect(() => {
+    if (!hbRes?.config) return;
+    setHbEnabled(!!hbRes.config.enabled);
+    setHbMins(String(hbRes.config.intervalMinutes ?? 30));
+  }, [hbRes]);
+
+  const hooks = Array.isArray(hooksRes) ? hooksRes : [];
+
+  const saveHeartbeat = (e) => {
+    e.preventDefault();
+    void action.run('Saving heartbeat…', async () => {
+      await actionRequest('api/heartbeat', {
+        method: 'PUT',
+        body: { enabled: hbEnabled, intervalMinutes: Math.max(5, Math.min(1440, Number(hbMins) || 30)) },
+      });
+      await reloadHb();
+      return 'Heartbeat settings saved.';
+    });
+  };
+
+  const runHeartbeatNow = () =>
+    action.run('Running heartbeat check…', async () => {
+      const r = await actionRequest('api/heartbeat/run', { method: 'POST', body: {} }, 'Heartbeat failed.');
+      await reloadHb();
+      const rep = r.json?.data;
+      return rep?.status === 'HEARTBEAT_OK'
+        ? 'HEARTBEAT_OK — all quiet.'
+        : `Heartbeat found ${rep?.findings?.length ?? 0} actionable item(s).`;
+    });
+
+  const runPaBriefNow = () =>
+    action.run('Generating workspace PA briefs…', async () => {
+      const r = await actionRequest('api/agents/pa-brief', { method: 'POST', body: {} }, 'PA brief failed.');
+      const count = Array.isArray(r.json?.data) ? r.json.data.length : 0;
+      return count ? `Posted PA brief to ${count} workspace(s).` : 'No workspaces with #general found.';
+    });
+
+  const addHook = (e) => {
+    e.preventDefault();
+    if (!hkName.trim() || !hkTarget.trim()) return;
+    void action.run('Adding lifecycle hook…', async () => {
+      await actionRequest(
+        'api/lifecycle-hooks',
+        { method: 'POST', body: { name: hkName.trim(), event: hkEvent, kind: hkKind, target: hkTarget.trim() } },
+        'Check hook event and target URL/command.'
+      );
+      setHkName('');
+      setHkTarget('');
+      await reloadHooks();
+      return 'Lifecycle hook registered.';
+    });
+  };
+
+  const deleteHook = (id) =>
+    action.run('Removing hook…', async () => {
+      await actionRequest(`api/lifecycle-hooks/${enc(id)}`, { method: 'DELETE' });
+      await reloadHooks();
+      return 'Lifecycle hook removed.';
+    });
 
   const jobs = Array.isArray(jobsRes?.jobs) ? jobsRes.jobs : Array.isArray(jobsRes) ? jobsRes : [];
   const runs = Array.isArray(runsRes?.runs) ? runsRes.runs : Array.isArray(runsRes) ? runsRes : [];
+  const caseList = Array.isArray(cases) ? cases : [];
+  const jobNameById = new Map(jobs.map((j) => [j.id, j.name]));
 
   const createJob = (e) => {
     e.preventDefault();
     if (!name.trim() || !prompt.trim()) return;
+    const pickedCase = caseList.find((c) => c.name === caseName) ?? caseList[0];
+    const workingDir = pickedCase?.path || pickedCase?.workingDir || '';
+    if (!workingDir) {
+      action.fail('Create or link a project folder before adding a scheduled job.');
+      return;
+    }
     void action.run('Creating scheduled job…', async () => {
       await actionRequest(
         'api/cron/jobs',
@@ -156,14 +238,18 @@ export function CronSettings() {
           method: 'POST',
           body: {
             name: name.trim(),
-            schedule: { kind: 'cron', expr: schedule.trim() },
-            prompt: prompt.trim(),
-            ...(caseName ? { caseName } : {}),
-            mode: cli,
+            agentType: cli,
+            workingDir,
+            promptMode: 'inline_text',
+            promptText: prompt.trim().replace(/[\r\n]+/g, ' '),
+            inputMode: 'paste',
+            scheduleType: 'cron',
+            cronExpr: schedule.trim(),
+            concurrencyPolicy: 'skip_if_same_agent_running',
             enabled: true,
           },
         },
-        'Check the cron expression and prompt.'
+        'Check the 5-field cron expression (e.g. "0 9 * * 1-5") and single-line prompt.'
       );
       setName('');
       setPrompt('');
@@ -278,10 +364,13 @@ export function CronSettings() {
                     <span class=${'badge' + (j.enabled ? '' : ' warn')}>${j.enabled ? 'Enabled' : 'Paused'}</span>
                   </div>
                   <span class="meta mono"
-                    >${j.schedule?.expr ?? j.schedule?.everyMs ?? 'scheduled'} ·
-                    ${j.mode ?? 'claude'}${j.caseName ? ` · ${j.caseName}` : ''}</span
+                    >${j.cronExpr ??
+                    j.dailyTime ??
+                    j.weeklyTime ??
+                    (j.intervalMinutes ? `every ${j.intervalMinutes}m` : (j.scheduleType ?? 'scheduled'))}
+                    · ${j.agentType ?? j.mode ?? 'claude'}${j.workingDir ? ` · ${j.workingDir}` : ''}</span
                   >
-                  <p class="meta">${(j.prompt || '').slice(0, 180)}</p>
+                  <p class="meta">${(j.promptText || j.promptFilePath || j.prompt || '').slice(0, 180)}</p>
                   <div class="pg-actions">
                     <button
                       type="button"
@@ -311,7 +400,7 @@ export function CronSettings() {
           (r, i) =>
             html`<li key=${r.id ?? i} class="panel pg-row-between">
               <span class="grow">
-                <strong>${r.jobName || r.jobId}</strong>
+                <strong>${jobNameById.get(r.cronJobId) || r.sessionName || r.jobName || r.cronJobId || r.jobId}</strong>
                 <span class="meta block">${r.startedAt ? new Date(r.startedAt).toLocaleString() : ''}</span>
               </span>
               <span class=${'badge' + (r.status === 'error' ? ' warn' : '')}>${r.status || 'done'}</span>
@@ -319,6 +408,93 @@ export function CronSettings() {
         )}
       </ul>
     </section>`}
+
+    <section class="pg-box stack" aria-labelledby="hb-h">
+      <div class="pg-row-between">
+        <h2 id="hb-h">Proactive Heartbeat &amp; PA Briefs</h2>
+        <span class="badge">${hbRes?.lastReport?.status || (hbEnabled ? 'Armed' : 'Off')}</span>
+      </div>
+      <p class="hint">
+        Checks pending Decision Gates, failed tasks, and review items on a quiet interval (stays silent on
+        <code>HEARTBEAT_OK</code>). Also lets you trigger a workspace PA brief on demand.
+      </p>
+      <form class="pg-actions" onSubmit=${saveHeartbeat}>
+        <label class="pg-check">
+          <input type="checkbox" checked=${hbEnabled} onChange=${(e) => setHbEnabled(e.currentTarget.checked)} />
+          <span>Enable Heartbeat</span>
+        </label>
+        <div class="field inline">
+          <label for="hb-mins">Every (min)</label>
+          <input
+            id="hb-mins"
+            type="number"
+            min="5"
+            max="1440"
+            value=${hbMins}
+            onInput=${(e) => setHbMins(e.currentTarget.value)}
+          />
+        </div>
+        <button class="btn small primary" disabled=${!!action.busy}>Save</button>
+        <button type="button" class="btn small" disabled=${!!action.busy} onClick=${runHeartbeatNow}>
+          Run Heartbeat now
+        </button>
+        <button type="button" class="btn small" disabled=${!!action.busy} onClick=${runPaBriefNow}>
+          Post PA Brief
+        </button>
+      </form>
+    </section>
+
+    <section class="pg-box stack" aria-labelledby="hk-h">
+      <h2 id="hk-h">Extensible Lifecycle Hooks (${hooks.length})</h2>
+      <p class="hint">Trigger webhooks or shell commands automatically on task, decision, or session events.</p>
+      <form class="pg-actions" onSubmit=${addHook}>
+        <input
+          aria-label="Hook name"
+          placeholder="Notify CI"
+          value=${hkName}
+          onInput=${(e) => setHkName(e.currentTarget.value)}
+          required
+        />
+        <select aria-label="Hook event" value=${hkEvent} onChange=${(e) => setHkEvent(e.currentTarget.value)}>
+          <option value="task:done">task:done</option>
+          <option value="task:failed">task:failed</option>
+          <option value="task:review">task:review</option>
+          <option value="decision:created">decision:created</option>
+          <option value="session:ended">session:ended</option>
+        </select>
+        <select aria-label="Hook kind" value=${hkKind} onChange=${(e) => setHkKind(e.currentTarget.value)}>
+          <option value="webhook">Webhook URL</option>
+          <option value="command">Shell Command</option>
+        </select>
+        <input
+          class="grow mono"
+          aria-label="Hook target"
+          placeholder=${hkKind === 'webhook'
+            ? 'https://example.com/hook'
+            : 'echo "$CONCLAVE_HOOK_EVENT" >> /tmp/hooks.log'}
+          value=${hkTarget}
+          onInput=${(e) => setHkTarget(e.currentTarget.value)}
+          required
+        />
+        <button class="btn small primary" disabled=${!!action.busy}>Add hook</button>
+      </form>
+      ${hooks.length > 0 &&
+      html`<ul class="list">
+        ${hooks.map(
+          (h) =>
+            html`<li key=${h.id} class="panel pg-row-between">
+              <span class="grow">
+                <strong>${h.name}</strong> <span class="badge mono">${h.event}</span>
+                <span class="badge">${h.kind}</span>
+                <span class="meta block mono">${h.target}</span>
+              </span>
+              <button type="button" class="btn small" disabled=${!!action.busy} onClick=${() => deleteHook(h.id)}>
+                Delete
+              </button>
+            </li>`
+        )}
+      </ul>`}
+    </section>
   </div>`;
 }
 
@@ -328,10 +504,42 @@ export function CronSettings() {
 
 export function ChannelsSettings() {
   const [tg, reloadTg] = useFetch('api/messaging/telegram');
+  const [sl, reloadSl] = useFetch('api/messaging/slack');
   const [dc, reloadDc] = useFetch('api/discord');
   const [wh, reloadWh] = useFetch('api/webhook');
   const [wss] = useFetch('api/workspaces');
   const action = usePageAction();
+
+  // Slack form state
+  const [slEnabled, setSlEnabled] = useState(false);
+  const [slToken, setSlToken] = useState('');
+  const [slChannel, setSlChannel] = useState('');
+  const [slScope, setSlScope] = useState('attention');
+
+  useEffect(() => {
+    if (!sl?.config) return;
+    setSlEnabled(!!sl.config.enabled);
+    setSlChannel(sl.config.channelId ?? '');
+    setSlScope(sl.config.scope ?? 'attention');
+  }, [sl]);
+
+  const saveSlack = (e) => {
+    e.preventDefault();
+    void action.run('Saving Slack gateway…', async () => {
+      await actionRequest('api/messaging/slack', {
+        method: 'PUT',
+        body: {
+          enabled: slEnabled,
+          token: slToken.trim() ? slToken.trim() : '__KEEP__',
+          channelId: slChannel.trim(),
+          scope: slScope,
+        },
+      });
+      setSlToken('');
+      await reloadSl();
+      return 'Slack gateway saved.';
+    });
+  };
 
   // Telegram form state
   const [tgEnabled, setTgEnabled] = useState(false);
@@ -373,8 +581,8 @@ export function ChannelsSettings() {
   useEffect(() => {
     if (!wh) return;
     setWhEnabled(!!wh.enabled);
-    setWhUrl(wh.url ?? '');
-    setWhFormat(wh.format ?? 'generic');
+    setWhUrl('');
+    setWhFormat(wh.kind ?? 'generic');
   }, [wh]);
 
   const saveTelegram = (e) => {
@@ -420,10 +628,13 @@ export function ChannelsSettings() {
   const saveWebhook = (e) => {
     e.preventDefault();
     void action.run('Saving webhook…', async () => {
+      const body = { enabled: whEnabled, kind: whFormat };
+      if (whUrl.trim()) body.url = whUrl.trim();
       await actionRequest('api/webhook', {
         method: 'PUT',
-        body: { enabled: whEnabled, url: whUrl.trim(), format: whFormat },
+        body,
       });
+      setWhUrl('');
       await reloadWh();
       return 'Webhook saved.';
     });
@@ -572,7 +783,7 @@ export function ChannelsSettings() {
             <input
               id="wh-url"
               type="url"
-              placeholder="https://ntfy.sh/my-topic"
+              placeholder=${wh?.hasUrl ? wh.urlMasked || 'Saved (leave blank to keep)' : 'https://ntfy.sh/my-topic'}
               value=${whUrl}
               onInput=${(e) => setWhUrl(e.currentTarget.value)}
             />
@@ -604,6 +815,69 @@ export function ChannelsSettings() {
         </div>
       </form>
     </section>
+
+    <section class="pg-box stack" aria-labelledby="ch-sl-h">
+      <div class="pg-row-between">
+        <h2 id="ch-sl-h">Slack Bot Gateway</h2>
+        <span class=${'badge' + (sl?.status?.connected ? '' : ' warn')}>
+          ${sl?.status?.connected ? 'Connected' : sl?.config?.enabled ? 'Idle' : 'Off'}
+        </span>
+      </div>
+      <p class="hint">
+        Deliver approvals, task outcomes, and Heartbeat alerts to a Slack channel using a Bot OAuth token (encrypted at
+        rest).
+      </p>
+      <form class="stack" onSubmit=${saveSlack}>
+        <label class="pg-check">
+          <input type="checkbox" checked=${slEnabled} onChange=${(e) => setSlEnabled(e.currentTarget.checked)} />
+          <span>Enable Slack alerts</span>
+        </label>
+        <div class="pg-actions">
+          <div class="field grow">
+            <label for="sl-tok">Bot Token (xoxb-…)</label>
+            <input
+              id="sl-tok"
+              type="password"
+              placeholder=${sl?.config?.hasToken ? 'Saved (leave blank to keep)' : 'xoxb-…'}
+              value=${slToken}
+              onInput=${(e) => setSlToken(e.currentTarget.value)}
+            />
+          </div>
+          <div class="field">
+            <label for="sl-ch">Channel ID</label>
+            <input
+              id="sl-ch"
+              class="mono"
+              placeholder="C0123456789"
+              value=${slChannel}
+              onInput=${(e) => setSlChannel(e.currentTarget.value)}
+            />
+          </div>
+          <div class="field">
+            <label for="sl-sc">Alert scope</label>
+            <select id="sl-sc" value=${slScope} onChange=${(e) => setSlScope(e.currentTarget.value)}>
+              <option value="attention">Attention &amp; approvals</option>
+              <option value="all">All events</option>
+            </select>
+          </div>
+        </div>
+        <div class="pg-actions">
+          <button class="btn primary" disabled=${!!action.busy}>Save Slack</button>
+          <button
+            type="button"
+            class="btn"
+            disabled=${!!action.busy}
+            onClick=${() =>
+              action.run('Sending Slack test…', async () => {
+                await actionRequest('api/messaging/slack/test', { method: 'POST' }, 'Slack test failed.');
+                return 'Slack test message sent.';
+              })}
+          >
+            Send test
+          </button>
+        </div>
+      </form>
+    </section>
   </div>`;
 }
 
@@ -613,13 +887,22 @@ export function ChannelsSettings() {
 
 export function McpIntegrationsSettings() {
   const [catalog, reloadCatalog] = useFetch('api/mcp-catalog');
-  const [syncPreview, reloadSync] = useFetch('api/mcp-sync');
+  const [settings, reloadSettings] = useFetch('api/settings');
+  const syncEnabled = settings?.mcpSyncEnabled === true;
+  const [syncPreview, reloadSync] = useFetch(syncEnabled ? 'api/mcp-sync' : null, [syncEnabled]);
   const [mcpInfo] = useFetch('api/mcp/info');
   const action = usePageAction();
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [transport, setTransport] = useState('http');
   const [authHeader, setAuthHeader] = useState('');
+
+  const toggleSyncEnabled = (enabled) =>
+    action.run(enabled ? 'Enabling Cross-CLI MCP sync…' : 'Disabling Cross-CLI MCP sync…', async () => {
+      await actionRequest('api/settings', { method: 'PUT', body: { mcpSyncEnabled: enabled } });
+      await reloadSettings();
+      return enabled ? 'Cross-CLI MCP sync enabled.' : 'Cross-CLI MCP sync disabled.';
+    });
 
   const servers = Array.isArray(catalog?.servers) ? catalog.servers : Array.isArray(catalog) ? catalog : [];
 
@@ -738,10 +1021,19 @@ export function McpIntegrationsSettings() {
     <section class="pg-box stack" aria-labelledby="mcp-sync-h">
       <div class="pg-row-between">
         <h2 id="mcp-sync-h">Cross-CLI MCP Sync</h2>
-        <button type="button" class="btn small primary" disabled=${!!action.busy} onClick=${applySync}>
+        <button type="button" class="btn small primary" disabled=${!!action.busy || !syncEnabled} onClick=${applySync}>
           Sync installed CLIs
         </button>
       </div>
+      <label class="pg-check">
+        <input
+          type="checkbox"
+          checked=${syncEnabled}
+          disabled=${!!action.busy}
+          onChange=${(e) => toggleSyncEnabled(e.currentTarget.checked)}
+        />
+        <span>Allow Conclave to update other CLIs' user MCP config files</span>
+      </label>
       <p class="hint">
         Keeps MCP tool servers mirrored across Claude Code, Codex, Gemini CLI, OpenCode, and Copilot CLI.
       </p>
@@ -931,9 +1223,13 @@ export function LearningToolsPanel({ agent }) {
   const [q, setQ] = useState('');
   const [hits, setHits] = useState(null);
   const [dreams, reloadDreams] = useFetch(agent ? `api/agents/${enc(agent.id)}/dreams` : null, [agent?.id]);
+  const [cases] = useFetch('api/cases');
+  const [seedCase, setSeedCase] = useState('');
   const action = usePageAction();
 
   if (!agent) return null;
+  const caseList = Array.isArray(cases) ? cases : [];
+  const chosenCase = seedCase || caseList[0]?.name || '';
 
   const runSearch = (e) => {
     e.preventDefault();
@@ -955,19 +1251,24 @@ export function LearningToolsPanel({ agent }) {
     });
 
   const runCurate = () =>
-    action.run('Curating memory & skills…', async () => {
+    action.run('Queueing memory & skill curator…', async () => {
       await actionRequest(`api/agents/${enc(agent.id)}/curate`, { method: 'POST' }, 'Curator failed.');
       await reloadDreams();
-      return 'Curator finished.';
+      return 'Curator queued in background.';
     });
 
   const runSeed = () =>
-    action.run('Seeding memory from workspace…', async () => {
-      await actionRequest(`api/agents/${enc(agent.id)}/seed`, { method: 'POST', body: {} }, 'Seed failed.');
-      return 'Seeded agent memory from project context.';
+    action.run(`Seeding memory from ${chosenCase || 'repo'}…`, async () => {
+      if (!chosenCase) throw new Error('Select a project folder to seed from first.');
+      await actionRequest(
+        `api/agents/${enc(agent.id)}/seed`,
+        { method: 'POST', body: { caseName: chosenCase } },
+        'Seed failed.'
+      );
+      return `Seeded agent memory from "${chosenCase}".`;
     });
 
-  const entries = Array.isArray(dreams?.entries) ? dreams.entries : [];
+  const entries = Array.isArray(dreams) ? dreams : Array.isArray(dreams?.entries) ? dreams.entries : [];
 
   return html`<div class="stack">
     <section class="pg-box stack" aria-labelledby="mem-search-h">
@@ -978,7 +1279,17 @@ export function LearningToolsPanel({ agent }) {
             Run Dreaming
           </button>
           <button type="button" class="btn small" disabled=${!!action.busy} onClick=${runCurate}>Curate now</button>
-          <button type="button" class="btn small" disabled=${!!action.busy} onClick=${runSeed}>Seed from repo</button>
+          ${caseList.length > 0 &&
+          html`<select
+            aria-label="Folder to seed from"
+            value=${chosenCase}
+            onChange=${(e) => setSeedCase(e.currentTarget.value)}
+          >
+            ${caseList.map((c) => html`<option key=${c.name} value=${c.name}>${c.name}</option>`)}
+          </select>`}
+          <button type="button" class="btn small" disabled=${!!action.busy || !chosenCase} onClick=${runSeed}>
+            Seed from repo
+          </button>
         </div>
       </div>
       <form class="pg-actions" onSubmit=${runSearch}>
@@ -1035,10 +1346,31 @@ export function SkillWorkshopPanel({ agents, onReload }) {
   const [selected, setSelected] = useState(agents?.[0]?.id ?? '');
   const agentId = selected || agents?.[0]?.id || '';
   const [workshop, reload] = useFetch(agentId ? `api/agents/${enc(agentId)}/skills/workshop` : null, [agentId]);
+  const [hubQuery, setHubQuery] = useState('');
+  const [hubItems] = useFetch(`api/skills/hub?q=${enc(hubQuery)}`, [hubQuery]);
   const action = usePageAction();
 
   if (!agents?.length) return null;
   const stale = Array.isArray(workshop?.stale) ? workshop.stale : [];
+  const proposals = Array.isArray(workshop?.proposals) ? workshop.proposals : [];
+  const hubList = Array.isArray(hubItems) ? hubItems : [];
+  const counts = workshop?.counts ?? {};
+  const activeCount = counts.active ?? workshop?.active ?? 0;
+  const draftCount = counts.draft ?? workshop?.draft ?? 0;
+  const archivedCount = counts.archived ?? 0;
+  const totalCount = workshop?.total ?? activeCount + draftCount + archivedCount;
+
+  const installHubSkill = (item) =>
+    action.run(`Installing ${item.name}…`, async () => {
+      await actionRequest(
+        `api/agents/${enc(agentId)}/skills/import-link`,
+        { method: 'POST', body: { url: item.link } },
+        `Could not import "${item.name}" from skills.sh.`
+      );
+      await reload();
+      if (onReload) await onReload();
+      return `Installed "${item.name}" into agent as draft/active skill.`;
+    });
 
   const archiveStale = () =>
     action.run('Archiving stale skills…', async () => {
@@ -1067,9 +1399,60 @@ export function SkillWorkshopPanel({ agents, onReload }) {
     </div>
     <p class="meta">
       ${workshop
-        ? `Total: ${workshop.total ?? 0} · Active: ${workshop.active ?? 0} · Drafts: ${workshop.draft ?? 0} · Stale (>30d unpinned): ${stale.length}`
+        ? `Total: ${totalCount} · Active: ${activeCount} · Drafts: ${draftCount} · Archived: ${archivedCount} · Stale (>30d unpinned): ${stale.length}`
         : 'Checking skill health…'}
     </p>
+    ${proposals.length > 0 &&
+    html`<ul class="list">
+      ${proposals.slice(0, 6).map(
+        (p) =>
+          html`<li key=${p.name} class="panel pg-row-between">
+            <span><strong>${p.name}</strong> <span class="meta">${p.description || ''}</span></span>
+            <span class="badge warn">Draft</span>
+          </li>`
+      )}
+    </ul>`}
+    ${stale.length > 0 &&
+    html`<ul class="list">
+      ${stale.slice(0, 6).map(
+        (s) =>
+          html`<li key=${s.name} class="panel pg-row-between">
+            <span><strong>${s.name}</strong> <span class="meta">Unused &gt;30d</span></span>
+            <span class="badge">Stale</span>
+          </li>`
+      )}
+    </ul>`}
+    <div class="stack">
+      <div class="pg-row-between">
+        <strong>Skill Hub (Browse &amp; Install)</strong>
+        <input
+          aria-label="Search Skill Hub"
+          placeholder="Search skills (react, debug, tdd)…"
+          value=${hubQuery}
+          onInput=${(e) => setHubQuery(e.currentTarget.value)}
+        />
+      </div>
+      ${hubList.length > 0 &&
+      html`<ul class="list">
+        ${hubList.slice(0, 6).map(
+          (item) =>
+            html`<li key=${item.slug} class="panel pg-row-between">
+              <span class="grow">
+                <strong>${item.name}</strong> <span class="badge">${item.category}</span>
+                <span class="meta block">${item.summary}</span>
+              </span>
+              <button
+                type="button"
+                class="btn small primary"
+                disabled=${!!action.busy}
+                onClick=${() => installHubSkill(item)}
+              >
+                Install
+              </button>
+            </li>`
+        )}
+      </ul>`}
+    </div>
     <${ActionStatus} action=${action} />
   </section>`;
 }
@@ -1078,20 +1461,241 @@ export function SkillWorkshopPanel({ agents, onReload }) {
 // 10. Workspace Settings: Verify Recipe, Worktree Diff/Merge & Team Topologies
 // ─────────────────────────────────────────────────────────────────────────────
 
+function parseDiffLines(diffText) {
+  const lines = String(diffText || '').split('\n');
+  let curFile = '';
+  return lines.map((text, idx) => {
+    if (text.startsWith('+++ b/')) curFile = text.slice(6).trim();
+    else if (text.startsWith('diff --git ')) {
+      const m = / b\/(.+)$/.exec(text);
+      if (m) curFile = m[1].trim();
+    }
+    return { idx: idx + 1, file: curFile, text };
+  });
+}
+
+function cssSelectorFor(el) {
+  if (!el || el.nodeType !== 1) return '';
+  if (el.id) return `#${el.id}`;
+  const parts = [];
+  let cur = el;
+  for (let depth = 0; cur && cur.nodeType === 1 && depth < 4; depth++) {
+    let part = cur.tagName.toLowerCase();
+    const cls = typeof cur.className === 'string' ? cur.className.trim().split(/\s+/).filter(Boolean).slice(0, 2) : [];
+    if (cls.length) part += '.' + cls.join('.');
+    parts.unshift(part);
+    cur = cur.parentElement;
+  }
+  return parts.join(' > ');
+}
+
 export function WorkspaceV2Panels({ ws }) {
   const [recipeRes, reloadRecipe] = useFetch(ws ? `api/workspaces/${enc(ws.id)}/verify-recipe` : null, [ws?.id]);
   const [wtRes, reloadWt] = useFetch(ws?.caseName ? `api/cases/${enc(ws.caseName)}/worktrees` : null, [ws?.caseName]);
+  const [repoCfg] = useFetch(ws?.caseName ? `api/cases/${enc(ws.caseName)}/repo-config` : null, [ws?.caseName]);
+  const [wvRes, reloadWv] = useFetch('api/webviews');
   const [topoRes] = useFetch('api/topologies');
   const [cmd, setCmd] = useState('');
+  const [newWtName, setNewWtName] = useState('');
   const [diffView, setDiffView] = useState(null);
+  const [selectedLine, setSelectedLine] = useState(null);
+  const [noteDraft, setNoteDraft] = useState('');
+  const [annotations, setAnnotations] = useState([]);
+  // Live Preview & Design Mode
+  const [wvName, setWvName] = useState('');
+  const [wvUrl, setWvUrl] = useState('');
+  const [activeFrame, setActiveFrame] = useState(null);
+  const [designMode, setDesignMode] = useState(false);
+  const [pickedEl, setPickedEl] = useState(null);
+  const [designNote, setDesignNote] = useState('');
+  const frameRef = useRef(null);
   const action = usePageAction();
 
   useEffect(() => {
     if (recipeRes) setCmd(recipeRes.command ?? '');
   }, [recipeRes]);
 
-  const worktrees = Array.isArray(wtRes?.worktrees) ? wtRes.worktrees : Array.isArray(wtRes) ? wtRes : [];
-  const topologies = Array.isArray(topoRes?.topologies) ? topoRes.topologies : [];
+  useEffect(() => {
+    if (!designMode || !activeFrame?.embedUrl) return;
+    const iframe = frameRef.current;
+    if (!iframe) return;
+    let cleanup = () => {};
+    const bind = () => {
+      try {
+        const doc = iframe.contentDocument;
+        if (!doc) return;
+        let lastHover = null;
+        let prevOutline = '';
+        const onOver = (ev) => {
+          const target = ev.target;
+          if (!target || target === lastHover) return;
+          if (lastHover) lastHover.style.outline = prevOutline;
+          lastHover = target;
+          prevOutline = target.style.outline || '';
+          target.style.outline = '2px dashed Highlight';
+        };
+        const onClick = (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          const el = ev.target;
+          if (!el || el.nodeType !== 1) return;
+          const rect = el.getBoundingClientRect();
+          const cs = doc.defaultView?.getComputedStyle(el);
+          setPickedEl({
+            selector: cssSelectorFor(el),
+            tag: el.tagName.toLowerCase(),
+            rect: `${Math.round(rect.width)}x${Math.round(rect.height)} @ (${Math.round(rect.left)},${Math.round(rect.top)})`,
+            styles: cs
+              ? `display:${cs.display}; font:${cs.fontSize} ${cs.fontFamily.split(',')[0]}; color:${cs.color}; bg:${cs.backgroundColor}; padding:${cs.padding}; margin:${cs.margin}`
+              : '',
+            html: String(el.outerHTML || '').slice(0, 500),
+          });
+          setDesignMode(false);
+        };
+        doc.addEventListener('mouseover', onOver, true);
+        doc.addEventListener('click', onClick, true);
+        cleanup = () => {
+          if (lastHover) lastHover.style.outline = prevOutline;
+          doc.removeEventListener('mouseover', onOver, true);
+          doc.removeEventListener('click', onClick, true);
+        };
+      } catch {
+        /* cross-origin frame cannot be inspected directly */
+      }
+    };
+    bind();
+    iframe.addEventListener('load', bind);
+    return () => {
+      iframe.removeEventListener('load', bind);
+      cleanup();
+    };
+  }, [designMode, activeFrame?.embedUrl]);
+
+  const allWorktrees = Array.isArray(wtRes?.worktrees) ? wtRes.worktrees : Array.isArray(wtRes) ? wtRes : [];
+  const worktrees = allWorktrees.filter((w) => w.managed === true);
+  const webviews = Array.isArray(wvRes?.webviews) ? wvRes.webviews : [];
+  const topologies = Array.isArray(topoRes) ? topoRes : Array.isArray(topoRes?.topologies) ? topoRes.topologies : [];
+
+  const createWorktree = (e) => {
+    e.preventDefault();
+    const clean = newWtName.trim();
+    if (!clean || !ws?.caseName) return;
+    void action.run(`Creating worktree ${clean}…`, async () => {
+      await actionRequest(
+        `api/cases/${enc(ws.caseName)}/worktrees`,
+        { method: 'POST', body: { name: clean } },
+        'Could not create worktree.'
+      );
+      setNewWtName('');
+      await reloadWt();
+      return `Created worktree "${clean}".`;
+    });
+  };
+
+  const removeWorktree = (wtName) =>
+    action.run(`Removing worktree ${wtName}…`, async () => {
+      await actionRequest(
+        `api/cases/${enc(ws.caseName)}/worktrees/${enc(wtName)}?deleteBranch=true`,
+        { method: 'DELETE' },
+        'Could not remove worktree (check for active sessions or uncommitted changes).'
+      );
+      if (diffView?.name === wtName) setDiffView(null);
+      await reloadWt();
+      return `Removed worktree "${wtName}".`;
+    });
+
+  const sendAnnotations = () =>
+    action.run('Sending diff annotations to workspace…', async () => {
+      if (!annotations.length || !diffView) return '';
+      const lines = annotations.map(
+        (a) => `- ${a.file ? `\`${a.file}\`` : `line ${a.idx}`} (\`${a.code.trim().slice(0, 80)}\`): ${a.comment}`
+      );
+      const leadMention = ws.lead ? `@${ws.lead} ` : '';
+      const text = `${leadMention}Diff review annotations for worktree \`${diffView.name}\`:\n${lines.join('\n')}`;
+      await actionRequest(
+        `api/workspaces/${enc(ws.id)}/channels/general/messages`,
+        { method: 'POST', body: { text } },
+        'Could not send annotations.'
+      );
+      setAnnotations([]);
+      setSelectedLine(null);
+      setNoteDraft('');
+      return 'Sent diff annotations to #general.';
+    });
+
+  const addWebview = (e) => {
+    e.preventDefault();
+    if (!wvName.trim() || !wvUrl.trim()) return;
+    void action.run('Adding preview tab…', async () => {
+      await actionRequest(
+        'api/webviews',
+        { method: 'POST', body: { name: wvName.trim(), url: wvUrl.trim(), embedMode: 'proxy', trusted: true } },
+        'Enter a valid http(s) URL (e.g. http://127.0.0.1:5173).'
+      );
+      setWvName('');
+      setWvUrl('');
+      await reloadWv();
+      return 'Preview saved.';
+    });
+  };
+
+  const openWebview = (wv) =>
+    action.run(`Opening ${wv.name}…`, async () => {
+      const r = await api(`api/webviews/${enc(wv.id)}/open`, { method: 'POST', body: {} });
+      if (!r.ok) throw new Error(errorText(r, 'Could not open preview.'));
+      const d = unwrap(r);
+      setActiveFrame({ id: wv.id, name: wv.name, embedUrl: d?.embedUrl || wv.url });
+      setPickedEl(null);
+      return '';
+    });
+
+  const deleteWebview = (wv) =>
+    action.run(`Removing ${wv.name}…`, async () => {
+      await actionRequest(`api/webviews/${enc(wv.id)}`, { method: 'DELETE' });
+      if (activeFrame?.id === wv.id) setActiveFrame(null);
+      await reloadWv();
+      return `Removed "${wv.name}".`;
+    });
+
+  const sendDesignCapture = (e) => {
+    e.preventDefault();
+    if (!pickedEl) return;
+    void action.run('Sending Design Mode capture to agent…', async () => {
+      const leadMention = ws.lead ? `@${ws.lead} ` : '';
+      const note = designNote.trim() || 'Inspect and improve this UI element.';
+      const text = [
+        `${leadMention}[Design Mode · ${activeFrame?.name || 'Preview'}] ${note}`,
+        `Selector: \`${pickedEl.selector}\` (${pickedEl.rect})`,
+        pickedEl.styles ? `Styles: ${pickedEl.styles}` : '',
+        '```html',
+        pickedEl.html,
+        '```',
+      ]
+        .filter(Boolean)
+        .join('\n');
+      await actionRequest(
+        `api/workspaces/${enc(ws.id)}/channels/general/messages`,
+        { method: 'POST', body: { text } },
+        'Could not post Design Mode capture.'
+      );
+      setPickedEl(null);
+      setDesignNote('');
+      return 'Sent UI element capture to #general.';
+    });
+  };
+
+  const applyTopology = (topo) =>
+    action.run(`Applying ${topo.name}…`, async () => {
+      const r = await actionRequest(
+        `api/workspaces/${enc(ws.id)}/apply-topology`,
+        { method: 'POST', body: { topologyId: topo.id, setVerify: true } },
+        'Could not apply topology.'
+      );
+      await reloadRecipe();
+      const d = r.json?.data ?? {};
+      const count = Array.isArray(d.attached) ? d.attached.length : topo.members.length;
+      return `Applied "${topo.name}" (${count} agent(s) wired to this workspace).`;
+    });
 
   const saveVerify = (e) => {
     e.preventDefault();
@@ -1154,8 +1758,27 @@ export function WorkspaceV2Panels({ ws }) {
     <section class="panel stack" aria-labelledby="ws-wt-h">
       <div class="pg-row-between">
         <h2 id="ws-wt-h">Parallel Git Worktrees (${worktrees.length})</h2>
-        <button type="button" class="btn small" onClick=${reloadWt}>Refresh</button>
+        <div class="pg-actions">
+          ${repoCfg &&
+          html`<span class="badge mono" title="Loaded declarative repo config"
+            >${repoCfg.sourceFile}${repoCfg.worktree?.sharedPaths?.length
+              ? ` · ${repoCfg.worktree.sharedPaths.length} shared`
+              : ''}</span
+          >`}
+          <button type="button" class="btn small" onClick=${reloadWt}>Refresh</button>
+        </div>
       </div>
+      ${ws?.caseName &&
+      html`<form class="pg-actions" onSubmit=${createWorktree}>
+        <input
+          class="grow mono"
+          aria-label="New worktree name"
+          placeholder="feature-auth"
+          value=${newWtName}
+          onInput=${(e) => setNewWtName(e.currentTarget.value)}
+        />
+        <button class="btn small primary" disabled=${!!action.busy || !newWtName.trim()}>Create worktree</button>
+      </form>`}
       ${worktrees.length === 0
         ? html`<p class="hint">No active worker worktrees for this repository.</p>`
         : html`<ul class="list">
@@ -1171,7 +1794,11 @@ export function WorkspaceV2Panels({ ws }) {
                     type="button"
                     class="btn small"
                     disabled=${!!action.busy}
-                    onClick=${() => inspectDiff(wtName)}
+                    onClick=${() => {
+                      setAnnotations([]);
+                      setSelectedLine(null);
+                      void inspectDiff(wtName);
+                    }}
                   >
                     Review diff
                   </button>
@@ -1183,6 +1810,14 @@ export function WorkspaceV2Panels({ ws }) {
                   >
                     Merge & cleanup
                   </button>
+                  <button
+                    type="button"
+                    class="btn small"
+                    disabled=${!!action.busy}
+                    onClick=${() => removeWorktree(wtName)}
+                  >
+                    Delete
+                  </button>
                 </div>
               </li>`;
             })}
@@ -1190,10 +1825,173 @@ export function WorkspaceV2Panels({ ws }) {
       ${diffView &&
       html`<div class="pg-box stack">
         <div class="pg-row-between">
-          <strong class="mono">Diff: ${diffView.name} (${diffView.commitsAhead ?? 0} commits ahead)</strong>
-          <button type="button" class="btn small" onClick=${() => setDiffView(null)}>Close</button>
+          <strong class="mono"
+            >Diff: ${diffView.name}
+            (${Array.isArray(diffView.commits) ? diffView.commits.length : (diffView.commitsAhead ?? 0)} commits
+            ahead)</strong
+          >
+          <div class="pg-actions">
+            ${annotations.length > 0 &&
+            html`<button type="button" class="btn small primary" disabled=${!!action.busy} onClick=${sendAnnotations}>
+              Send ${annotations.length} annotation(s) to agent
+            </button>`}
+            <button type="button" class="btn small" onClick=${() => setDiffView(null)}>Close</button>
+          </div>
         </div>
-        <pre class="mono">${(diffView.stat || '') + '\n' + (diffView.diff || 'No changes.')}</pre>
+        ${diffView.stat && html`<pre class="mono">${diffView.stat}</pre>`}
+        <p class="hint">Click any diff line below to drop an inline review annotation for the agent.</p>
+        <div class="stack" style=${{ maxHeight: '280px', overflow: 'auto' }}>
+          ${parseDiffLines(diffView.diff || 'No changes.')
+            .slice(0, 250)
+            .map(
+              (ln) =>
+                html`<button
+                  key=${ln.idx}
+                  type="button"
+                  class="btn small mono"
+                  style=${{
+                    textAlign: 'left',
+                    justifyContent: 'flex-start',
+                    whiteSpace: 'pre',
+                    overflow: 'hidden',
+                  }}
+                  onClick=${() => setSelectedLine(ln)}
+                >
+                  ${String(ln.idx).padStart(3, ' ')} | ${ln.text}
+                </button>`
+            )}
+        </div>
+        ${selectedLine &&
+        html`<form
+          class="pg-actions"
+          onSubmit=${(e) => {
+            e.preventDefault();
+            if (!noteDraft.trim()) return;
+            setAnnotations((prev) => [
+              ...prev,
+              { idx: selectedLine.idx, file: selectedLine.file, code: selectedLine.text, comment: noteDraft.trim() },
+            ]);
+            setNoteDraft('');
+            setSelectedLine(null);
+          }}
+        >
+          <input
+            class="grow"
+            aria-label="Diff annotation comment"
+            placeholder=${`Comment on ${selectedLine.file || 'line ' + selectedLine.idx}…`}
+            value=${noteDraft}
+            onInput=${(e) => setNoteDraft(e.currentTarget.value)}
+          />
+          <button class="btn small primary" disabled=${!noteDraft.trim()}>Add note</button>
+        </form>`}
+        ${annotations.length > 0 &&
+        html`<ul class="list">
+          ${annotations.map(
+            (a, i) =>
+              html`<li key=${i} class="panel pg-row-between">
+                <span class="meta"><strong>${a.file || `L${a.idx}`}:</strong> ${a.comment}</span>
+                <button
+                  type="button"
+                  class="btn small"
+                  onClick=${() => setAnnotations((prev) => prev.filter((_, idx) => idx !== i))}
+                >
+                  ×
+                </button>
+              </li>`
+          )}
+        </ul>`}
+      </div>`}
+    </section>
+
+    <section class="panel stack" aria-labelledby="ws-preview-h">
+      <div class="pg-row-between">
+        <h2 id="ws-preview-h">Live Preview &amp; Design Mode (${webviews.length})</h2>
+        ${activeFrame &&
+        html`<div class="pg-actions">
+          <button
+            type="button"
+            class=${'btn small' + (designMode ? ' primary' : '')}
+            onClick=${() => setDesignMode((v) => !v)}
+          >
+            ${designMode ? 'Picking element… (click in preview)' : 'Design Mode: Pick UI element'}
+          </button>
+          <button type="button" class="btn small" onClick=${() => setActiveFrame(null)}>Close preview</button>
+        </div>`}
+      </div>
+      <p class="hint">
+        Proxy a local dev server inside Conclave and toggle Design Mode to click UI elements and send their selector,
+        styles, and HTML directly to your agent.
+      </p>
+      <form class="pg-actions" onSubmit=${addWebview}>
+        <input
+          aria-label="Preview label"
+          placeholder="App Dev Server"
+          value=${wvName}
+          onInput=${(e) => setWvName(e.currentTarget.value)}
+        />
+        <input
+          class="grow mono"
+          type="url"
+          aria-label="Local server URL"
+          placeholder="http://127.0.0.1:5173"
+          value=${wvUrl}
+          onInput=${(e) => setWvUrl(e.currentTarget.value)}
+        />
+        <button class="btn small primary" disabled=${!!action.busy || !wvName.trim() || !wvUrl.trim()}>
+          Add preview
+        </button>
+      </form>
+      ${webviews.length > 0 &&
+      html`<ul class="list">
+        ${webviews.map(
+          (wv) =>
+            html`<li key=${wv.id} class="panel pg-row-between">
+              <span class="grow">
+                <strong>${wv.name}</strong>
+                <span class="meta block mono">${wv.url}</span>
+              </span>
+              <div class="pg-actions">
+                <button
+                  type="button"
+                  class="btn small primary"
+                  disabled=${!!action.busy}
+                  onClick=${() => openWebview(wv)}
+                >
+                  Open
+                </button>
+                <button type="button" class="btn small" disabled=${!!action.busy} onClick=${() => deleteWebview(wv)}>
+                  Remove
+                </button>
+              </div>
+            </li>`
+        )}
+      </ul>`}
+      ${activeFrame &&
+      html`<div class="stack">
+        <iframe
+          ref=${frameRef}
+          title=${activeFrame.name}
+          src=${activeFrame.embedUrl}
+          style=${{ width: '100%', height: '380px', border: '1px solid var(--ui-border)' }}
+        />
+        ${pickedEl &&
+        html`<form class="pg-box stack" onSubmit=${sendDesignCapture}>
+          <div class="pg-row-between">
+            <strong class="mono">Picked: ${pickedEl.selector} (${pickedEl.rect})</strong>
+            <button type="button" class="btn small" onClick=${() => setPickedEl(null)}>Clear</button>
+          </div>
+          ${pickedEl.styles && html`<span class="meta mono">${pickedEl.styles}</span>`}
+          <div class="pg-actions">
+            <input
+              class="grow"
+              aria-label="What should the agent change on this element?"
+              placeholder="Fix spacing, alignment, or color on this element…"
+              value=${designNote}
+              onInput=${(e) => setDesignNote(e.currentTarget.value)}
+            />
+            <button class="btn small primary" disabled=${!!action.busy}>Send to agent</button>
+          </div>
+        </form>`}
       </div>`}
     </section>
 
@@ -1207,7 +2005,17 @@ export function WorkspaceV2Panels({ ws }) {
             html`<li key=${t.id} class="panel stack">
               <div class="pg-row-between">
                 <strong>${t.name}</strong>
-                ${t.suggestedVerify && html`<span class="badge mono">${t.suggestedVerify}</span>`}
+                <div class="pg-actions">
+                  ${t.suggestedVerify && html`<span class="badge mono">${t.suggestedVerify}</span>`}
+                  <button
+                    type="button"
+                    class="btn small primary"
+                    disabled=${!!action.busy}
+                    onClick=${() => applyTopology(t)}
+                  >
+                    Apply preset
+                  </button>
+                </div>
               </div>
               <p class="meta">${t.tagline} — ${t.bestFor}</p>
               <span class="meta">Roles: ${t.members.map((m) => m.label).join(', ')}</span>

@@ -472,25 +472,158 @@ export function TaskBoardPage() {
   const [wss] = useApi('api/workspaces');
   const [ws, setWs] = useState('');
   const [active, setActive] = useState(null);
+  const [creating, setCreating] = useState(false);
+  const [toAgent, setToAgent] = useState('');
+  const [title, setTitle] = useState('');
+  const [brief, setBrief] = useState('');
+  const [taskCase, setTaskCase] = useState('');
+  const [useWorktree, setUseWorktree] = useState(true);
+  const [dependsOn, setDependsOn] = useState([]);
+  const [deadlineMin, setDeadlineMin] = useState('');
   const action = usePageAction();
   useEffect(() => subscribe('agent:task', reload), []);
-  const byCase = new Map((Array.isArray(wss) ? wss : []).map((w) => [w.caseName, w]));
+  const wsList = Array.isArray(wss) ? wss : [];
+  const agentList = Array.isArray(agents) ? agents : [];
+  const byCase = new Map(wsList.map((w) => [w.caseName, w]));
   const list = (Array.isArray(tasks) ? tasks : []).filter((t) => !ws || t.caseName === ws);
+  const openTasks = (Array.isArray(tasks) ? tasks : []).filter(
+    (t) => t.state === 'blocked' || t.state === 'queued' || t.state === 'running' || t.state === 'review'
+  );
+
+  const toggleDep = (id) => setDependsOn((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+
+  const createNewTask = (e) => {
+    e.preventDefault();
+    const target = toAgent || agentList[0]?.id || '';
+    if (!target || !title.trim() || !brief.trim()) return;
+    const chosenCase = taskCase || ws || wsList[0]?.caseName || '';
+    const deadline = Number(deadlineMin);
+    void action.run('Creating task…', async () => {
+      await actionRequest(
+        'api/tasks',
+        {
+          method: 'POST',
+          body: {
+            to: target,
+            title: title.trim(),
+            brief: brief.trim(),
+            ...(chosenCase ? { caseName: chosenCase } : {}),
+            ...(chosenCase && useWorktree ? { worktree: true } : {}),
+            ...(dependsOn.length ? { dependsOn } : {}),
+            ...(Number.isFinite(deadline) && deadline >= 1 ? { deadlineMinutes: Math.floor(deadline) } : {}),
+          },
+        },
+        'Check task fields and agent permissions.'
+      );
+      setTitle('');
+      setBrief('');
+      setDependsOn([]);
+      setCreating(false);
+      await reload();
+      return 'Task added to board.';
+    });
+  };
+
   return html`<main class="page wide">
     <${PageHead}
       title="Task board"
-      lead="Queued = waiting · Running = agent working · Needs you = check or retry. Open a card to view its #tasks thread."
+      lead="Blocked = waiting on DAG dependencies · Queued = waiting · Running = agent working · Needs you = check or retry."
     >
-      <div class="field inline">
-        <label for="tb-ws">Workspace</label>
-        <select id="tb-ws" value=${ws} onChange=${(e) => setWs(e.target.value)}>
-          <option value="">All workspaces</option>
-          ${(Array.isArray(wss) ? wss : []).map(
-            (w) => html`<option key=${w.id} value=${w.caseName}>${w.name}</option>`
-          )}
-        </select>
+      <div class="pg-actions">
+        <div class="field inline">
+          <label for="tb-ws">Workspace</label>
+          <select id="tb-ws" value=${ws} onChange=${(e) => setWs(e.target.value)}>
+            <option value="">All workspaces</option>
+            ${wsList.map((w) => html`<option key=${w.id} value=${w.caseName}>${w.name}</option>`)}
+          </select>
+        </div>
+        <button
+          type="button"
+          class="btn small primary"
+          onClick=${() => setCreating((v) => !v)}
+          disabled=${agentList.length === 0}
+        >
+          ${creating ? 'Cancel' : 'New task'}
+        </button>
       </div>
     <//>
+    ${creating &&
+    html`<section class="pg-box stack" aria-label="Create delegated task">
+      <h2>Create Task &amp; DAG Dependencies</h2>
+      <form class="stack" onSubmit=${createNewTask}>
+        <div class="pg-actions">
+          <div class="field">
+            <label for="nt-to">Assign to agent</label>
+            <select id="nt-to" value=${toAgent || agentList[0]?.id || ''} onChange=${(e) => setToAgent(e.target.value)}>
+              ${agentList.map((a) => html`<option key=${a.id} value=${a.id}>${a.name}</option>`)}
+            </select>
+          </div>
+          <div class="field">
+            <label for="nt-case">Workspace</label>
+            <select id="nt-case" value=${taskCase || ws} onChange=${(e) => setTaskCase(e.target.value)}>
+              <option value="">Default</option>
+              ${wsList.map((w) => html`<option key=${w.id} value=${w.caseName}>${w.name}</option>`)}
+            </select>
+          </div>
+          <div class="field">
+            <label for="nt-dl">Deadline (min)</label>
+            <input
+              id="nt-dl"
+              type="number"
+              min="1"
+              max="1440"
+              placeholder="60"
+              value=${deadlineMin}
+              onInput=${(e) => setDeadlineMin(e.currentTarget.value)}
+            />
+          </div>
+          <label class="pg-check">
+            <input type="checkbox" checked=${useWorktree} onChange=${(e) => setUseWorktree(e.currentTarget.checked)} />
+            <span>Isolated git worktree</span>
+          </label>
+        </div>
+        <div class="field">
+          <label for="nt-title">Title</label>
+          <input
+            id="nt-title"
+            placeholder="Implement OAuth refresh flow"
+            value=${title}
+            onInput=${(e) => setTitle(e.currentTarget.value)}
+            required
+          />
+        </div>
+        <div class="field">
+          <label for="nt-brief">Brief</label>
+          <textarea
+            id="nt-brief"
+            rows="3"
+            placeholder="Describe acceptance criteria, files to touch, and verification expected…"
+            value=${brief}
+            onInput=${(e) => setBrief(e.currentTarget.value)}
+            required
+          />
+        </div>
+        ${openTasks.length > 0 &&
+        html`<fieldset class="stack">
+          <legend class="meta">Wait for prerequisites (DAG dependsOn — optional)</legend>
+          <div class="pg-actions">
+            ${openTasks.slice(0, 10).map(
+              (ot) =>
+                html`<label key=${ot.id} class="pg-check">
+                  <input type="checkbox" checked=${dependsOn.includes(ot.id)} onChange=${() => toggleDep(ot.id)} />
+                  <span class="meta">${ot.title} (${ot.state})</span>
+                </label>`
+            )}
+          </div>
+        </fieldset>`}
+        <div class="pg-actions">
+          <button class="btn primary" disabled=${!!action.busy || !title.trim() || !brief.trim()}>
+            ${action.busy || 'Create task'}
+          </button>
+        </div>
+      </form>
+      <${ActionStatus} action=${action} />
+    </section>`}
     <${LoadStatus} value=${tasks} />
     ${Array.isArray(tasks) && tasks.length === 0
       ? html`<${Empty}
@@ -1135,7 +1268,10 @@ function AgentMemory({ a }) {
                   html`<span class="meta block"
                     >${typeof e.provenance === 'string'
                       ? e.provenance
-                      : [e.provenance.writer, e.provenance.at && ago(e.provenance.at)]
+                      : [
+                          e.provenance.writer,
+                          (e.provenance.time ?? e.provenance.at) && ago(e.provenance.time ?? e.provenance.at),
+                        ]
                           .filter(Boolean)
                           .join(' · ')}</span
                   >`}</span

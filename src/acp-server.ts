@@ -147,7 +147,6 @@ export function createAcpServer(opts: {
               {
                 workingDir: session.cwd,
                 mode: 'claude',
-                ...(session.agentId ? { agentId: session.agentId } : {}),
                 name: `ACP ${session.agentId || 'agent'}`,
               },
               controller.signal
@@ -158,6 +157,16 @@ export function createAcpServer(opts: {
               (typeof started.id === 'string' ? started.id : undefined);
             if (!createdId) {
               sendError(id, -32000, `Failed to start Conclave session (HTTP ${startRes.status})`);
+              return;
+            }
+            const bootRes = await api(
+              'POST',
+              `/api/sessions/${encodeURIComponent(createdId)}/interactive`,
+              {},
+              controller.signal
+            );
+            if (bootRes.status < 200 || bootRes.status >= 300) {
+              sendError(id, -32000, `Failed to boot Conclave session PTY (HTTP ${bootRes.status})`);
               return;
             }
             session.conclaveSessionId = createdId;
@@ -172,23 +181,40 @@ export function createAcpServer(opts: {
 
           const waitRes = await api(
             'GET',
-            `/api/sessions/${encodeURIComponent(session.conclaveSessionId)}/wait?timeout=45000`,
+            `/api/sessions/${encodeURIComponent(session.conclaveSessionId)}/wait?timeout=45000&fresh=1`,
             undefined,
             controller.signal
           );
-          const outRes = await api(
+          const lastRes = await api(
             'GET',
-            `/api/sessions/${encodeURIComponent(session.conclaveSessionId)}/terminal?tail=4000`,
+            `/api/sessions/${encodeURIComponent(session.conclaveSessionId)}/last-response`,
             undefined,
             controller.signal
-          );
-          const outBody = unwrap(outRes);
-          const rawText =
-            typeof outBody.output === 'string'
-              ? outBody.output
-              : typeof outBody.text === 'string'
-                ? outBody.text
-                : outRes.text || '';
+          ).catch(() => ({ status: 0, json: undefined, text: '' }));
+          const lastBody = lastRes.status >= 200 && lastRes.status < 300 ? unwrap(lastRes) : {};
+          let rawText =
+            typeof lastBody.text === 'string' && lastBody.text.trim()
+              ? lastBody.text
+              : typeof lastBody.response === 'string' && lastBody.response.trim()
+                ? lastBody.response
+                : '';
+          if (!rawText) {
+            const outRes = await api(
+              'GET',
+              `/api/sessions/${encodeURIComponent(session.conclaveSessionId)}/terminal?tail=4000`,
+              undefined,
+              controller.signal
+            );
+            const outBody = unwrap(outRes);
+            rawText =
+              typeof outBody.terminalBuffer === 'string'
+                ? outBody.terminalBuffer
+                : typeof outBody.output === 'string'
+                  ? outBody.output
+                  : typeof outBody.text === 'string'
+                    ? outBody.text
+                    : outRes.text || '';
+          }
           const text = rawText.trim() || 'Turn completed.';
 
           sendNotification('session/update', {
@@ -220,7 +246,7 @@ export function createAcpServer(opts: {
         const session = sessions.get(sessionId);
         if (session?.conclaveSessionId) {
           await api('POST', `/api/sessions/${encodeURIComponent(session.conclaveSessionId)}/input`, {
-            input: '\x03',
+            input: '\x1b',
           }).catch(() => {});
         }
         if (id !== undefined) sendResult(id, { ok: true });

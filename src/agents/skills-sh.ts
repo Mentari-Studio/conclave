@@ -98,3 +98,74 @@ export async function readSkillsShLink(link: string): Promise<{ files: Record<st
   );
   return { files, sourceUrl: `https://github.com/${owner}/${repo}/blob/${commit.sha}/${repoPath(manifest)}` };
 }
+
+export interface SkillHubItem {
+  slug: string;
+  name: string;
+  summary: string;
+  category: string;
+  link: string;
+  tags: string[];
+}
+
+/** Curated starter catalog for the in-app Skill Hub browser (agentskills.io / skills.sh compatible). */
+export const SKILL_HUB_CATALOG: readonly SkillHubItem[] = [
+  {
+    slug: 'find-skills',
+    name: 'Find Skills',
+    summary: 'Discover and evaluate community agent skills matching a workflow.',
+    category: 'Meta',
+    link: 'https://skills.sh/vercel-labs/skills/find-skills',
+    tags: ['discovery', 'skills', 'registry'],
+  },
+  {
+    slug: 'web-design-guidelines',
+    name: 'Web Design Guidelines',
+    summary: 'Audit frontend UI for accessibility, hierarchy, and web best practices.',
+    category: 'Frontend',
+    link: 'https://skills.sh/vercel-labs/agent-skills/web-design-guidelines',
+    tags: ['ui', 'css', 'accessibility', 'audit'],
+  },
+  {
+    slug: 'react-best-practices',
+    name: 'React Best Practices',
+    summary: 'Performance, state, and rendering guidelines for modern React apps.',
+    category: 'Frontend',
+    link: 'https://skills.sh/vercel-labs/agent-skills/vercel-react-best-practices',
+    tags: ['react', 'frontend', 'performance'],
+  },
+  {
+    slug: 'systematic-debugging',
+    name: 'Systematic Debugging',
+    summary: 'Root-cause reproduction, hypothesis ranking, and minimal regression fixes.',
+    category: 'Engineering',
+    link: 'https://skills.sh/obra/superpowers/systematic-debugging',
+    tags: ['debug', 'triage', 'testing'],
+  },
+  {
+    slug: 'test-driven-development',
+    name: 'Test-Driven Development',
+    summary: 'Write failing tests first, implement minimal pass, refactor safely.',
+    category: 'Engineering',
+    link: 'https://skills.sh/obra/superpowers/test-driven-development',
+    tags: ['tdd', 'tests', 'quality'],
+  },
+  {
+    slug: 'verification-before-completion',
+    name: 'Verification Before Completion',
+    summary: 'Run fresh verification commands and cite concrete evidence before claiming done.',
+    category: 'Quality',
+    link: 'https://skills.sh/obra/superpowers/verification-before-completion',
+    tags: ['verify', 'ci', 'evidence'],
+  },
+];
+
+export function searchSkillHub(query = ''): SkillHubItem[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [...SKILL_HUB_CATALOG];
+  const toks = q.split(/\s+/).filter(Boolean);
+  return SKILL_HUB_CATALOG.filter((item) => {
+    const hay = `${item.name} ${item.slug} ${item.summary} ${item.category} ${item.tags.join(' ')}`.toLowerCase();
+    return toks.every((t) => hay.includes(t));
+  });
+}

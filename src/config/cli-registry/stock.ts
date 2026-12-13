@@ -1072,7 +1072,10 @@ const GEMINI: CliEntry = {
     resumeAppend: { style: 'flag', flag: '--resume' },
   },
   env: {
-    exports: [{ name: 'COLORTERM', value: 'truecolor' }],
+    exports: [
+      { name: 'COLORTERM', value: 'truecolor' },
+      { name: 'GEMINI_CLI_SYSTEM_SETTINGS_PATH', value: { engine: 'agentMcpConfigFile' } },
+    ],
     unset: ['NO_COLOR'],
     tmuxSetenvKeys: [
       'GEMINI_API_KEY',

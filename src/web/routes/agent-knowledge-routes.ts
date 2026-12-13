@@ -309,7 +309,7 @@ export function registerAgentKnowledgeRoutes(app: FastifyInstance): void {
           .max(500)
           .parse(req.query.q ?? '');
         const limit = z.coerce.number().int().min(1).max(25).default(8).parse(req.query.limit);
-        const hits = await getMemoryProvider().search(c.agent.id, q, limit);
+        const hits = await getMemoryProvider().search(c.agent.id, q, limit, c.caseName);
         return { success: true, data: c.writer === 'agent' ? await withoutSensitive(hits, c.caseName) : hits };
       } catch (err) {
         return agentErrorReply(reply, err);

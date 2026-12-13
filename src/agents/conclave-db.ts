@@ -106,6 +106,8 @@ export type DocKind =
   | 'member-config'
   | 'member-session'
   | 'ticket'
+  | 'heartbeat'
+  | 'lifecycle-hooks'
   | 'user-prefs'
   | 'announcement'
   | 'scheduled-post'

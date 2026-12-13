@@ -22,6 +22,7 @@ export interface CronJobInput {
   dailyTime?: string;
   weeklyDays?: number[];
   weeklyTime?: string;
+  cronExpr?: string;
   enabled: boolean;
   notes?: string;
   concurrencyPolicy: ConcurrencyPolicy;

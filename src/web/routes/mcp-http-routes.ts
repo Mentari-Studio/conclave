@@ -7,6 +7,9 @@
  */
 import type { FastifyInstance } from 'fastify';
 import { createMcpServer, resolveMcpConfig } from '../../mcp-server.js';
+import { isMultiUserMode } from '../../config/multiuser.js';
+import { isAdmin } from '../route-helpers.js';
+import { AGENT_TOKEN_HEADER } from '../conclave-auth.js';
 
 export interface McpHttpRouteDeps {
   getLoopbackUrl: () => string;
@@ -36,6 +39,13 @@ export function registerMcpHttpRoutes(app: FastifyInstance, deps: McpHttpRouteDe
   });
 
   app.post('/api/mcp', async (req, reply) => {
+    if (isMultiUserMode() && !isAdmin(req)) {
+      return reply.code(403).send({
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32001, message: 'Admin access required for remote HTTP MCP in multi-user mode' },
+      });
+    }
     const payload = req.body;
     if (!payload || typeof payload !== 'object') {
       return reply.code(400).send({
@@ -46,11 +56,17 @@ export function registerMcpHttpRoutes(app: FastifyInstance, deps: McpHttpRouteDe
     }
 
     const responses: unknown[] = [];
-    const config = resolveMcpConfig({
+    const baseConfig = resolveMcpConfig({
       url: deps.getLoopbackUrl(),
       allowAnySession: true,
       version: deps.version,
     });
+    const sessionHeader = req.headers['x-conclave-parent-session'];
+    const tokenHeader = req.headers[AGENT_TOKEN_HEADER];
+    const selfId = typeof sessionHeader === 'string' && sessionHeader.trim() ? sessionHeader.trim() : baseConfig.selfId;
+    const agentToken =
+      typeof tokenHeader === 'string' && tokenHeader.trim() ? tokenHeader.trim() : baseConfig.agentToken;
+    const config = { ...baseConfig, ...(selfId ? { selfId } : {}), ...(agentToken ? { agentToken } : {}) };
     const server = createMcpServer({
       config,
       write: (msg) => {

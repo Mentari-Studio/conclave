@@ -21,7 +21,7 @@
  * @module tmux-manager
  */
 
-import { existingOpencodeMcpConfigPath } from './agents/snapshot.js';
+import { existingMcpConfigPath, existingOpencodeMcpConfigPath } from './agents/snapshot.js';
 import { loadSecurityPolicy } from './security/policy.js';
 import { buildScrubEnvUnsetCommand } from './security/env-scrubber.js';
 import { assertSafetyNetReady } from './security/audit.js';
@@ -2384,7 +2384,12 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
                       const f = existingOpencodeMcpConfigPath(sessionId);
                       return f === undefined ? undefined : shellescape(f);
                     })()
-                  : undefined;
+                  : item.value.engine === 'agentMcpConfigFile'
+                    ? (() => {
+                        const f = existingMcpConfigPath(sessionId);
+                        return f === undefined ? undefined : shellescape(f);
+                      })()
+                    : undefined;
       // A CLI stamping a per-pane originator (codex) is what lets the response viewer find
       // THIS pane's rollout exactly; without it, rollouts are matched by cwd+mtime and two
       // panes in the same directory bleed into each other.

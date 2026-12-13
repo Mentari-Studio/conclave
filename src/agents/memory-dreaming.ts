@@ -13,17 +13,20 @@
  */
 import fs from 'node:fs/promises';
 import { join } from 'node:path';
-import { agentDir, readJsonFile, writeFileAtomic } from './agent-store.js';
-import { cleanEntry, mutateMemory, readMemory } from './memory-store.js';
+import { agentDir, getAgent, readJsonFile, writeFileAtomic } from './agent-store.js';
+import { cleanEntry, mutateMemory, readMemory, readRecentDailyNotes } from './memory-store.js';
+import { recentSummaries } from './session-index.js';
 import { listTasks } from './task-store.js';
 
 export interface DreamEntry {
   at: number;
+  mode?: 'llm' | 'heuristic';
   lightCandidates: number;
   dedupedOut: number;
   remThemes: string[];
   promotedMemory: string[];
   promotedUserModel: string[];
+  prunedMemory?: string[];
   narrative: string;
 }
 
@@ -80,7 +83,7 @@ export function jaccardSimilarity(a: string, b: string): number {
 
 export interface DreamCandidate {
   text: string;
-  source: 'task' | 'memory';
+  source: 'task' | 'memory' | 'summary' | 'daily';
   createdAt: number;
   count: number;
   isUserPreference: boolean;
@@ -92,7 +95,7 @@ export interface DreamCandidate {
  * Keeps promotion strict so noise never pollutes `MEMORY.md` or `USER.md`.
  */
 export function runDreamPipeline(input: {
-  rawCandidates: Array<{ text: string; source: 'task' | 'memory'; createdAt: number }>;
+  rawCandidates: Array<{ text: string; source: 'task' | 'memory' | 'summary' | 'daily'; createdAt: number }>;
   existingMemory: string[];
   existingUser: string[];
   now?: number;
@@ -108,7 +111,12 @@ export function runDreamPipeline(input: {
   const existingAll = [...input.existingMemory, ...input.existingUser];
 
   // Phase 1: Light Sleep — normalize, skip already-remembered items, merge near-duplicates (>= 0.72 Jaccard).
-  const staged: Array<{ text: string; source: 'task' | 'memory'; createdAt: number; count: number }> = [];
+  const staged: Array<{
+    text: string;
+    source: 'task' | 'memory' | 'summary' | 'daily';
+    createdAt: number;
+    count: number;
+  }> = [];
   let dedupedOut = 0;
   for (const raw of input.rawCandidates) {
     const text = raw.text.replace(/\s+/g, ' ').trim().slice(0, 260);
@@ -187,66 +195,165 @@ export async function readDreamDiary(agentId: string): Promise<DreamEntry[]> {
   return Array.isArray(data) ? (data as DreamEntry[]) : [];
 }
 
+function buildDreamLlmPrompt(
+  candidates: Array<{ text: string; source: string }>,
+  existingMemory: string[],
+  existingUser: string[]
+): string {
+  return [
+    'You are performing 3-phase background memory consolidation ("Dreaming") for an AI agent.',
+    'Review the recent task outcomes, episodic summaries, and daily logs against existing MEMORY.md and USER.md.',
+    'Return ONLY a single JSON object with keys:',
+    '- "themes": string[] (up to 6 recurring engineering/domain themes)',
+    '- "promoteMemory": string[] (up to 3 concise durable technical facts not already in MEMORY.md, <=220 chars each)',
+    '- "promoteUser": string[] (up to 2 durable user communication/workflow preferences not in USER.md, <=220 chars each)',
+    '- "pruneMemory": string[] (exact substrings of obsolete/duplicate entries in MEMORY.md to remove, usually [])',
+    '- "narrative": string (1-2 sentence human-readable Dream Diary reflection)',
+    'Never invent facts, never include secrets, and keep arrays empty if nothing is truly durable.',
+    '',
+    'Existing MEMORY.md:',
+    existingMemory.length ? existingMemory.map((e) => `- ${e}`).join('\n') : '(empty)',
+    '',
+    'Existing USER.md:',
+    existingUser.length ? existingUser.map((e) => `- ${e}`).join('\n') : '(empty)',
+    '',
+    'Recent candidates:',
+    candidates
+      .slice(0, 35)
+      .map((c) => `- [${c.source}] ${c.text}`)
+      .join('\n'),
+  ].join('\n');
+}
+
 /** Run a full 3-phase Dreaming consolidation sweep for one agent and update its Dream Diary. */
-export async function dreamAgent(agentId: string, now = Date.now()): Promise<DreamEntry> {
-  const [mem, userMem, tasks] = await Promise.all([
+export async function dreamAgent(
+  agentId: string,
+  now = Date.now(),
+  opts: { useLlm?: boolean } = {}
+): Promise<DreamEntry> {
+  const [mem, userMem, tasks, dailyNotes, agent] = await Promise.all([
     readMemory('memory', agentId).catch(() => ({ entries: [] as Array<{ text: string }> })),
     readMemory('user', agentId).catch(() => ({ entries: [] as Array<{ text: string }> })),
     listTasks().catch(() => []),
+    readRecentDailyNotes(agentId, 7).catch(() => []),
+    getAgent(agentId).catch(() => undefined),
   ]);
+  const summaries = recentSummaries(agentId, 25);
 
   const recentTasks = tasks
     .filter((t) => (t.to === agentId || t.from === agentId) && t.state === 'done' && t.result?.summary)
-    .slice(0, 40);
+    .slice(0, 30);
 
-  const rawCandidates = recentTasks.map((t) => ({
-    text: `${t.title}: ${t.result!.summary}`.slice(0, 260),
-    source: 'task' as const,
-    createdAt: t.endedAt ?? t.updatedAt,
-  }));
+  const rawCandidates: Array<{ text: string; source: 'task' | 'memory' | 'summary' | 'daily'; createdAt: number }> = [
+    ...recentTasks.map((t) => ({
+      text: `${t.title}: ${t.result!.summary}`.slice(0, 260),
+      source: 'task' as const,
+      createdAt: t.endedAt ?? t.updatedAt,
+    })),
+    ...summaries.map((s) => ({
+      text: s.text.slice(0, 260),
+      source: 'summary' as const,
+      createdAt: s.createdAt,
+    })),
+    ...dailyNotes.map((d) => ({
+      text: d.text.slice(0, 260),
+      source: 'daily' as const,
+      createdAt: d.createdAt,
+    })),
+  ];
 
-  const result = runDreamPipeline({
+  const existingMemory = mem.entries.map((e) => e.text);
+  const existingUser = userMem.entries.map((e) => e.text);
+
+  const heuristic = runDreamPipeline({
     rawCandidates,
-    existingMemory: mem.entries.map((e) => e.text),
-    existingUser: userMem.entries.map((e) => e.text),
+    existingMemory,
+    existingUser,
     now,
   });
 
-  const promotedMemory: string[] = [];
-  for (const text of result.promoteMemory) {
+  let mode: 'llm' | 'heuristic' = 'heuristic';
+  let themes = heuristic.themes;
+  let toPromoteMemory = heuristic.promoteMemory;
+  let toPromoteUser = heuristic.promoteUser;
+  let toPruneMemory: string[] = [];
+  let llmNarrative = '';
+
+  if (opts.useLlm !== false && agent && rawCandidates.length >= 2 && process.env.VITEST !== 'true') {
     try {
-      await mutateMemory('memory', { op: 'add', text }, { writer: 'curator' }, { agentId });
-      promotedMemory.push(text);
+      const { oneShot } = await import('./learning.js');
+      const out = await oneShot(agent, buildDreamLlmPrompt(rawCandidates, existingMemory, existingUser));
+      const strArr = (v: unknown, max: number) =>
+        Array.isArray(v)
+          ? v
+              .filter((x): x is string => typeof x === 'string' && x.trim().length >= 8)
+              .map((x) => x.trim().slice(0, 240))
+              .slice(0, max)
+          : [];
+      mode = 'llm';
+      themes = strArr(out.themes, 6);
+      toPromoteMemory = strArr(out.promoteMemory, 3);
+      toPromoteUser = strArr(out.promoteUser, 2);
+      toPruneMemory = strArr(out.pruneMemory, 3);
+      if (typeof out.narrative === 'string' && out.narrative.trim()) {
+        llmNarrative = out.narrative.trim().slice(0, 500);
+      }
+    } catch {
+      /* headless CLI unavailable or refused — stay on deterministic heuristic pipeline */
+    }
+  }
+
+  const prunedMemory: string[] = [];
+  for (const match of toPruneMemory) {
+    try {
+      await mutateMemory('memory', { op: 'remove', match }, { writer: 'curator' }, { agentId });
+      prunedMemory.push(match);
+    } catch {
+      /* entry not found or already pruned */
+    }
+  }
+
+  const promotedMemory: string[] = [];
+  for (const text of toPromoteMemory) {
+    try {
+      const safe = cleanEntry(text);
+      await mutateMemory('memory', { op: 'add', text: safe }, { writer: 'curator' }, { agentId });
+      promotedMemory.push(safe);
     } catch {
       /* cap reached or threat filtered */
     }
   }
 
   const promotedUserModel: string[] = [];
-  for (const text of result.promoteUser) {
+  for (const text of toPromoteUser) {
     try {
-      await mutateMemory('user', { op: 'add', text }, { writer: 'curator' }, { agentId });
-      promotedUserModel.push(text);
+      const safe = cleanEntry(text);
+      await mutateMemory('user', { op: 'add', text: safe }, { writer: 'curator' }, { agentId });
+      promotedUserModel.push(safe);
     } catch {
       /* cap reached or threat filtered */
     }
   }
 
-  const narrative = [
-    `Light Sleep reviewed ${rawCandidates.length} items (${result.dedupedOut} deduplicated).`,
-    result.themes.length ? `REM themes: ${result.themes.join(', ')}.` : 'REM found no dominant recurring themes yet.',
-    promotedMemory.length || promotedUserModel.length
-      ? `Deep Sleep promoted ${promotedMemory.length} durable memory entries and ${promotedUserModel.length} user-style insights.`
-      : 'Deep Sleep kept memory clean (no candidates crossed the promotion threshold).',
-  ].join(' ');
+  const narrative =
+    llmNarrative ||
+    [
+      `Light Sleep reviewed ${rawCandidates.length} items (${heuristic.dedupedOut} deduplicated).`,
+      themes.length ? `REM themes: ${themes.join(', ')}.` : 'REM found no dominant recurring themes yet.',
+      promotedMemory.length || promotedUserModel.length
+        ? `Deep Sleep promoted ${promotedMemory.length} durable memory entries and ${promotedUserModel.length} user-style insights.`
+        : 'Deep Sleep kept memory clean (no candidates crossed the promotion threshold).',
+    ].join(' ');
 
   const entry: DreamEntry = {
     at: now,
+    mode,
     lightCandidates: rawCandidates.length,
-    dedupedOut: result.dedupedOut,
-    remThemes: result.themes,
+    dedupedOut: heuristic.dedupedOut,
+    remThemes: themes,
     promotedMemory,
     promotedUserModel,
+    ...(prunedMemory.length ? { prunedMemory } : {}),
     narrative,
   };
 

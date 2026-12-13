@@ -39,7 +39,7 @@ import { SseEvent } from './sse-events.js';
 import { internalHeader } from './conclave-auth.js';
 
 interface Ctx {
-  sessions: Map<string, { paneExit?: unknown; totalCost: number }>;
+  sessions: Map<string, { paneExit?: unknown; totalCost: number; isWorking?: boolean }>;
   broadcast(event: string, data: unknown): void;
   /** The pane's visible text, or null without a pane. */
   screen(sessionId: string): string | null;
@@ -231,7 +231,42 @@ export function createConclaveRuntime(app: FastifyInstance, ctx: Ctx): { deps: D
         return (c) => isPooledFree(c, endpoints);
       }
     ),
-    notify: (task, change) => ctx.broadcast(SseEvent.AgentTask, { task, change }),
+    notify: (task, change) => {
+      ctx.broadcast(SseEvent.AgentTask, { task, change });
+      // Event-driven parent wake: when a delegated child task finishes or needs review,
+      // post to the parent session's inbox and wake it if idle so parent agents don't poll.
+      if (
+        task.from !== ORG_ROOT &&
+        task.fromSessionId &&
+        (change === 'done' || change === 'failed' || change === 'review')
+      ) {
+        const parent = ctx.sessions.get(task.fromSessionId);
+        if (parent && !parent.paneExit) {
+          const summary = task.result?.summary || task.reason || `status ${task.state}`;
+          const note =
+            `[Conclave · Task ${task.state}] "${task.title}" (${task.id}) assigned to ${task.to}: ${summary.slice(0, 600)}` +
+            (task.state === 'review' ? ' — Inspect with task_result and call accept_task or reject_task.' : '');
+          void app
+            .inject({
+              method: 'POST',
+              url: `/api/sessions/${encodeURIComponent(task.fromSessionId)}/inbox`,
+              headers: { 'content-type': 'application/json', ...internalAuthHeaders() },
+              payload: { text: note },
+            })
+            .catch(() => undefined);
+          if (!parent.isWorking) {
+            void app
+              .inject({
+                method: 'POST',
+                url: `/api/sessions/${encodeURIComponent(task.fromSessionId)}/input`,
+                headers: { 'content-type': 'application/json', ...internalAuthHeaders() },
+                payload: { input: `${note.replace(/[\r\n]+/g, ' ')}\r` },
+              })
+              .catch(() => undefined);
+          }
+        }
+      }
+    },
     limitHit(id) {
       const text = ctx.screen(id);
       if (!text) return null;

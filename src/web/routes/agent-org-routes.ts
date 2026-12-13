@@ -432,7 +432,16 @@ export function registerAgentOrgRoutes(
         .strict()
         .parse(req.body ?? {});
       const agent = who.id !== ORG_ROOT ? await getAgent(who.id) : undefined;
-      const origin = chatTurnOrigin(who.sessionId);
+      let origin = chatTurnOrigin(who.sessionId);
+      if (!origin) {
+        const workerTask = (await listTasks()).find((t) => t.workerSessionId === who.sessionId);
+        if (workerTask?.origin) {
+          origin = workerTask.origin;
+        } else if (workerTask?.caseName) {
+          const ws = (await listWorkspaces()).find((w) => w.caseName === workerTask.caseName);
+          if (ws) origin = { workspace: ws.id, channel: 'tasks', thread: workerTask.id };
+        }
+      }
       const item = await createDecision({
         sessionId: who.sessionId,
         agentId: agent?.id,

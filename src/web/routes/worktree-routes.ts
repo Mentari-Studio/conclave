@@ -25,6 +25,7 @@
 
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { readRepoConfig } from '../../config/repo-config.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ApiErrorCode, createErrorResponse, httpStatusForErrorCode, type ApiResponse } from '../../types.js';
 import { readDockerCases } from '../../docker-hosts.js';
@@ -292,6 +293,15 @@ export function registerWorktreeRoutes(
 
   const execGit = promisify(execFile);
 
+  // Declarative repo config (`conclave.yaml` / `.conclave.yaml` / `conclave.json`).
+  app.get('/api/cases/:name/repo-config', async (req, reply) => {
+    const { name } = req.params as { name: string };
+    const resolved = await caseRepository(req, reply, name);
+    if (!resolved.ok) return resolved.fail;
+    const cfg = await readRepoConfig(resolved.repo.repoRoot).catch(() => null);
+    return { success: true, data: cfg };
+  });
+
   // Inspect diff + commits ahead for a managed worktree (Orca-style review before merge).
   app.get('/api/cases/:name/worktrees/:worktree/diff', async (req, reply) => {
     const { name, worktree } = req.params as { name: string; worktree: string };
@@ -361,6 +371,14 @@ export function registerWorktreeRoutes(
     );
     if (inUse) return failWith(reply, ApiErrorCode.OPERATION_FAILED, 'Stop live sessions in this worktree first.');
     try {
+      const wtDirty = (await execGit('git', ['-C', target.path, 'status', '--porcelain'])).stdout.trim();
+      if (wtDirty) {
+        return failWith(
+          reply,
+          ApiErrorCode.OPERATION_FAILED,
+          'Worktree has uncommitted changes; commit or discard them before merging.'
+        );
+      }
       const mainDirty = (await execGit('git', ['-C', resolved.repo.repoRoot, 'status', '--porcelain'])).stdout.trim();
       if (mainDirty) {
         return failWith(

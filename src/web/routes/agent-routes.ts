@@ -52,9 +52,18 @@ import { addRemoteMcpServer, listMcpCatalog, removeRemoteMcpServer } from '../..
 import { mcpSyncTargets } from './mcp-sync-routes.js';
 import { probeStockCliAvailability } from '../../utils/cli-installed-probes.js';
 import { resolveVerifyRecipe } from '../../agents/verify-gate.js';
-import { listTopologies } from '../../agents/topologies.js';
+import { getTopology, listTopologies } from '../../agents/topologies.js';
+import {
+  getLastHeartbeatReport,
+  readHeartbeatConfig,
+  runHeartbeatCheck,
+  writeHeartbeatConfig,
+} from '../../cron/heartbeat.js';
+import { runPaBrief } from '../../cron/pa-brief.js';
+import { addLifecycleHook, listLifecycleHooks, removeLifecycleHook } from '../../agents/lifecycle-hooks.js';
 import { mutateMemory, readMemory } from '../../agents/memory-store.js';
-import { getWorkspace } from '../../agents/workspace-store.js';
+import { getWorkspace, updateWorkspace } from '../../agents/workspace-store.js';
+import { ORG_ROOT, readOrg, writeOrg } from '../../agents/org-store.js';
 import { resolveCasePath } from './case-routes.js';
 import { existsSync } from 'node:fs';
 import {
@@ -649,5 +658,181 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: SessionPort & Res
   app.get('/api/topologies', async (req, reply) => {
     if (!agentGate(req, reply)) return;
     return { success: true, data: listTopologies() };
+  });
+
+  app.post<{ Params: { id: string } }>('/api/workspaces/:id/apply-topology', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    if (req.headers[AGENT_TOKEN_HEADER] !== undefined || req.headers['x-conclave-parent-session'] !== undefined) {
+      reply.code(403);
+      return createErrorResponse(ApiErrorCode.FORBIDDEN, 'Only the human user can apply a topology');
+    }
+    try {
+      const ws = await getWorkspace(req.params.id);
+      if (!ws) throw new AgentStoreError(`Workspace "${req.params.id}" not found`, 'not_found');
+      const { topologyId, setVerify } = z
+        .object({
+          topologyId: z.string().min(1).max(80),
+          setVerify: z.boolean().optional(),
+        })
+        .strict()
+        .parse(req.body ?? {});
+      const topo = getTopology(topologyId);
+      if (!topo) throw new AgentStoreError(`Topology "${topologyId}" not found`, 'not_found');
+
+      const existingAgents = await listAgents();
+      const slotToAgentId = new Map<string, string>();
+      const created: string[] = [];
+      const attached: string[] = [];
+
+      for (const m of topo.members) {
+        // Reuse an existing workspace agent matching roleId, else create a new one.
+        let found = existingAgents.find(
+          (a) =>
+            ws.agents.includes(a.id) &&
+            (a.roleId === m.roleId || a.name.toLowerCase() === m.label.toLowerCase()) &&
+            !Array.from(slotToAgentId.values()).includes(a.id)
+        );
+        if (!found) {
+          const baseId = `${ws.id}-${m.slot}`
+            .toLowerCase()
+            .replace(/[^a-z0-9-]+/g, '-')
+            .slice(0, 32);
+          const candidateId = existingAgents.some((a) => a.id === baseId)
+            ? `${baseId.slice(0, 26)}-${Math.random().toString(36).slice(2, 6)}`
+            : baseId;
+          found = await createAgent({
+            id: candidateId,
+            name: m.label,
+            role: m.label,
+            tier: m.tier,
+          });
+          await applyRole(found.id, m.roleId).catch(() => undefined);
+          existingAgents.push(found);
+          created.push(found.id);
+        }
+        slotToAgentId.set(m.slot, found.id);
+        attached.push(found.id);
+      }
+
+      const leadId = slotToAgentId.get('lead') ?? attached[0];
+      const nextAgents = Array.from(new Set([...ws.agents, ...attached]));
+      await updateWorkspace(ws.id, { agents: nextAgents, ...(leadId ? { lead: leadId } : {}) });
+
+      const org = await readOrg();
+      const nodes = { ...org.nodes };
+      for (const m of topo.members) {
+        const aid = slotToAgentId.get(m.slot);
+        if (!aid) continue;
+        const reportsTo = m.reportsTo === 'human' ? ORG_ROOT : (slotToAgentId.get(m.reportsTo) ?? ORG_ROOT);
+        nodes[aid] = { ...(nodes[aid] ?? {}), reportsTo };
+      }
+      await writeOrg({ ...org, nodes });
+
+      if (setVerify !== false && topo.suggestedVerify) {
+        const existingVerify = await resolveVerifyRecipe(ws.caseName).catch(() => undefined);
+        if (!existingVerify) {
+          await mutateMemory(
+            'project',
+            { op: 'add', text: `verify: ${topo.suggestedVerify}` },
+            { writer: 'human' },
+            { caseName: ws.caseName }
+          ).catch(() => undefined);
+        }
+      }
+
+      return {
+        success: true,
+        data: { topologyId: topo.id, created, attached, lead: leadId },
+      };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  // Proactive Heartbeat & Scheduled PA Briefs (OpenClaw 2.0 pattern).
+  app.get('/api/heartbeat', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    return { success: true, data: { config: readHeartbeatConfig(), lastReport: getLastHeartbeatReport() } };
+  });
+
+  app.put('/api/heartbeat', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    if (req.headers[AGENT_TOKEN_HEADER] !== undefined || req.headers['x-conclave-parent-session'] !== undefined) {
+      reply.code(403);
+      return createErrorResponse(ApiErrorCode.FORBIDDEN, 'Only the human user can configure heartbeat');
+    }
+    try {
+      const patch = z
+        .object({
+          enabled: z.boolean().optional(),
+          intervalMinutes: z.number().int().min(5).max(1440).optional(),
+          notifyOnActionOnly: z.boolean().optional(),
+        })
+        .strict()
+        .parse(req.body ?? {});
+      return { success: true, data: { config: writeHeartbeatConfig(patch), lastReport: getLastHeartbeatReport() } };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.post('/api/heartbeat/run', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      const report = await runHeartbeatCheck({ forceNotify: true });
+      return { success: true, data: report };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.post('/api/agents/pa-brief', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      const body = (req.body ?? {}) as { workspaceId?: string };
+      const summaries = await runPaBrief({
+        ...(typeof body.workspaceId === 'string' && body.workspaceId.trim()
+          ? { workspaceId: body.workspaceId.trim() }
+          : {}),
+      });
+      return { success: true, data: summaries };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  // Extensible Lifecycle Hooks (webhook / shell triggers on task, decision, session events).
+  app.get('/api/lifecycle-hooks', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    return { success: true, data: listLifecycleHooks() };
+  });
+
+  app.post('/api/lifecycle-hooks', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    if (req.headers[AGENT_TOKEN_HEADER] !== undefined || req.headers['x-conclave-parent-session'] !== undefined) {
+      reply.code(403);
+      return createErrorResponse(ApiErrorCode.FORBIDDEN, 'Only the human user can register lifecycle hooks');
+    }
+    try {
+      const hook = addLifecycleHook(req.body ?? {});
+      reply.code(201);
+      return { success: true, data: hook };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/lifecycle-hooks/:id', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    if (req.headers[AGENT_TOKEN_HEADER] !== undefined || req.headers['x-conclave-parent-session'] !== undefined) {
+      reply.code(403);
+      return createErrorResponse(ApiErrorCode.FORBIDDEN, 'Only the human user can delete lifecycle hooks');
+    }
+    const ok = removeLifecycleHook(req.params.id);
+    if (!ok) {
+      reply.code(404);
+      return createErrorResponse(ApiErrorCode.NOT_FOUND, 'Lifecycle hook not found');
+    }
+    return { success: true, data: { deleted: req.params.id } };
   });
 }

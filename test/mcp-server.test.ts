@@ -215,6 +215,13 @@ describe('protocol: both eras', () => {
       'inbox_ack',
       'worktree_list',
       'worktree_diff',
+      'worktree_create',
+      'worktree_merge',
+      'channel_history',
+      'meeting_list',
+      'learn_skill',
+      'canvas_render',
+      'dream_view',
       'ask_user',
     ];
     expect(legacy.tools.map((t) => t.name)).toEqual(names);

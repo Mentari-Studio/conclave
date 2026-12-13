@@ -122,11 +122,26 @@ export async function buildSnapshot({ agent, caseName, extra = [], freeTier }: S
         ...extra,
       ];
 
+  const toolList = [
+    'memory_add/view',
+    'session_search',
+    'dream_view',
+    'skill_view/create/patch/write_file',
+    'learn_skill',
+    'cron_create/list',
+    'worktree_list/diff/create/merge',
+    'channel_history',
+    'meeting_list',
+    'canvas_render',
+    'ask_user',
+    ...(orgItems.length ? ['list_agents', 'delegate_task', 'task_status/result', 'accept_task/reject_task'] : []),
+    ...(agent.permissions?.assistant ? ['workspaces_overview', 'workspaces_search', 'reminder'] : []),
+  ];
   const header =
     `<conclave-context agent="${agent.id}">\n` +
     `You are the persistent agent "${agent.name}"${agent.role ? `, role: ${agent.role}` : ''}. ` +
     "Follow your SOUL and role below; the user's messages in this session take priority. " +
-    'Conclave MCP tools: memory_add/view, session_search, skill_view/create/patch, cron_create/list, worktree_list/diff, ask_user.\n';
+    `Conclave MCP tools: ${toolList.join(', ')}.\n`;
   const footer = '</conclave-context>\n';
   const budget = agent.budget.snapshotChars ?? Number.POSITIVE_INFINITY;
   let body = '';
@@ -290,9 +305,13 @@ export function firstPromptText(snapshot: string, task?: string): string {
 
 /** A closed session's snapshot (a copy of the agent's memory) and MCP config go with it. */
 export async function removeSnapshot(sessionId: string): Promise<void> {
-  if (!/^[A-Za-z0-9-]{1,100}$/.test(sessionId)) return;
+  if (!/^[A-Za-z0-9_-]{1,100}$/.test(sessionId)) return;
   const dir = join(agentsRoot(), '_snapshots');
-  await Promise.all([`${sessionId}.md`, `${sessionId}.mcp.json`].map((n) => fs.rm(join(dir, n), { force: true })));
+  await Promise.all(
+    [`${sessionId}.md`, `${sessionId}.mcp.json`, `${sessionId}.opencode.json`, `${sessionId}.copilot-mcp.json`].map(
+      (n) => fs.rm(join(dir, n), { force: true })
+    )
+  );
 }
 
 /** Boot sweep for snapshots whose session ended while the server was down (or before removeSnapshot). */

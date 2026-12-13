@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process';
 import { readMemory } from './memory-store.js';
 import type { Task } from './task-store.js';
 import { resolveCasePath } from '../web/routes/case-routes.js';
+import { readRepoConfig } from '../config/repo-config.js';
 
 const DEFAULT_TIMEOUT_MS = 60_000;
 const MAX_OUTPUT_CHARS = 3_500;
@@ -20,13 +21,18 @@ export interface VerifyRunResult {
   durationMs: number;
 }
 
-/** Reads `verify: <command>` from the case's project memory, if configured. */
+/** Reads `verify: <command>` from the case's project memory, falling back to `conclave.yaml`. */
 export async function resolveVerifyRecipe(caseName?: string): Promise<string | undefined> {
   if (!caseName) return undefined;
   const mem = await readMemory('project', undefined, caseName).catch(() => undefined);
   for (const e of mem?.entries ?? []) {
     const m = /^verify:\s*(.+)$/im.exec(e.text);
     if (m) return m[1].trim().slice(0, 300);
+  }
+  const casePath = await resolveCasePath(caseName).catch(() => undefined);
+  if (casePath) {
+    const repoCfg = await readRepoConfig(casePath).catch(() => null);
+    if (repoCfg?.verify) return repoCfg.verify;
   }
   return undefined;
 }

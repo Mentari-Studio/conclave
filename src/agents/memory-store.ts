@@ -21,6 +21,68 @@ import { firstThreatMessage, redactSecrets } from './text-safety.js';
 export const ENTRY_DELIMITER = '\n§\n';
 export const MEMORY_CAPS = { memory: 2200, user: 1375, project: 2200, org: 2200 } as const;
 export type MemoryTarget = keyof typeof MEMORY_CAPS;
+
+const DAILY_LOG_MAX_BYTES = 16 * 1024;
+
+function localDateStamp(now = Date.now()): string {
+  const d = new Date(now);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function dailyMemoryDir(agentId: string): string {
+  return join(agentDir(agentId), 'memory');
+}
+
+export interface DailyNote {
+  date: string;
+  text: string;
+  createdAt: number;
+}
+
+/** Append a sanitized entry to today's rolling `memory/YYYY-MM-DD.md` log (OpenClaw pattern). */
+export async function appendDailyNote(agentId: string, rawText: string, now = Date.now()): Promise<boolean> {
+  const safe = redactSecrets(rawText).replace(/\s+/g, ' ').trim().slice(0, 600);
+  if (!safe || firstThreatMessage(safe)) return false;
+  const date = localDateStamp(now);
+  const dir = dailyMemoryDir(agentId);
+  const file = join(dir, `${date}.md`);
+  return serialized(async () => {
+    await fs.mkdir(dir, { recursive: true });
+    const prev = await readText(file);
+    const time = new Date(now).toTimeString().slice(0, 5);
+    const line = `- [${time}] ${safe}\n`;
+    const next = prev ? `${prev}${prev.endsWith('\n') ? '' : '\n'}${line}` : `# Daily Memory — ${date}\n\n${line}`;
+    if (next.length > DAILY_LOG_MAX_BYTES) return false;
+    await writeFileAtomic(file, next);
+    return true;
+  });
+}
+
+/** Read bullet items from the last `days` rolling daily memory logs (`memory/YYYY-MM-DD.md`). */
+export async function readRecentDailyNotes(agentId: string, days = 7): Promise<DailyNote[]> {
+  const dir = dailyMemoryDir(agentId);
+  const names = (await fs.readdir(dir).catch(() => [] as string[]))
+    .filter((n) => /^\d{4}-\d{2}-\d{2}\.md$/.test(n))
+    .sort()
+    .reverse()
+    .slice(0, Math.max(1, Math.min(days, 30)));
+  const out: DailyNote[] = [];
+  for (const name of names) {
+    const date = name.slice(0, 10);
+    const raw = await readText(join(dir, name));
+    const parsedTime = Date.parse(`${date}T12:00:00Z`) || Date.now();
+    for (const line of raw.split('\n')) {
+      const m = /^-\s*(?:\[\d{2}:\d{2}\]\s*)?(.+)$/.exec(line.trim());
+      if (m && m[1].trim().length >= 10) {
+        out.push({ date, text: m[1].trim(), createdAt: parsedTime });
+      }
+    }
+  }
+  return out;
+}
 export type Writer = 'agent' | 'review' | 'curator' | 'human';
 export interface Provenance {
   writer: Writer;

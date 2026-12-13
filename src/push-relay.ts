@@ -13,7 +13,6 @@ export interface MobilePushTokenRecord {
 }
 
 export interface MobilePushMessage {
-  owner: string;
   title: string;
   body: string;
   sessionId?: string;
@@ -37,7 +36,8 @@ export function listMobilePushTokens(_owner?: string): MobilePushTokenRecord[] {
 }
 
 export async function sendMobilePushRelay(
+  _owner: string | undefined,
   _msg: MobilePushMessage
-): Promise<{ sent: number; failed: number; skippedReason?: string }> {
-  return { sent: 0, failed: 0, skippedReason: 'pro_required' };
+): Promise<{ sent: number; failed?: number; skippedReason?: string }> {
+  return { sent: 0, skippedReason: 'pro_required' };
 }
