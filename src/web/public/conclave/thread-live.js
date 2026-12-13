@@ -355,6 +355,38 @@ export function ThreadTokenBudget({ workspace, channel, thread, canEdit, mode = 
     if (draft === null) return;
     await saveLimit(draft === '' ? null : Number(draft));
   };
+  if (mode === 'corner') {
+    const usedText = usage ? compactTokens(usage.tokens) : '0';
+    const limitText = usage ? (usage.limit === null ? '∞' : compactTokens(usage.limit)) : '∞';
+    const title = usage
+      ? `Thread tokens: ${usage.tokens.toLocaleString()} / ${usage.limit === null ? 'Unlimited' : usage.limit.toLocaleString()} (click to manage budget)`
+      : 'Thread token budget';
+    return html`<button
+        type="button"
+        class=${'thread-token-corner' + (usage?.reached ? ' is-warn' : '')}
+        aria-haspopup="dialog"
+        aria-expanded=${open}
+        aria-label=${title}
+        title=${title}
+        onClick=${() => setOpen(true)}
+      >
+        <${TokenGaugeIcon} />
+        <span>${usedText === 'Tokens' ? '0' : usedText} / ${limitText === 'Tokens' ? '∞' : limitText}</span>
+        ${usage?.reached && html`<span class="token-corner-dot" aria-hidden="true"></span>`}
+      </button>
+      ${open &&
+      html`<${TokenBudgetModal}
+        usage=${usage}
+        canEdit=${canEdit}
+        draft=${draft}
+        setDraft=${setDraft}
+        saving=${saving}
+        error=${error}
+        onSave=${save}
+        onClear=${() => saveLimit(null)}
+        onClose=${() => setOpen(false)}
+      />`}`;
+  }
   if (mode === 'header') {
     const label = usage && usage.tokens > 0 ? compactTokens(usage.tokens) : 'Tokens';
     const title = usage

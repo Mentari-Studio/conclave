@@ -4806,9 +4806,37 @@ export function ChatPage({ id, channel, me, shell, view }) {
       thread=${thread}
       canEdit=${amAdmin}
     />`}`;
+  const threadHeaderActions = () =>
+    !threadMsgs[0]?.taskId &&
+    html`<${DiscussBar}
+      key=${`d-header-${thread}`}
+      mode="header"
+      wsId=${id}
+      channel=${channel}
+      thread=${thread}
+      rootText=${threadMsgs[0]?.text}
+      agentIds=${ws.agents}
+      agents=${agents}
+      lead=${ws.lead}
+      seen=${threadMsgs.length}
+      onWatch=${(discussion) => setSide({ kind: 'thread', id: thread, live: true, discussion })}
+    />`;
   const renderThread = ({ noteTo, clearNote, onPublished, inlineControls = true } = {}) =>
-    html`${inlineControls && threadControls()}
-      <${MessageList} messages=${threadMsgs} c=${c} inThread=${true} label="Thread messages" rootDivider=${true} />
+    html`${inlineControls && threadControls('inline')}
+      <div class="thread-stage">
+        ${!inlineControls &&
+        thread &&
+        threadMsgs.length > 0 &&
+        html`<${ThreadTokenBudget}
+          key=${`tokens-corner-${thread}`}
+          mode="corner"
+          workspace=${id}
+          channel=${channel}
+          thread=${thread}
+          canEdit=${amAdmin}
+        />`}
+        <${MessageList} messages=${threadMsgs} c=${c} inThread=${true} label="Thread messages" rootDivider=${true} />
+      </div>
       <${Composer}
         id="compose-thread"
         key=${'t-' + thread + (noteTo ? '/note/' + noteTo : '')}
@@ -5314,17 +5342,35 @@ export function ChatPage({ id, channel, me, shell, view }) {
                     const canWatch = Boolean(
                       channelRoom && (channelRoom.live || channelRoom.needs || channelRoom.tasks?.length > 0)
                     );
+                    const cls = 'head-tool-btn' + (channelRoom?.needs ? ' is-warn' : canWatch ? ' is-live' : '');
                     return html`<button
                       type="button"
-                      class="btn small"
+                      class=${cls}
                       disabled=${!canWatch}
                       title=${canWatch
                         ? 'Watch live agent sessions in this channel'
                         : 'Nothing active to watch in this channel'}
-                      aria-label=${channelRoom?.needs ? 'Watch all, needs your approval' : undefined}
+                      aria-label=${channelRoom?.needs ? 'Watch all, needs your approval' : 'Watch all'}
                       onClick=${() => canWatch && setSide({ kind: 'channel-live' })}
                     >
-                      Watch all ${channelRoom?.needs && html`<${ActionDot} />`}
+                      <span class="head-tool-icon" aria-hidden="true">
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        >
+                          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+                          <circle cx="12" cy="12" r="3" />
+                        </svg>
+                      </span>
+                      <span class="head-tool-label">Watch all</span>
+                      ${(channelRoom?.needs || canWatch) &&
+                      html`<span class="head-tool-dot" aria-hidden="true"></span>`}
                     </button>`;
                   })()}
                   ${!dm &&
@@ -5672,7 +5718,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
           onClose=${() => setSide(null)}
           wide=${threadWide}
           onWide=${() => setThreadWide(!threadWide)}
-          actions=${!roomSummary && threadControls('header')}
+          actions=${!roomSummary && threadHeaderActions()}
         >
           <${ThreadLayout}
             key=${thread}
