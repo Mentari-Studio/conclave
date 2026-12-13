@@ -7,6 +7,7 @@
 import { html, useEffect, useLayoutEffect, useState } from './vendor/htm-preact-standalone-3.1.1.js';
 import { ActionDot, actionLabel, taskNeedsAction } from './action-dot.js';
 import { api, errorText } from './api.js';
+import { uiAlert, uiConfirm } from './modal.js';
 import {
   ActionStatus,
   actionRequest,
@@ -889,17 +890,53 @@ function Backup({ reload }) {
       return 'Imported. Existing files were kept.';
     });
   };
-  return html`<details class="pg-more-details">
-    <summary class="btn small ghost" title="Backup and import agents">Backup / Import ▾</summary>
-    <div class="pg-actions" style="margin-top:6px">
-      <button type="button" class="btn small" disabled=${!!action.busy} onClick=${download}>Back up agents</button>
-      <label class="btn small"
-        >Import
+  return html`<hr class="pg-nav-hr" />
+    <div class="pg-nav-utils" role="group" aria-label="Agent backup and import">
+      <button
+        type="button"
+        class="pg-util-btn"
+        disabled=${!!action.busy}
+        title="Download all agents as JSON backup"
+        onClick=${download}
+      >
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+          <polyline points="7 10 12 15 17 10" />
+          <line x1="12" y1="15" x2="12" y2="3" />
+        </svg>
+        <span>Backup</span>
+      </button>
+      <label class="pg-util-btn" title="Import agents from JSON backup">
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+          <polyline points="17 8 12 3 7 8" />
+          <line x1="12" y1="3" x2="12" y2="15" />
+        </svg>
+        <span>Import</span>
         <input type="file" accept=".json,application/json" hidden disabled=${!!action.busy} onChange=${restore} />
       </label>
-      <${ActionStatus} action=${action} />
     </div>
-  </details>`;
+    <${ActionStatus} action=${action} />`;
 }
 
 /** A new agent: name, role, coding agent. The rest (memory, skills, look) is set on its own page. */
@@ -1104,11 +1141,17 @@ export function AgentsPage({ id, tab }) {
 const AGENT_TABS = ['Overview', 'Personality', 'Memory', 'Skills', 'Activity'];
 
 function AgentOverview({ a, onSaved, onAppearanceSaved }) {
-  return html`<${AgentProfile} a=${a} onSaved=${onSaved} />
-    <section class="pg-box">
+  return html`<div class="stack">
+    <${AgentProfile} a=${a} onSaved=${onSaved} />
+    <div class="pg-grid-2 fill-last">
+      <${CliChain} a=${a} />
+      <${AgentMcpAccess} agent=${a} onSaved=${onSaved} />
+    </div>
+    <section class="pg-box stack">
       <h2>Appearance</h2>
       <${AgentAppearance} a=${a} onSaved=${onAppearanceSaved} />
-    </section>`;
+    </section>
+  </div>`;
 }
 
 function AgentActivityTab({ a }) {
@@ -1292,13 +1335,14 @@ function AgentAppearance({ a, onSaved }) {
 function DiceBearAppearance({ a, onSaved }) {
   const [pick, setPick] = useState(null);
   const [more, setMore] = useState(0);
+  const [section, setSection] = useState('Face');
   const action = usePageAction();
   const [style, ...seed] = (a.avatar || '').split(':');
   const style0 = AVATAR_STYLES.includes(style) ? style : AVATAR_STYLES[0];
   const seed0 = AVATAR_STYLES.includes(style) && seed.length ? seed.join(':') : a.name;
   const cur = pick ?? { style: style0, seed: seed0, bg: officeOf(a) };
   const set = (p) => setPick({ ...cur, ...p });
-  const seeds = [seed0, a.name, a.id, ...Array.from({ length: 3 + more * 6 }, (_, i) => a.name + (i + 1))].filter(
+  const seeds = [seed0, a.name, a.id, ...Array.from({ length: 7 + more * 8 }, (_, i) => a.name + (i + 1))].filter(
     (x, i, all) => all.indexOf(x) === i
   );
   const save = () =>
@@ -1315,88 +1359,104 @@ function DiceBearAppearance({ a, onSaved }) {
       setPick(null);
       return 'Saved. This appearance is used in chat and meetings.';
     });
-  const pickBtn = (on, onClick, img, label, aria) =>
-    html`<button
-      type="button"
-      role="radio"
-      aria-checked=${on}
-      aria-label=${aria}
-      class=${'pick' + (on ? ' on' : '')}
-      onClick=${onClick}
-    >
-      ${img}${label && html`<span>${label}</span>`}
-    </button>`;
-  return html`<div class="pg-detail">
-    <div class="pg-tab-body pg-look">
-      <fieldset class="bare">
-        <legend>Avatar style</legend>
-        <div class="pick-grid" role="radiogroup" aria-label="Avatar style">
-          ${AVATAR_STYLES.map((st) =>
-            pickBtn(
-              st === cur.style,
-              () => set({ style: st }),
-              html`<img src=${avatarUrl(st, cur.seed)} alt="" width="56" height="56" />`,
-              styleLabel(st)
-            )
-          )}
-        </div>
-      </fieldset>
-      <fieldset class="bare">
-        <legend>Pick a face</legend>
-        <div class="pick-row" role="radiogroup" aria-label="Face">
-          ${seeds.map((sd, i) =>
-            pickBtn(
-              sd === cur.seed,
-              () => set({ seed: sd }),
-              html`<img src=${avatarUrl(cur.style, sd)} alt="" width="56" height="56" />`,
-              '',
-              'Face ' + (i + 1)
-            )
-          )}
-          <button type="button" class="btn" onClick=${() => setMore(more + 1)}>More faces</button>
-        </div>
-      </fieldset>
-      <fieldset class="bare">
-        <legend>Meeting background</legend>
-        <div class="pick-grid bgs" role="radiogroup" aria-label="Meeting background">
-          ${OFFICES.map((bg) =>
-            pickBtn(
-              bg === cur.bg,
-              () => set({ bg }),
-              html`<img src=${`${BASE}backgrounds/${bg}.webp`} alt="" loading="lazy" />`,
-              '',
-              'Office ' + bg.slice(-2)
-            )
-          )}
-        </div>
-      </fieldset>
-    </div>
-    <aside class="pg-detail-side pg-box" aria-label="Preview">
-      <h2>Preview in a meeting</h2>
+  return html`<div class="avatar-studio">
+    <div class="avatar-studio-preview" aria-label="Avatar preview">
       <div
-        class="pg-preview"
-        style=${{
-          backgroundImage: tileBackground(`${BASE}backgrounds/${cur.bg}.webp`),
-        }}
+        class="avatar-studio-stage"
+        style=${{ backgroundImage: tileBackground(`${BASE}backgrounds/${cur.bg}.webp`) }}
       >
-        <span role="img" aria-label=${`${a.name}'s avatar`}
-          ><${AnimatedAvatar} src=${avatarUrl(cur.style, cur.seed)} mood="working" size=${110}
-        /></span>
-        <span class="pg-preview-name">${a.name} · Working</span>
+        <span role="img" aria-label=${`${a.name}'s avatar`}>
+          <${AnimatedAvatar} src=${avatarUrl(cur.style, cur.seed)} mood="working" size=${96} />
+        </span>
+        <span class="pg-preview-name">${a.name} · ${styleLabel(cur.style)}</span>
       </div>
-      <p class="meta">The photo is dimmed so the name and status stay readable.</p>
       <div class="pg-actions">
         <button
-          class="btn primary"
+          type="button"
+          class="btn small primary"
           disabled=${!!action.busy || (!pick && !a.avatar?.startsWith('character:'))}
           onClick=${save}
         >
           ${action.busy || 'Save'}
         </button>
-        <button class="btn" disabled=${!pick} onClick=${() => setPick(null)}>Undo changes</button>
-        <${ActionStatus} action=${action} />
+        <button type="button" class="btn small" disabled=${!pick} onClick=${() => setPick(null)}>Reset</button>
       </div>
-    </aside>
+      <${ActionStatus} action=${action} />
+    </div>
+    <div class="stack">
+      <div class="avatar-studio-tabs" role="tablist" aria-label="Avatar appearance sections">
+        ${['Face', 'Style', 'Background'].map(
+          (tabName) =>
+            html`<button
+              key=${tabName}
+              type="button"
+              role="tab"
+              aria-selected=${section === tabName}
+              class=${'btn small' + (section === tabName ? ' primary' : '')}
+              onClick=${() => setSection(tabName)}
+            >
+              ${tabName}
+            </button>`
+        )}
+      </div>
+      ${section === 'Style' &&
+      html`<div class="avatar-studio-grid" role="radiogroup" aria-label="Avatar style">
+        ${AVATAR_STYLES.map(
+          (st) =>
+            html`<button
+              key=${st}
+              type="button"
+              role="radio"
+              aria-checked=${st === cur.style}
+              class=${'avatar-studio-tile' + (st === cur.style ? ' on' : '')}
+              onClick=${() => set({ style: st })}
+            >
+              <img src=${avatarUrl(st, cur.seed)} alt="" width="52" height="52" />
+              <span>${styleLabel(st)}</span>
+            </button>`
+        )}
+      </div>`}
+      ${section === 'Face' &&
+      html`<div class="stack">
+        <div class="avatar-studio-grid" role="radiogroup" aria-label="Face">
+          ${seeds.map(
+            (sd, i) =>
+              html`<button
+                key=${sd}
+                type="button"
+                role="radio"
+                aria-checked=${sd === cur.seed}
+                aria-label=${'Face ' + (i + 1)}
+                class=${'avatar-studio-tile' + (sd === cur.seed ? ' on' : '')}
+                onClick=${() => set({ seed: sd })}
+              >
+                <img src=${avatarUrl(cur.style, sd)} alt="" width="52" height="52" />
+              </button>`
+          )}
+        </div>
+        <div class="pg-actions">
+          <button type="button" class="btn small" onClick=${() => setMore(more + 1)}>More faces</button>
+        </div>
+      </div>`}
+      ${section === 'Background' &&
+      html`<div class="avatar-studio-grid" role="radiogroup" aria-label="Meeting background">
+        ${OFFICES.map(
+          (bg) =>
+            html`<button
+              key=${bg}
+              type="button"
+              role="radio"
+              aria-checked=${bg === cur.bg}
+              aria-label=${'Office ' + bg.slice(-2)}
+              class=${'avatar-studio-tile bg-tile' + (bg === cur.bg ? ' on' : '')}
+              onClick=${() => set({ bg })}
+            >
+              <img src=${`${BASE}backgrounds/${bg}.webp`} alt="" loading="lazy" />
+              <span>#${bg.slice(-2)}</span>
+            </button>`
+        )}
+      </div>`}
+    </div>
   </div>`;
 }
 
@@ -1433,9 +1493,9 @@ function AgentMemory({ a }) {
   const [graph, reloadGraph] = useApi(`api/agents/${enc(a.id)}/memory-graph?q=${enc(graphQ)}&limit=25`, [a.id, graphQ]);
   const action = usePageAction();
   if (!v || v.error) return html`<${LoadStatus} value=${v} />`;
-  const remove = (e) =>
-    confirm('Remove this memory?') &&
-    action.run('Removing…', async () => {
+  const remove = async (e) => {
+    if (!(await uiConfirm('Remove this memory?'))) return;
+    void action.run('Removing…', async () => {
       await actionRequest(
         `api/agents/${enc(a.id)}/memory`,
         {
@@ -1447,6 +1507,7 @@ function AgentMemory({ a }) {
       await reload();
       return 'Memory removed.';
     });
+  };
   const entities = Array.isArray(graph?.entities) ? graph.entities : [];
   const relations = Array.isArray(graph?.relations) ? graph.relations : [];
   return html`<div class="stack">
@@ -1698,22 +1759,16 @@ function AgentDetail({ id, initialTab, onChanged }) {
     </div>
     <${ActionStatus} action=${action} />
     <${Tabs} tabs=${AGENT_TABS} tab=${tab} setTab=${setTab} label=${a.name} />
-    <div class="pg-detail">
-      <div class="pg-tab-body">
-        <${Body}
-          key=${tab}
-          a=${a}
-          onSaved=${reload}
-          onAppearanceSaved=${() => {
-            reload();
-            onChanged();
-          }}
-        />
-      </div>
-      <aside class="pg-detail-side">
-        <${CliChain} a=${a} />
-        <${AgentMcpAccess} agent=${a} onSaved=${reload} />
-      </aside>
+    <div class="pg-tab-body">
+      <${Body}
+        key=${tab}
+        a=${a}
+        onSaved=${reload}
+        onAppearanceSaved=${() => {
+          reload();
+          onChanged();
+        }}
+      />
     </div>`;
 }
 
@@ -1760,7 +1815,7 @@ function skillActions(s, reload, action) {
       const r = await actionRequest(`${path}/history`, undefined, 'Select Revert to try again.');
       const prev = r.json.data.find((x) => x.version < s.version);
       if (!prev) return 'There is no earlier version.';
-      if (!confirm(`Go back to version ${prev.version}?`)) return;
+      if (!(await uiConfirm(`Go back to version ${prev.version}?`))) return;
       await actionRequest(
         `${path}/revert`,
         { method: 'POST', body: { version: prev.version } },
@@ -1770,6 +1825,99 @@ function skillActions(s, reload, action) {
       return `${s.name} was reverted to version ${prev.version}.`;
     });
   return { state, revert };
+}
+
+function SkillModal({ s, onClose, reload, action }) {
+  const ref = useRef(null);
+  const [v] = useApi(`api/agents/${enc(s.agent.id)}/skills/${enc(s.name)}`, [s.agent.id, s.name]);
+  useEffect(() => {
+    ref.current?.showModal?.();
+  }, []);
+  const { state, revert } = reload && action ? skillActions(s, reload, action) : {};
+  return html`<dialog
+    class="modal-sheet"
+    ref=${ref}
+    aria-labelledby="skill-modal-title"
+    onClose=${onClose}
+    onCancel=${onClose}
+    onClick=${(e) => {
+      if (e.target === ref.current) onClose();
+    }}
+  >
+    <header class="modal-sheet-head">
+      <div>
+        <h2 id="skill-modal-title">${s.name}</h2>
+        <p class="meta" style="margin:2px 0 0">
+          ${s.shared ? 'Shared skill' : s.agent?.name || s.agent?.id}${s.version ? ` · v${s.version}` : ''}
+          ${s.status ? ` · ${s.status}` : ''}
+        </p>
+      </div>
+      <button type="button" class="icon-btn" onClick=${onClose} aria-label="Close skill details" title="Close">
+        ×
+      </button>
+    </header>
+    <div class="modal-sheet-body">
+      <${LoadStatus} value=${v} />
+      ${v &&
+      !v.error &&
+      html`${v.description && html`<p class="meta">${v.description}</p>`}
+        ${v.sourceUrl &&
+        html`<p class="meta">
+          <a href=${v.sourceUrl} target="_blank" rel="noopener noreferrer">Source version on GitHub ↗</a>
+        </p>`}
+        <pre class="pg-pre">${v.body}</pre>
+        ${(v.files ?? []).map((f) => html`<${SkillFile} key=${f} s=${s} file=${f} />`)}
+        ${state &&
+        html`<div class="pg-actions">
+          ${s.status === 'draft' &&
+          html`<button
+            type="button"
+            class="btn small primary"
+            disabled=${!!action.busy}
+            onClick=${async () => {
+              await state({ status: 'active' });
+              onClose();
+            }}
+          >
+            Approve
+          </button>`}
+          ${s.status === 'active' &&
+          html`<button
+              type="button"
+              class="btn small"
+              disabled=${!!action.busy}
+              onClick=${() => state({ pinned: !s.pinned })}
+            >
+              ${s.pinned ? 'Unpin' : 'Pin'}
+            </button>
+            <button
+              type="button"
+              class="btn small"
+              disabled=${!!action.busy}
+              onClick=${async () => {
+                await state({ status: 'archived' });
+                onClose();
+              }}
+            >
+              Archive
+            </button>`}
+          ${s.status === 'archived' &&
+          html`<button
+            type="button"
+            class="btn small primary"
+            disabled=${!!action.busy}
+            onClick=${async () => {
+              await state({ status: 'active' });
+              onClose();
+            }}
+          >
+            Restore
+          </button>`}
+          ${s.version > 1 &&
+          html`<button type="button" class="btn small" disabled=${!!action.busy} onClick=${revert}>Revert</button>`}
+        </div>`}`}
+    </div>
+  </dialog>`;
 }
 
 function SkillView({ s, onClose }) {
@@ -2062,9 +2210,11 @@ export function SkillsPage({ waitingCount }) {
   const [agents, , , directory] = useAgents();
   const action = usePageAction();
   const [all, reload, error] = useAllSkills(agents, directory, waitingCount);
+  const [viewTab, setViewTab] = useState('Library');
   const [filter, setFilter] = useState('All');
   const [teach, setTeach] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [viewing, setViewing] = useState(null);
   const [uses, setUses] = useState({});
   useEffect(() => {
     if (!agents.length) return;
@@ -2080,7 +2230,6 @@ export function SkillsPage({ waitingCount }) {
   const matches = (s) =>
     !needle || `${s.name} ${s.description ?? ''} ${s.agent?.name ?? ''}`.toLowerCase().includes(needle);
   const waiting = skills.filter((s) => s.status === 'draft' && matches(s));
-  // "All" shows the waiting ones as cards above, so its library leaves them out.
   const library = skills
     .filter(SKILL_FILTERS[filter])
     .filter((s) => filter !== 'All' || s.status !== 'draft')
@@ -2089,20 +2238,29 @@ export function SkillsPage({ waitingCount }) {
   return html`<main class="page wide">
     <${PageHead}
       title="Skills"
-      lead="Procedures agents reuse. New ones an agent learns stay off until you approve them."
+      lead="Reusable procedures your agents follow. Approve newly learned drafts, teach new skills, or install from Skill Hub."
     >
       ${(agents.length > 0 || all === null || skills.length > 0) &&
       html`<div class="pg-actions" role="group" aria-label="Skill actions">
         ${agents.length > 0 &&
-        html`<button class="btn" aria-expanded=${importing} onClick=${() => setImporting(!importing)}>
+        html`<button
+          class=${'btn' + (importing ? ' primary' : '')}
+          aria-expanded=${importing}
+          onClick=${() => (setImporting(!importing), setTeach(false))}
+        >
           Import from Skills.sh
         </button>`}
         ${(all === null || skills.length > 0) &&
-        html`<button class="btn" aria-expanded=${teach} onClick=${() => setTeach(!teach)}>
+        html`<button
+          class=${'btn' + (teach ? ' primary' : '')}
+          aria-expanded=${teach}
+          onClick=${() => (setTeach(!teach), setImporting(false))}
+        >
           Teach a skill (/learn)
         </button>`}
       </div>`}
     <//>
+    <${Tabs} tabs=${['Library', 'Hub & Workshop']} tab=${viewTab} setTab=${setViewTab} label="Skills sections" />
     <${ActionStatus} action=${action} />
     <${LoadStatus} error=${directory?.error} /> <${LoadStatus} error=${error} />
     ${importing &&
@@ -2112,78 +2270,85 @@ export function SkillsPage({ waitingCount }) {
       onClose=${() => setImporting(false)}
       onDone=${async () => {
         setImporting(false);
+        setViewTab('Library');
         setQ('');
         setFilter('Waiting for OK');
         await reload();
       }}
     />`}
     ${teach && html`<${TeachSkill} agents=${agents} onDone=${reload} onClose=${() => setTeach(false)} />`}
-    <${SkillWorkshopPanel} agents=${agents} onReload=${reload} />
-    ${(all === null || skills.length > 0) &&
-    html`<div class="pg-chips" role="group" aria-label="Skill filter">
-      ${Object.entries(SKILL_FILTERS).map(
-        ([k, test]) =>
-          html`<button
-            key=${k}
-            class=${k === filter ? 'on' : ''}
-            aria-pressed=${k === filter}
-            onClick=${() => setFilter(k)}
-          >
-            ${k} <span class="n">${skills.filter(test).length}</span>
-            ${k === 'Waiting for OK' && skills.some(test) && html`<${ActionDot} />`}
-          </button>`
-      )}
-      <${ListSearch} label="Filter skills" value=${q} onInput=${(e) => setQ(e.currentTarget.value)} />
-    </div>`}
-    ${all === null
-      ? !error && !directory?.error && html`<${LoadStatus} value=${all} />`
-      : !skills.length
-        ? html`<${Empty}
-            title="No skills yet"
-            action=${agents.length
-              ? !teach && html`<button class="btn primary" onClick=${() => setTeach(true)}>Teach a skill</button>`
-              : html`<a class="btn primary" href=${BASE + 'agents'} onClick=${link('/agents')}>Open Agents</a>`}
-          >
-            An agent writes a skill when it works out how to do something, and asks your OK before using it. You can
-            also teach one yourself.
-          <//>`
-        : html`${showWaiting &&
-          html`<section class="pg-sec" aria-labelledby="sk-wait">
-            <h2 id="sk-wait">${waiting.length > 0 && html`<${ActionDot} />`} Waiting for your OK</h2>
-            ${waiting.length
-              ? html`<ul class="pg-cards grid pg-skill-waiting">
-                  ${waiting.map(
-                    (s) => html`<${WaitingCard} key=${s.agent.id + s.name} s=${s} reload=${reload} action=${action} />`
-                  )}
-                </ul>`
-              : html`<p class="pg-none">
-                  ${needle ? 'No waiting skills match your search.' : 'New skills that need approval will appear here.'}
-                </p>`}
-          </section>`}
-          ${filter !== 'Waiting for OK' &&
-          html`<section class="pg-sec" aria-labelledby="sk-lib">
-            <h2 id="sk-lib">Library</h2>
-            <${SkillTable}
-              skills=${library}
-              reload=${reload}
-              uses=${uses}
-              action=${action}
-              emptyText=${needle
-                ? 'No skills match your search.'
-                : {
-                    Active: 'Approved skills appear here.',
-                    Pinned: 'Pin a skill to keep it here.',
-                    Archived: 'Archived and rejected skills appear here.',
-                  }[filter]}
-            />
-          </section>`}`}
+    ${viewTab === 'Hub & Workshop'
+      ? html`<${SkillWorkshopPanel} agents=${agents} onReload=${reload} />`
+      : html`${(all === null || skills.length > 0) &&
+        html`<div class="pg-chips" role="group" aria-label="Skill filter">
+          ${Object.entries(SKILL_FILTERS).map(
+            ([k, test]) =>
+              html`<button
+                key=${k}
+                class=${k === filter ? 'on' : ''}
+                aria-pressed=${k === filter}
+                onClick=${() => setFilter(k)}
+              >
+                ${k} <span class="n">${skills.filter(test).length}</span>
+                ${k === 'Waiting for OK' && skills.some(test) && html`<${ActionDot} />`}
+              </button>`
+          )}
+          <${ListSearch} label="Filter skills" value=${q} onInput=${(e) => setQ(e.currentTarget.value)} />
+        </div>`}
+        ${all === null
+          ? !error && !directory?.error && html`<${LoadStatus} value=${all} />`
+          : !skills.length
+            ? html`<${Empty}
+                title="No skills yet"
+                action=${agents.length
+                  ? !teach && html`<button class="btn primary" onClick=${() => setTeach(true)}>Teach a skill</button>`
+                  : html`<a class="btn primary" href=${BASE + 'agents'} onClick=${link('/agents')}>Open Agents</a>`}
+              >
+                An agent writes a skill when it works out how to do something, and asks your OK before using it. You can
+                also teach one yourself or browse Skill Hub.
+              <//>`
+            : html`${showWaiting &&
+              html`<section class="pg-sec" aria-labelledby="sk-wait">
+                <h2 id="sk-wait">${waiting.length > 0 && html`<${ActionDot} />`} Waiting for your OK</h2>
+                ${waiting.length
+                  ? html`<ul class="pg-cards grid pg-skill-waiting">
+                      ${waiting.map(
+                        (s) =>
+                          html`<${WaitingCard} key=${s.agent.id + s.name} s=${s} reload=${reload} action=${action} />`
+                      )}
+                    </ul>`
+                  : html`<p class="pg-none">
+                      ${needle
+                        ? 'No waiting skills match your search.'
+                        : 'New skills that need approval will appear here.'}
+                    </p>`}
+              </section>`}
+              ${filter !== 'Waiting for OK' &&
+              html`<section class="pg-sec" aria-labelledby="sk-lib">
+                <h2 id="sk-lib">Library (${library.length})</h2>
+                <${SkillTable}
+                  skills=${library}
+                  reload=${reload}
+                  uses=${uses}
+                  action=${action}
+                  emptyText=${needle
+                    ? 'No skills match your search.'
+                    : {
+                        Active: 'Approved skills appear here.',
+                        Pinned: 'Pin a skill to keep it here.',
+                        Archived: 'Archived and rejected skills appear here.',
+                      }[filter]}
+                />
+              </section>`}`}`}
+    ${viewing &&
+    html`<${SkillModal} s=${viewing} reload=${reload} action=${action} onClose=${() => setViewing(null)} />`}
   </main>`;
 }
 
 // ------------------------------------------------------------------------------------------- Learning
 
 /** One agent's knowledge graph: skills and memories on a circle, related / shared-keyword lines. */
-function Graph({ agent }) {
+function Graph({ agent, onOpenSkill }) {
   const [g] = useApi(`api/agents/${enc(agent.id)}/graph`, [agent.id]);
   const [picked, setPicked] = useState(null);
   if (!g || g.error) return html`<${LoadStatus} value=${g} />`;
@@ -2232,7 +2397,6 @@ function Graph({ agent }) {
         >
           <circle cx=${x} cy=${y} r=${on ? 10 : 7} class=${n.kind}><title>${n.label}</title></circle>
           ${(() => {
-            // The label sits outside the ring, away from the centre, so it never lies across the lines.
             const dx = x - 200;
             const dy = y - 180;
             const d = Math.hypot(dx, dy) || 1;
@@ -2257,60 +2421,81 @@ function Graph({ agent }) {
         <strong>${selected.label}</strong>
         <span class="badge">${selected.kind}</span>
         <span class="spacer"></span>
-        <a
-          class="btn small"
-          href=${selected.kind === 'skill' ? `${BASE}skills` : `${BASE}agents/${enc(agent.id)}?tab=Memory`}
-          onClick=${link(selected.kind === 'skill' ? '/skills' : `/agents/${enc(agent.id)}?tab=Memory`)}
-        >
-          Open ${selected.kind === 'skill' ? 'Skills' : 'Memory'}
-        </a>
+        ${selected.kind === 'skill' && onOpenSkill
+          ? html`<button
+              type="button"
+              class="btn small primary"
+              onClick=${() => onOpenSkill({ name: selected.label, agent })}
+            >
+              View skill
+            </button>`
+          : html`<a
+              class="btn small"
+              href=${`${BASE}agents/${enc(agent.id)}?tab=Memory`}
+              onClick=${link(`/agents/${enc(agent.id)}?tab=Memory`)}
+            >
+              Open Memory
+            </a>`}
       </div>
       ${related.length > 0 && html`<p class="meta">Connected to: ${related.map((r) => r.other.label).join(', ')}</p>`}
     </div>`}
   </div>`;
 }
 
-function TeamKnowledge({ agents, directory, onPick }) {
+function TeamKnowledge({ agents, directory, onPick, onOpenSkill }) {
   const [skills, , error] = useAllSkills(agents, directory);
   const shared = (skills ?? []).filter((s) => s.shared && s.status === 'active');
   const privateSkills = new Map();
   for (const s of skills ?? []) {
     if (!s.shared && s.status === 'active') privateSkills.set(s.agent.id, (privateSkills.get(s.agent.id) ?? 0) + 1);
   }
-  return html`<section class="pg-graph-box team-knowledge" aria-label="Team knowledge">
-    <a
-      class="btn primary team-knowledge-hub"
-      href=${BASE + 'settings?tab=Your+profile'}
-      onClick=${link('/settings?tab=Your+profile')}
-    >
-      About you
-    </a>
-    <ul class="team-knowledge-agents list" aria-label="Agents">
+  return html`<section class="pg-box stack" aria-label="Team knowledge">
+    <div class="pg-row-between">
+      <div>
+        <h2>Agents & Knowledge</h2>
+        <p class="meta">Click any agent to inspect their graph, or click a shared skill below to read it inline.</p>
+      </div>
+      <a class="btn small" href=${BASE + 'settings?tab=Your+profile'} onClick=${link('/settings?tab=Your+profile')}>
+        Edit About You
+      </a>
+    </div>
+    <ul class="pg-grid-3 plain" aria-label="Agents">
       ${agents.map(
         (a) =>
           html`<li key=${a.id}>
-            <button class="row team-knowledge-agent" onClick=${() => onPick(a.id)}>
+            <button
+              type="button"
+              class="panel pg-row-between"
+              style="width:100%;text-align:left;cursor:pointer"
+              onClick=${() => onPick(a.id)}
+            >
               <img class="av" src=${agentAvatar(a)} alt="" width="36" height="36" />
-              <span class="grow">
-                <strong class="name">${a.name}</strong>
-                ${a.role && html`<span class="meta block">${a.role}</span>`}
-                ${skills && html`<span class="meta block">${privateSkills.get(a.id) ?? 0} individual skills</span>`}
+              <span class="grow" style="min-width:0">
+                <strong class="name block">${a.name}</strong>
+                ${a.role && html`<span class="meta block">${roleTitle(a.role)}</span>`}
+                ${skills && html`<span class="meta block">${privateSkills.get(a.id) ?? 0} skills</span>`}
               </span>
               <span aria-hidden="true">→</span>
             </button>
           </li>`
       )}
     </ul>
-    <section class="team-knowledge-shared" aria-labelledby="lg-shared">
-      <h2 id="lg-shared">Shared skills</h2>
+    <section class="stack" aria-labelledby="lg-shared">
+      <div class="pg-row-between">
+        <h3 id="lg-shared" style="margin:0;font-size:14px">Shared skills (${shared.length})</h3>
+      </div>
       <${LoadStatus} value=${skills} error=${error} />
       ${skills &&
       (shared.length
-        ? html`<ul>
-            ${shared.map((s) => html`<li key=${s.name} class="badge">${s.name}</li>`)}
-          </ul>`
+        ? html`<div class="pg-actions">
+            ${shared.map(
+              (s) =>
+                html`<button key=${s.name} type="button" class="chip" onClick=${() => onOpenSkill(s)}>
+                  ${s.name}
+                </button>`
+            )}
+          </div>`
         : html`<p class="meta">No active shared skills yet.</p>`)}
-      <a href=${BASE + 'skills'} onClick=${link('/skills')}>Open Skills</a>
     </section>
   </section>`;
 }
@@ -2319,91 +2504,103 @@ export function LearningPage({ waitingCount }) {
   const [agents, byId, , agentData] = useAgents();
   const [pick, setPick] = useState('');
   const [period, setPeriod] = useState(7);
-  const [learned] = useApi('api/agents/learned?limit=200');
+  const [learned, reloadLearned] = useApi('api/agents/learned?limit=200');
+  const [openSkill, setOpenSkill] = useState(null);
+  const action = usePageAction();
   const agent = byId.get(pick);
   const since = period ? Date.now() - period * 86_400_000 : 0;
   const shown = (Array.isArray(learned) ? learned : []).filter(
     (e) => e.at >= since && (!agent || e.agentId === agent.id)
   );
-  return html`<div class="pg-two">
-    <main class="pg-main">
-      <${PageHead}
-        title="Learning graph"
-        lead="Explore the team’s skills and memories, or open an agent’s knowledge graph."
-      >
-        <div class="pg-filters">
-          <div class="field inline">
-            <label for="lg-a">View</label>
-            <select id="lg-a" data-no-dirty value=${agent?.id ?? ''} onChange=${(e) => setPick(e.target.value)}>
-              <option value="">Team overview</option>
-              ${agents.map((a) => html`<option key=${a.id} value=${a.id}>${a.name}</option>`)}
-            </select>
-          </div>
+  return html`<main class="page wide">
+    <${PageHead}
+      title="Learning"
+      lead="Explore what your agents have learned, inspect skills inline without leaving this page, and consolidate memories."
+    >
+      <div class="pg-actions">
+        <div class="field inline">
+          <label for="lg-a">Agent</label>
+          <select id="lg-a" data-no-dirty value=${agent?.id ?? ''} onChange=${(e) => setPick(e.target.value)}>
+            <option value="">All agents (team)</option>
+            ${agents.map((a) => html`<option key=${a.id} value=${a.id}>${a.name}</option>`)}
+          </select>
         </div>
-      <//>
-      ${agentData === null && html`<p class="hint pg-loading-tall">Loading…</p>`}<${LoadStatus}
-        error=${agentData?.error}
-      />
-      ${agent
-        ? html`<div class="stack">
-            <section class="pg-graph-box" aria-label=${`Knowledge of ${agent?.name ?? 'the agent'}`}>
-              <${Graph} key=${agent.id} agent=${agent} />
-              <p class="meta pg-legend">● skill · ○ memory · dashed line: shared words</p>
-            </section>
-            <${LearningToolsPanel} agent=${agent} />
-          </div>`
-        : agents.length
-          ? html`<div class="stack">
-              <${TeamKnowledge} agents=${agents} directory=${agentData} onPick=${setPick} />
-              <${LearningToolsPanel} agent=${agents[0]} />
-            </div>`
-          : Array.isArray(agentData) &&
-            html`<${Empty}
-              title="No agents yet"
-              action=${html`<a class="btn primary" href=${BASE + 'agents'} onClick=${link('/agents')}>Open Agents</a>`}
-            >
-              Agents' skills and memories appear here as they learn.
-            <//>`}
-    </main>
-    <aside class="pg-side" aria-labelledby="lg-feed">
-      <div class="pg-sec-head">
-        <h2 id="lg-feed" class="grow">${agent ? `What ${agent.name} learned` : 'What agents learned'}</h2>
-        <label class="sr-only" for="lg-p">Activity period</label>
-        <select
-          id="lg-p"
-          data-no-dirty
-          class="pg-select-sm"
-          value=${period}
-          onChange=${(e) => setPeriod(Number(e.target.value))}
-        >
-          <option value="1">Today</option>
-          <option value="7">Last 7 days</option>
-          <option value="30">Last 30 days</option>
-          <option value="0">All time</option>
-        </select>
+        <div class="field inline">
+          <label for="lg-p">Period</label>
+          <select id="lg-p" data-no-dirty value=${period} onChange=${(e) => setPeriod(Number(e.target.value))}>
+            <option value="1">Today</option>
+            <option value="7">Last 7 days</option>
+            <option value="30">Last 30 days</option>
+            <option value="0">All time</option>
+          </select>
+        </div>
       </div>
-      <a
-        href=${BASE + 'skills'}
-        onClick=${link('/skills')}
-        aria-label=${actionLabel('Review waiting skills', waitingCount)}
-        >Review waiting skills ${waitingCount > 0 && html`<${ActionDot} />`}</a
-      >
+    <//>
+    <${ActionStatus} action=${action} />
+    ${agentData === null && html`<p class="hint pg-loading-tall">Loading…</p>`}<${LoadStatus}
+      error=${agentData?.error}
+    />
+    ${agent
+      ? html`<section class="pg-graph-box" aria-label=${`Knowledge of ${agent?.name ?? 'the agent'}`}>
+          <${Graph} key=${agent.id} agent=${agent} onOpenSkill=${setOpenSkill} />
+          <p class="meta pg-legend">● skill · ○ memory · dashed line: shared words</p>
+        </section>`
+      : agents.length
+        ? html`<${TeamKnowledge}
+            agents=${agents}
+            directory=${agentData}
+            onPick=${setPick}
+            onOpenSkill=${setOpenSkill}
+          />`
+        : Array.isArray(agentData) &&
+          html`<${Empty}
+            title="No agents yet"
+            action=${html`<a class="btn primary" href=${BASE + 'agents'} onClick=${link('/agents')}>Open Agents</a>`}
+          >
+            Agents' skills and memories appear here as they learn.
+          <//>`}
+
+    <section class="pg-box stack" aria-labelledby="lg-feed">
+      <div class="pg-row-between">
+        <div>
+          <h2 id="lg-feed">${agent ? `What ${agent.name} learned` : 'What agents learned'} (${shown.length})</h2>
+          <p class="meta">Click any skill below to inspect, approve, or pin it right here.</p>
+        </div>
+        ${waitingCount > 0 && html`<span class="badge warn">${waitingCount} waiting for approval</span>`}
+      </div>
       <${LoadStatus} value=${learned} />
       ${Array.isArray(learned) &&
       (shown.length
-        ? html`<ul class="pg-feed-cards">
-            ${shown.map(
-              (e, i) =>
-                html`<li key=${i}>
-                  <span class="who">${who(byId, e.agentId)} · ${e.status === 'draft' ? 'skill waiting' : 'skill'}</span>
-                  <span>${e.name} v${e.version}</span>
-                  <span class="meta">${ago(e.at)}${e.blocked ? ` · ${e.blocked}` : ''}</span>
-                </li>`
-            )}
+        ? html`<ul class="pg-grid-2 fill-last plain">
+            ${shown.map((e, i) => {
+              const agObj = byId.get(e.agentId) ?? { id: e.agentId, name: who(byId, e.agentId) };
+              return html`<li key=${`${e.agentId}-${e.name}-${i}`}>
+                <button
+                  type="button"
+                  class="panel pg-row-between"
+                  style="width:100%;text-align:left;cursor:pointer"
+                  onClick=${() => setOpenSkill({ name: e.name, agent: agObj, status: e.status, version: e.version })}
+                >
+                  <span class="grow" style="min-width:0">
+                    <strong>${e.name}</strong> <span class="meta">v${e.version}</span>
+                    <span class="meta block">
+                      ${who(byId, e.agentId)} · ${ago(e.at)}${e.blocked ? ` · ${e.blocked}` : ''}
+                    </span>
+                  </span>
+                  <span class=${'badge' + (e.status === 'draft' ? ' warn' : '')}>
+                    ${e.status === 'draft' ? 'Waiting OK' : 'Active'}
+                  </span>
+                </button>
+              </li>`;
+            })}
           </ul>`
         : html`<p class="pg-none">Nothing learned in this period.</p>`)}
-    </aside>
-  </div>`;
+    </section>
+
+    ${(agent || agents[0]) && html`<${LearningToolsPanel} agent=${agent || agents[0]} />`}
+    ${openSkill &&
+    html`<${SkillModal} s=${openSkill} reload=${reloadLearned} action=${action} onClose=${() => setOpenSkill(null)} />`}
+  </main>`;
 }
 
 // ------------------------------------------------------------------------------------------- Usage
@@ -2721,11 +2918,12 @@ function MemberCard({ m, wss, reload }) {
           : errorText(r, 'Not sent.')
       )
     );
-  const remove = () =>
-    confirm(`Remove ${m.name}? It can no longer join this hub with its token.`) &&
+  const remove = async () => {
+    if (!(await uiConfirm(`Remove ${m.name}? It can no longer join this hub with its token.`))) return;
     api(`api/hub/members/${enc(m.id)}`, { method: 'DELETE' }).then((r) =>
       r.ok ? reload() : setMsg(errorText(r, 'Not removed.'))
     );
+  };
   return html`<${ComputerCard}
     name=${m.name}
     role="member"
@@ -2787,9 +2985,9 @@ function ConvertToMember({ installedClis, localCases, onDone, onCancel }) {
     if (!hubUrl.trim() || !token.trim()) return;
     if (
       removeOldData &&
-      !confirm(
+      !(await uiConfirm(
         'Sync all workspaces, agents, meetings, and chat history to the new hub, convert this computer into a member, and remove the copied hub data here once the new hub confirms it? Uploaded files, session transcripts and 3D avatar files stay on this computer.'
-      )
+      ))
     ) {
       return;
     }
@@ -2888,9 +3086,9 @@ function PromoteToHub({ currentHubUrl, onDone, onCancel }) {
     e.preventDefault();
     if (!newHubUrl.trim()) return;
     if (
-      !confirm(
+      !(await uiConfirm(
         `Pull all workspaces, agents, meetings, and chat history from ${currentHubUrl || 'the current hub'} to this computer, make this computer the hub, and redirect other paired computers to ${newHubUrl.trim()}?`
-      )
+      ))
     ) {
       return;
     }
@@ -3089,8 +3287,8 @@ export function ComputersPage() {
 
 const SETTINGS = [
   'Your profile',
-  'AI Engines',
-  'Models',
+  'Coding CLIs',
+  'Model Providers',
   'MCP & IDEs',
   'Automations',
   'Channels',
@@ -3143,9 +3341,9 @@ function Safety() {
       await reloadSettings();
       return on ? 'Saved. Voice dictation is on.' : 'Saved. Voice dictation is off.';
     });
-  const setStop = (on) => {
+  const setStop = async (on) => {
     // Cancelled: the switch springs back, so nothing on this page is waiting to be saved.
-    if (on && !confirm('Stop every agent now? Meetings pause and no new work starts until you turn it off.'))
+    if (on && !(await uiConfirm('Stop every agent now? Meetings pause and no new work starts until you turn it off.')))
       return markSaved();
     action.run(on ? 'Stopping…' : 'Resuming…', async () => {
       await actionRequest('api/agents/estop', { method: 'POST', body: { on } }, 'Try again.');
@@ -3483,13 +3681,14 @@ function CustomEmojiSettings() {
       return `Added :${n}:. Type it in a message or pick it from the emoji picker.`;
     });
   };
-  const del = (x) =>
-    confirm(`Delete :${x}:? Messages and reactions that use it show the name instead.`) &&
-    action.run('Deleting…', async () => {
+  const del = async (x) => {
+    if (!(await uiConfirm(`Delete :${x}:? Messages and reactions that use it show the name instead.`))) return;
+    void action.run('Deleting…', async () => {
       await actionRequest(`api/emoji/${encodeURIComponent(x)}`, { method: 'DELETE' }, 'Try again.');
       await reload();
       return `Deleted :${x}:.`;
     });
+  };
   return html`<p class="meta">Your own emoji for every workspace. Agents can use them too by writing :name:.</p>
     <form class="panel stack" onSubmit=${add}>
       <h2>Add an emoji</h2>
@@ -3617,9 +3816,11 @@ function GroupsSettings() {
                       type="button"
                       class="btn small danger"
                       disabled=${!!action.busy}
-                      onClick=${() =>
-                        confirm(`Delete @${x.name}? Its members stay; the name stops notifying them.`) &&
-                        call(`api/groups/${encodeURIComponent(x.name)}`, 'DELETE', `Deleted @${x.name}.`)}
+                      onClick=${async () => {
+                        if (!(await uiConfirm(`Delete @${x.name}? Its members stay; the name stops notifying them.`)))
+                          return;
+                        void call(`api/groups/${encodeURIComponent(x.name)}`, 'DELETE', `Deleted @${x.name}.`);
+                      }}
                     >
                       Delete group
                     </button>
@@ -3937,16 +4138,84 @@ function NotifySettings() {
 
 function RemoteAccess() {
   const [t] = useApi('api/tunnel/status');
+  const [copied, setCopied] = useState(false);
   if (!t || t.error) return html`<${LoadStatus} value=${t} />`;
-  return html`<section class="panel">
-    <dl class="facts">
-      <dt>Tunnel</dt>
-      <dd>${t.running ? html`running · <a href=${t.url} target="_blank" rel="noopener">${t.url}</a>` : 'off'}</dd>
-      <dt>Login</dt>
-      <dd>${t.loginConfigured ? 'password set' : 'no password: anyone with the link gets in'}</dd>
-    </dl>
-    <p class="meta">Turn the tunnel on or off in settings (System → Remote access).</p>
-  </section>`;
+  const localUrl = location.origin;
+  const copyUrl = async (url) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* ignore */
+    }
+  };
+  return html`<div class="stack">
+    <section class="pg-box stack" aria-labelledby="ra-status-h">
+      <div class="pg-row-between">
+        <div>
+          <h2 id="ra-status-h">Current Remote Access Status</h2>
+          <p class="meta">
+            Remote access lets you open this Conclave workspace from your phone, tablet, or laptop outside your local
+            machine without opening router ports.
+          </p>
+        </div>
+        <span class=${'badge' + (t.running ? '' : ' warn')}>${t.running ? 'Tunnel live' : 'Local only'}</span>
+      </div>
+      <div class="pg-form-grid">
+        <div class="panel stack">
+          <strong>Public Tunnel</strong>
+          ${t.running && t.url
+            ? html`<div class="code-copy-box">
+                <code>${t.url}</code>
+                <button type="button" class="btn small" onClick=${() => copyUrl(t.url)}>
+                  ${copied ? 'Copied' : 'Copy'}
+                </button>
+              </div>`
+            : html`<p class="meta">Off — Conclave is only reachable at <code>${localUrl}</code>.</p>`}
+        </div>
+        <div class="panel stack">
+          <strong>Login Protection</strong>
+          <p class="meta">
+            ${t.loginConfigured
+              ? 'Password login is active. Visitors must sign in before viewing workspaces.'
+              : 'No password set yet. Always enable login protection before exposing Conclave remotely.'}
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <div class="pg-grid-3">
+      <section class="pg-box stack">
+        <h2>1. Local Wi-Fi (LAN)</h2>
+        <p class="hint">
+          Open Conclave from your phone or tablet on the same Wi-Fi using this computer's LAN IP and port. Free, zero
+          latency, works offline.
+        </p>
+        <div class="code-copy-box"><code>${localUrl}</code></div>
+      </section>
+      <section class="pg-box stack">
+        <h2>2. Cloudflare Tunnel / Tailscale</h2>
+        <p class="hint">
+          Expose your home or campus PC behind NAT/firewall over outbound HTTPS with zero open firewall ports. Works as
+          long as this PC stays powered on.
+        </p>
+        <div class="code-copy-box"><code>cloudflared tunnel --url ${localUrl}</code></div>
+      </section>
+      <section class="pg-box stack">
+        <h2>3. Conclave Cloud Hub (24/7)</h2>
+        <p class="hint">
+          Always online 24/7 even when your PC sleeps or shuts down. Instant HTTPS URL + Zero-VPN relay + mobile push
+          out of the box.
+        </p>
+        <div class="pg-actions">
+          <a class="btn small primary" href="https://conclave.cloud/#pricing" target="_blank" rel="noopener noreferrer">
+            Explore Cloud Hub ↗
+          </a>
+        </div>
+      </section>
+    </div>
+  </div>`;
 }
 
 function Backups() {
@@ -3968,9 +4237,9 @@ function Backups() {
       await reloadS3();
       return `Uploaded ${r.json?.data?.key ?? 'backup'} (${r.json?.data?.fileCount ?? 0} files).`;
     });
-  const restore = (id, date) =>
-    confirm(`Restore the settings from ${date}? A copy of the current ones is taken first.`) &&
-    action.run('Restoring…', async () => {
+  const restore = async (id, date) => {
+    if (!(await uiConfirm(`Restore the settings from ${date}? A copy of the current ones is taken first.`))) return;
+    void action.run('Restoring…', async () => {
       await actionRequest(
         `api/config-backups/${enc(id)}/restore`,
         { method: 'POST', body: {} },
@@ -3979,6 +4248,7 @@ function Backups() {
       await reload();
       return `Restored the backup from ${date}. The previous settings were backed up first.`;
     });
+  };
   return html`<p class="meta">
       Settings are copied to ${b.dir} when they change. Keeps ${b.settings.keepCount} copies, ${b.settings.keepDays}
       days.
@@ -4061,20 +4331,71 @@ function AnnouncementSettings({ me }) {
 }
 
 function LicenseSettings() {
-  return html`
-    <section class="pg-box" aria-labelledby="lic-h">
-      <div class="pg-row-between">
-        <h2 id="lic-h">Edition</h2>
-        <span class="pg-big">COMMUNITY</span>
+  return html`<div class="stack">
+    <section class="license-hero" aria-labelledby="lic-h">
+      <div class="stack" style="gap:6px;max-width:600px">
+        <span class="license-pill">Community Edition · Active</span>
+        <h2 id="lic-h" style="margin:4px 0 0;font-size:22px">Free forever for solo builders</h2>
+        <p class="meta" style="margin:0">
+          You are running <strong>Conclave Community Edition (AGPL-3.0)</strong> — unlimited agents, workspaces,
+          worktrees, MCP tools, and 3D avatars on your own machine (1 owner).
+        </p>
       </div>
-      <p class="hint">Conclave Community Edition (AGPL-3.0) · Single-owner workspace (max 1 user).</p>
-      <p class="hint">
-        Need multi-user teams (25–50 users), RBAC, SSO/OAuth2, encrypted S3/R2 backups, Zero-VPN TLS Relay, or Android
-        Push? Upgrade to <strong>Conclave Pro</strong> or <strong>Managed Cloud</strong> at${' '}
-        <a href="https://conclave.cloud/#pricing" target="_blank" rel="noopener noreferrer">conclave.cloud</a>.
-      </p>
+      <div class="pg-actions">
+        <a class="btn primary" href="https://conclave.cloud/#pricing" target="_blank" rel="noopener noreferrer">
+          Compare Pro & Cloud Hub ↗
+        </a>
+      </div>
     </section>
-  `;
+
+    <div class="pg-grid-2">
+      <section class="license-tier" aria-labelledby="lic-pro-h">
+        <div class="pg-row-between">
+          <h3 id="lic-pro-h" style="margin:0">Conclave Pro (Self-Hosted)</h3>
+          <span class="badge">For teams</span>
+        </div>
+        <div class="license-price">Self-hosted <small>· 25–50 team seats</small></div>
+        <p class="hint">Run on your own VPS, garage server, or Proxmox node with full enterprise controls.</p>
+        <ul class="license-perks">
+          <li>Multi-user RBAC, Admin / Member / Viewer roles & per-seat spend caps</li>
+          <li>SSO / OAuth2 (Google, GitHub, OIDC) & Admin Audit Log JSONL export</li>
+          <li>Zero-VPN TLS Relay & Firebase Android Push Notifications</li>
+          <li>Encrypted S3 / Cloudflare R2 automatic config & memory backups</li>
+          <li>Org-wide Shared Skills Library, Policy Hooks & Scheduled PA Briefs</li>
+          <li>Microsoft Teams & Google Chat enterprise gateways + Cloud Sandboxes</li>
+        </ul>
+        <div class="pg-actions">
+          <a class="btn" href="https://conclave.cloud/#pricing" target="_blank" rel="noopener noreferrer">
+            Get Conclave Pro License ↗
+          </a>
+        </div>
+      </section>
+
+      <section class="license-tier featured" aria-labelledby="lic-cloud-h">
+        <div class="pg-row-between">
+          <h3 id="lic-cloud-h" style="margin:0">Conclave Cloud Hub</h3>
+          <span class="license-pill">Recommended · 24/7</span>
+        </div>
+        <div class="license-price">Always On <small>· Zero setup, managed cloud</small></div>
+        <p class="hint">
+          Self-hosting stops when your laptop sleeps or shuts down. Cloud Hub keeps your agents, automations, and
+          Telegram/Slack bridges running 24/7.
+        </p>
+        <ul class="license-perks">
+          <li><strong>24/7 always-on hub</strong> — cron jobs, heartbeats & replies run even while your PC is off</li>
+          <li>Instant HTTPS workspace accessible from phone, tablet & desktop anywhere</li>
+          <li>Everything in Conclave Pro included (RBAC, SSO, Relay, S3 backups)</li>
+          <li>Prepaid Conclave Credits gateway for Claude, GPT, Gemini & DeepSeek</li>
+          <li>Automatic zero-downtime updates & encrypted daily snapshots</li>
+        </ul>
+        <div class="pg-actions">
+          <a class="btn primary" href="https://conclave.cloud/#pricing" target="_blank" rel="noopener noreferrer">
+            Launch 24/7 Cloud Hub ↗
+          </a>
+        </div>
+      </section>
+    </div>
+  </div>`;
 }
 
 function AuditLogSettings() {
@@ -4117,7 +4438,7 @@ function AuditLogSettings() {
 
 const SETTINGS_GROUPS = [
   ['You', ['Your profile', 'Appearance', 'Notifications', 'Custom emoji']],
-  ['AI & Agents', ['AI Engines', 'Models', 'MCP & IDEs', 'Automations', 'Computers']],
+  ['AI & Agents', ['Coding CLIs', 'Model Providers', 'MCP & IDEs', 'Automations', 'Computers']],
   [
     'Workspace & Admin',
     [
@@ -4136,6 +4457,22 @@ const SETTINGS_GROUPS = [
   ['System', ['System health', 'Setup']],
 ];
 
+const SETTINGS_TAB_ALIASES = {
+  'AI Engines': 'Coding CLIs',
+  Models: 'Model Providers',
+};
+
+const SETTINGS_LEADS = {
+  'Coding CLIs': 'Install and check sign-in status for coding CLI tools on this computer.',
+  'Model Providers': 'Optional API keys, Conclave Credits, free cloud tiers, embeddings, and local model hardware.',
+  'MCP & IDEs': 'Connect remote MCP tool servers, sync across installed CLIs, and link external IDEs.',
+  Automations: 'Recurring cron jobs, proactive heartbeat checks, PA briefs, and lifecycle hooks.',
+  Channels: 'Two-way messaging bridges for Telegram, Discord, Slack, WhatsApp, Matrix, and webhooks.',
+  'Remote access': 'How to reach your Conclave workspace securely from mobile, tablet, or outside your local Wi-Fi.',
+  License: 'Your current edition and upgrade paths to Conclave Pro and 24/7 Conclave Cloud Hub.',
+  Setup: 'Run the first-run setup again. Nothing is deleted; every step can be skipped.',
+};
+
 export function SettingsPage({ me, multiUser }) {
   const allSettings = [...SETTINGS, ...PRO_SETTINGS_TABS];
   const allGroups = [...SETTINGS_GROUPS, ...PRO_SETTINGS_GROUPS];
@@ -4148,7 +4485,9 @@ export function SettingsPage({ me, multiUser }) {
         ? me.role === 'admin'
         : me.role === 'admin' || ['Your profile', 'Appearance', 'Notifications'].includes(t)
   );
-  const [tab, setTab] = useQueryTab('tab', 'Your profile', visible);
+  const rawParam = new URLSearchParams(location.search).get('tab');
+  const aliased = rawParam && SETTINGS_TAB_ALIASES[rawParam] ? SETTINGS_TAB_ALIASES[rawParam] : null;
+  const [tab, setTab] = useQueryTab('tab', aliased || 'Your profile', visible);
   const visibleSet = new Set(visible);
   return html`<div class="pg-two pg-settings-frame">
     <${SideNav} label="Settings sections" title="Settings">
@@ -4175,12 +4514,7 @@ export function SettingsPage({ me, multiUser }) {
       })}
     <//>
     <main class="pg-main pg-settings">
-      <${PageHead}
-        title=${tab}
-        lead=${tab === 'Setup'
-          ? 'Run the first-run setup again. Nothing is deleted; every step can be skipped.'
-          : (PRO_SETTINGS_LEADS[tab] ?? null)}
-      >
+      <${PageHead} title=${tab} lead=${SETTINGS_LEADS[tab] ?? PRO_SETTINGS_LEADS[tab] ?? null}>
         ${tab === 'Setup' &&
         me.role === 'admin' &&
         html`<a class="btn primary" href=${BASE + 'setup'} onClick=${link('/setup')}>Open setup</a>`}
@@ -4200,8 +4534,8 @@ export function SettingsPage({ me, multiUser }) {
         </select>
       </div>
       ${tab === 'Your profile' && html`<${ProfileStep} me=${me} onSaved=${() => {}} />`}
-      ${tab === 'AI Engines' && html`<${AgentsStep} />`}
-      ${tab === 'Models' &&
+      ${tab === 'Coding CLIs' && html`<${AgentsStep} />`}
+      ${tab === 'Model Providers' &&
       html`<div class="stack">
         <${ModelsStep} />
         <div class="pg-grid-2 fill-last">
@@ -4280,7 +4614,8 @@ async function resume(h, onDone) {
     body: { workingDir: h.workingDir, mode: 'claude', resumeSessionId: h.sessionId },
   });
   const id = r.json?.data?.session?.id ?? r.json?.session?.id;
-  if (!r.ok || !id) return alert(errorText(r, 'Did not resume.'));
+  if (!r.ok || !id)
+    return uiAlert(errorText(r, 'Did not resume.'), { title: 'Could not resume session', tone: 'danger' });
   await api(`api/sessions/${enc(id)}/interactive`, { method: 'POST', body: {} });
   onDone();
 }

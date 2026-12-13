@@ -9,6 +9,7 @@
  */
 import { html, useEffect, useRef, useState } from './vendor/htm-preact-standalone-3.1.1.js';
 import { api, errorText } from './api.js';
+import { uiConfirm } from './modal.js';
 import { ActionStatus, actionRequest, usePageAction } from './page-controls.js';
 import { BASE } from './router.js';
 
@@ -193,9 +194,9 @@ export function WorkspaceCodeEditor({ ws }) {
     if (jumpLine) pendingLineRef.current = jumpLine;
   };
 
-  const closeTab = (relPath) => {
+  const closeTab = async (relPath) => {
     const tab = openTabs.find((t) => t.path === relPath);
-    if (tab && tab.content !== tab.savedContent && !window.confirm(`Close ${relPath} with unsaved changes?`)) return;
+    if (tab && tab.content !== tab.savedContent && !(await uiConfirm(`Close ${relPath} with unsaved changes?`))) return;
     setOpenTabs((prev) => {
       const next = prev.filter((t) => t.path !== relPath);
       if (activePath === relPath) setActivePath(next[next.length - 1]?.path ?? '');
@@ -245,8 +246,8 @@ export function WorkspaceCodeEditor({ ws }) {
     });
   };
 
-  const deleteActiveFile = () => {
-    if (!activePath || !window.confirm(`Delete ${activePath} from disk?`)) return;
+  const deleteActiveFile = async () => {
+    if (!activePath || !(await uiConfirm(`Delete ${activePath} from disk?`))) return;
     const targetPath = activePath;
     void action.run(`Deleting ${targetPath}…`, async () => {
       await actionRequest(

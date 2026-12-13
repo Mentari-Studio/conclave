@@ -8,6 +8,7 @@ import { api, errorText } from './api.js';
 import { saveModelEndpoint } from './model-setup.js';
 import { ActionStatus, actionRequest, PageHead, usePageAction } from './page-controls.js';
 import { AVATAR_STYLES, agentAvatar, avatarUrl } from './avatar.js';
+import { CharacterEditor } from './character/editor.js';
 
 export const LANGUAGES = [
   ['en', 'English'],
@@ -451,7 +452,9 @@ function HarnessStatus({ showInstall = false }) {
 }
 
 export function AgentsStep() {
-  return html`<p class="lead">Check installation and sign-in on this computer.</p>
+  return html`<p class="lead">
+      Coding CLI tools installed on this computer (Claude Code, Codex, Gemini CLI, OpenCode) that execute your agents.
+    </p>
     <${HarnessStatus} showInstall />`;
 }
 
@@ -608,17 +611,13 @@ export function ModelsStep({ inWizard = false }) {
   const saved = (res) => (void load(), res);
   const byId = new Map((list ?? []).map((h) => [h.id, h]));
   const gateway = byId.get('conclave-credits');
-  return html` <section class="stack" aria-label="Harness status">
-      <h3>Harness status</h3>
-      <${HarnessStatus} />
-    </section>
-    <p class="lead">
-      Optional. Extra models for agents that should not use your paid plans. Free cloud tiers are worker-only and never
-      run in sensitive workspaces.
+  return html`<p class="lead">
+      Optional API keys, Conclave Credits, free cloud tiers, and local OpenAI-compatible servers. Free cloud tiers are
+      worker-only and never run in sensitive workspaces.
     </p>
     <${ActionStatus} action=${listAction} />
     ${list?.length > 0 &&
-    html`<ul class="list grid2">
+    html`<ul class="pg-grid-2 fill-last plain">
       ${list.map((h) => {
         const provider = freeProviderForEndpoint(h);
         return html`<li key=${h.id} class="panel endpoint-summary">
@@ -629,7 +628,7 @@ export function ModelsStep({ inWizard = false }) {
       })}
     </ul>`}
     ${list &&
-    html`<div class="grid2 model-options">
+    html`<div class="pg-grid-2 fill-last model-options">
       <${EndpointForm}
         idPrefix="ep-credits"
         title="Conclave Credits (Unified Gateway)"
@@ -1111,6 +1110,8 @@ export function ProfileStep({ me, onSaved, saveLabel = 'Save profile' }) {
   });
   const [seeds, setSeeds] = useState(randomSeeds(me.username));
   const [about, setAbout] = useState('');
+  const [avatarMode, setAvatarMode] = useState('2d');
+  const [avatarTab, setAvatarTab] = useState('Face');
   const [ready, setReady] = useState(false);
   const [loadError, setLoadError] = useState('');
   const action = usePageAction();
@@ -1126,6 +1127,7 @@ export function ProfileStep({ me, onSaved, saveLabel = 'Save profile' }) {
       if (saved) {
         setP(saved);
         setSeeds(randomSeeds(saved.avatar.seed));
+        if (saved.characterHash) setAvatarMode('3d');
       }
       if (shared) setAbout(shared.json.data.entries.map((e) => e.text).join('\n\n'));
       setReady(true);
@@ -1176,10 +1178,15 @@ export function ProfileStep({ me, onSaved, saveLabel = 'Save profile' }) {
     });
   }
 
+  const activeAvatarSrc =
+    avatarMode === '3d' && p.characterHash
+      ? `api/conclave/profile/character/still/${p.characterHash}.webp`
+      : avatarUrl(p.avatar.style, p.avatar.seed);
+
   return html`<form onSubmit=${save} class="stack">
     <section class="panel">
       <div class="profile-head">
-        <img class="av big" src=${avatarUrl(p.avatar.style, p.avatar.seed)} alt="Your avatar" width="96" height="96" />
+        <img class="av big" src=${activeAvatarSrc} alt="Your avatar" width="96" height="96" />
         <div class="field grow">
           <label for="pf-name">Display name</label>
           <input
@@ -1219,45 +1226,117 @@ export function ProfileStep({ me, onSaved, saveLabel = 'Save profile' }) {
         </div>
       </div>
     </section>
-    <section class="panel">
-      <fieldset class="bare">
-        <legend>Avatar style</legend>
-        <div class="pick-grid" role="radiogroup" aria-label="Avatar style">
-          ${AVATAR_STYLES.map(
-            (s) =>
-              html`<button
-                type="button"
-                role="radio"
-                aria-checked=${p.avatar.style === s}
-                class=${'pick' + (p.avatar.style === s ? ' on' : '')}
-                onClick=${() => setP({ ...p, avatar: { ...p.avatar, style: s } })}
-              >
-                <img src=${avatarUrl(s, p.avatar.seed)} alt="" width="56" height="56" /><span
-                  >${s.replace('-', ' ')}</span
-                >
-              </button>`
-          )}
+    <section class="panel stack">
+      <div class="pg-row-between">
+        <h2>Avatar & 3D Character</h2>
+        <div class="pg-actions" role="radiogroup" aria-label="Avatar type">
+          <button
+            type="button"
+            class=${'btn small' + (avatarMode === '2d' ? ' primary' : '')}
+            aria-pressed=${avatarMode === '2d'}
+            onClick=${() => {
+              setAvatarMode('2d');
+              if (p.characterHash) {
+                const { characterHash: _drop, ...rest } = p;
+                setP(rest);
+              }
+            }}
+          >
+            2D Avatar
+          </button>
+          <button
+            type="button"
+            class=${'btn small' + (avatarMode === '3d' ? ' primary' : '')}
+            aria-pressed=${avatarMode === '3d'}
+            onClick=${() => setAvatarMode('3d')}
+          >
+            3D Character
+          </button>
         </div>
-      </fieldset>
-      <fieldset class="bare">
-        <legend>Pick a face</legend>
-        <div class="pick-row" role="radiogroup" aria-label="Face">
-          ${seeds.map(
-            (seed, i) =>
-              html`<button
-                type="button"
-                role="radio"
-                aria-checked=${p.avatar.seed === seed}
-                aria-label=${'Face ' + (i + 1)}
-                class=${'pick' + (p.avatar.seed === seed ? ' on' : '')}
-                onClick=${() => setP({ ...p, avatar: { ...p.avatar, seed } })}
-              >
-                <img src=${avatarUrl(p.avatar.style, seed)} alt="" width="56" height="56" />
-              </button>`
-          )}
-          <button type="button" class="btn" onClick=${() => setSeeds(randomSeeds(p.avatar.seed))}>More faces</button>
-        </div>
-      </fieldset>
+      </div>
+      ${avatarMode === '3d'
+        ? html`<${CharacterEditor}
+            agent=${{
+              id: me.username || 'user',
+              name: p.displayName || me.username || 'You',
+              avatar: p.characterHash ? `character:${p.characterHash}` : '',
+            }}
+            apiBase="api/conclave/profile/character"
+            assetUrlFn=${(asset, hash) => `api/conclave/profile/character/${asset}/${hash}.webp`}
+            quality="avatar"
+            onSaved=${() => void loadProfile()}
+          />`
+        : html`<div class="avatar-studio">
+            <div class="avatar-studio-preview" aria-label="2D avatar preview">
+              <div class="avatar-studio-stage">
+                <img
+                  class="av big"
+                  src=${avatarUrl(p.avatar.style, p.avatar.seed)}
+                  alt="Preview"
+                  width="96"
+                  height="96"
+                />
+                <span class="meta">${p.avatar.style.replace('-', ' ')}</span>
+              </div>
+            </div>
+            <div class="stack">
+              <div class="avatar-studio-tabs" role="tablist" aria-label="Profile avatar sections">
+                ${['Face', 'Style'].map(
+                  (t) =>
+                    html`<button
+                      key=${t}
+                      type="button"
+                      role="tab"
+                      aria-selected=${avatarTab === t}
+                      class=${'btn small' + (avatarTab === t ? ' primary' : '')}
+                      onClick=${() => setAvatarTab(t)}
+                    >
+                      ${t}
+                    </button>`
+                )}
+              </div>
+              ${avatarTab === 'Style'
+                ? html`<div class="avatar-studio-grid" role="radiogroup" aria-label="Avatar style">
+                    ${AVATAR_STYLES.map(
+                      (s) =>
+                        html`<button
+                          key=${s}
+                          type="button"
+                          role="radio"
+                          aria-checked=${p.avatar.style === s}
+                          class=${'avatar-studio-tile' + (p.avatar.style === s ? ' on' : '')}
+                          onClick=${() => setP({ ...p, avatar: { ...p.avatar, style: s } })}
+                        >
+                          <img src=${avatarUrl(s, p.avatar.seed)} alt="" width="52" height="52" />
+                          <span>${s.replace('-', ' ')}</span>
+                        </button>`
+                    )}
+                  </div>`
+                : html`<div class="stack">
+                    <div class="avatar-studio-grid" role="radiogroup" aria-label="Face">
+                      ${seeds.map(
+                        (seed, i) =>
+                          html`<button
+                            key=${seed}
+                            type="button"
+                            role="radio"
+                            aria-checked=${p.avatar.seed === seed}
+                            aria-label=${'Face ' + (i + 1)}
+                            class=${'avatar-studio-tile' + (p.avatar.seed === seed ? ' on' : '')}
+                            onClick=${() => setP({ ...p, avatar: { ...p.avatar, seed } })}
+                          >
+                            <img src=${avatarUrl(p.avatar.style, seed)} alt="" width="52" height="52" />
+                          </button>`
+                      )}
+                    </div>
+                    <div class="pg-actions">
+                      <button type="button" class="btn small" onClick=${() => setSeeds(randomSeeds(p.avatar.seed))}>
+                        More faces
+                      </button>
+                    </div>
+                  </div>`}
+            </div>
+          </div>`}
     </section>
     ${isAdmin &&
     html`<div class="field">

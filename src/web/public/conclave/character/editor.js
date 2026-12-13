@@ -1,5 +1,6 @@
 import { html, useEffect, useRef, useState } from '../vendor/htm-preact-standalone-3.1.1.js';
 import { api, errorText } from '../api.js';
+import { uiConfirm } from '../modal.js';
 import { characterAssetUrl } from './assets.js';
 import { create, SIZE } from './player.js';
 import { EYES, HAIR, OUTFIT, PAL, PRESETS, ROOM, SKIN, randomRecipe, recipeForId } from './presets.js';
@@ -423,8 +424,9 @@ const encode = (blob) =>
     reader.readAsDataURL(blob);
   });
 
-export function CharacterEditor({ agent, quality, onSaved }) {
-  const path = `api/agents/${encodeURIComponent(agent.id)}/character`;
+export function CharacterEditor({ agent, quality, onSaved, apiBase, assetUrlFn }) {
+  const path = apiBase || `api/agents/${encodeURIComponent(agent.id)}/character`;
+  const resolveAsset = assetUrlFn || ((name, hash) => characterAssetUrl(agent.id, name, hash));
   const [saved, setSaved] = useState(undefined);
   const [recipe, setRecipe] = useState(null);
   const [history, setHistory] = useState([]);
@@ -537,7 +539,7 @@ export function CharacterEditor({ agent, quality, onSaved }) {
     const assets = {};
     for (const name of quality === 'avatar' ? ['still'] : ['sheet', 'room', 'still']) {
       if (source.assets) {
-        assets[name] = characterAssetUrl(agent.id, name, source.assets[name]);
+        assets[name] = resolveAsset(name, source.assets[name]);
       } else {
         assets[name] = URL.createObjectURL(source[name]);
         urls.push(assets[name]);
@@ -636,11 +638,13 @@ export function CharacterEditor({ agent, quality, onSaved }) {
         });
       } else if (action === 'remove') {
         result = await api(path, { method: 'DELETE' });
-      } else {
+      } else if (!apiBase) {
         result = await api(`api/agents/${encodeURIComponent(agent.id)}`, {
           method: 'PATCH',
           body: { avatar: `character:${saved.assets.still}` },
         });
+      } else {
+        result = { ok: true, json: { data: saved } };
       }
       if (!result.ok) throw new Error(errorText(result, 'Could not update the 3D avatar.'));
       if (action !== 'select') {
@@ -711,7 +715,7 @@ export function CharacterEditor({ agent, quality, onSaved }) {
           type="button"
           class="btn"
           disabled=${busy}
-          onClick=${() => confirm('Remove this 3D avatar?') && act('remove')}
+          onClick=${async () => (await uiConfirm('Remove this 3D avatar?')) && act('remove')}
         >
           Remove
         </button>`}

@@ -11,6 +11,7 @@
 import { ActionDot, actionLabel, taskNeedsAction } from './action-dot.js';
 import { html, useEffect, useLayoutEffect, useRef, useState } from './vendor/htm-preact-standalone-3.1.1.js';
 import { api, errorText } from './api.js';
+import { uiConfirm } from './modal.js';
 import { NAV, clockOpts } from './pages.js';
 import { onEventConnection, subscribe } from './events.js';
 import { BASE, currentPath, link, navigate } from './router.js';
@@ -4428,7 +4429,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
       if (!r.ok) toast(errorText(r, 'Could not acknowledge it.'));
     },
     del: async (m) => {
-      if (!confirm('Delete this message? This cannot be undone.')) return;
+      if (!(await uiConfirm('Delete this message? This cannot be undone.'))) return;
       const r = await api(`${base}/channels/${enc(m.channel)}/messages/${enc(m.id)}`, { method: 'DELETE' });
       if (!r.ok) toast(errorText(r, 'Could not delete it.'));
     },
@@ -4499,7 +4500,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
       return { ok: true };
     }
     if (cmd === 'stop') {
-      if (!confirm('Emergency stop: stop every agent now?')) return { ok: true };
+      if (!(await uiConfirm('Emergency stop: stop every agent now?'))) return { ok: true };
       const r = await api('api/agents/estop', { method: 'POST', body: { on: true, reason: 'chat /stop' } });
       return r.ok ? done('Every agent is stopped. Resume from the STOP button.') : r;
     }
@@ -4751,9 +4752,9 @@ export function ChatPage({ id, channel, me, shell, view }) {
   async function setArchived(x, on) {
     if (
       on &&
-      !confirm(
+      !(await uiConfirm(
         `Archive #${x}? It becomes read-only and leaves everyone's sidebar. You can unarchive it from Browse channels.`
-      )
+      ))
     )
       return;
     const r = await api(`${base}/channels/${enc(x)}`, { method: 'PATCH', body: { archived: on } });
@@ -4764,9 +4765,9 @@ export function ChatPage({ id, channel, me, shell, view }) {
   async function setReadOnly(x, on) {
     if (
       on &&
-      !confirm(
+      !(await uiConfirm(
         `Make #${chName(x)} read-only? Only you can post. Agents can read it but are never woken and cannot write there.`
-      )
+      ))
     )
       return;
     const r = await patchChannel(x, { readOnly: on });

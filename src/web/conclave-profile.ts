@@ -36,6 +36,10 @@ export const ProfileSchema = z
       .regex(/^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$/)
       .max(35),
     timezone: z.string().max(64).refine(validTimezone, 'Unknown time zone'),
+    characterHash: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
   })
   .strict();
 export type Profile = z.infer<typeof ProfileSchema>;

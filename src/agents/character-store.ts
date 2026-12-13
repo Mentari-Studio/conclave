@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { PRESETS } from '../web/public/conclave/character/presets.js';
 import {
@@ -219,6 +219,52 @@ export function deleteCharacter(id: string) {
     } catch (err) {
       if (agent.avatar?.startsWith('character:')) saveAgent(agent);
       throw err;
+    }
+  });
+}
+
+function userCharacterPath(username: string): string {
+  const safe = username.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 64) || 'user';
+  return join(dirname(agentDir('a')), '..', 'user-characters', safe, CHARACTER_FILE);
+}
+
+async function readUser(username: string) {
+  const path = userCharacterPath(username);
+  const raw = await readJsonFile(path);
+  return { path, character: raw === undefined ? null : CharacterSchema.parse(raw) };
+}
+
+export async function getUserCharacter(username: string) {
+  const { character } = await readUser(username);
+  return character && metadata(character);
+}
+
+export async function getUserCharacterImage(username: string, name: Asset, version: string) {
+  const { character } = await readUser(username);
+  if (!character) throw new AgentStoreError('Character image not found', 'not_found');
+  const bytes = Buffer.from(character[name], 'base64');
+  if (hash(bytes) !== version) throw new AgentStoreError('Character image not found', 'not_found');
+  return bytes;
+}
+
+export function saveUserCharacter(username: string, body: unknown) {
+  return serialized(async () => {
+    const path = userCharacterPath(username);
+    const character = CharacterSchema.parse(body);
+    const data = metadata(character);
+    await writeFileAtomic(path, JSON.stringify(character));
+    return data;
+  });
+}
+
+export function deleteUserCharacter(username: string) {
+  return serialized(async () => {
+    const { path, character } = await readUser(username);
+    if (!character) return;
+    try {
+      await fs.unlink(path);
+    } catch {
+      /* already removed */
     }
   });
 }

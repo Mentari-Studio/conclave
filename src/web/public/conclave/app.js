@@ -399,7 +399,11 @@ function App() {
   const profile = boot.profile;
   const shell = {
     profile,
-    avatarUrl: profile ? avatarUrl(profile.avatar.style, profile.avatar.seed) : '',
+    avatarUrl: profile
+      ? profile.characterHash
+        ? `api/conclave/profile/character/still/${profile.characterHash}.webp`
+        : avatarUrl(profile.avatar.style, profile.avatar.seed)
+      : '',
     live,
     badges,
     onLogout: logout,

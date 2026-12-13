@@ -246,6 +246,14 @@ import { isMultiUserMode } from '../config/multiuser.js';
 import { bootstrapInitialAdmin, findUser, resolveClaudeModeForUsername } from '../user-store.js';
 import { claimAdmin, needsAdmin, prepareFirstRun } from './conclave-setup.js';
 import {
+  CHARACTER_BODY_LIMIT,
+  CharacterAsset,
+  deleteUserCharacter,
+  getUserCharacter,
+  getUserCharacterImage,
+  saveUserCharacter,
+} from '../agents/character-store.js';
+import {
   AvatarChoiceSchema,
   getProfile,
   isSetupDone,
@@ -1391,6 +1399,64 @@ export class WebServer extends EventEmitter {
         return { success: true, data: { profile: await saveProfile(getAuthUser(req).username, parsed.data) } };
       } catch (err) {
         reply.code(409);
+        return createErrorResponse(ApiErrorCode.OPERATION_FAILED, (err as Error).message);
+      }
+    });
+    // Per-user 3D character avatar (same baker & schema as agent 3D avatars).
+    this.app.get('/api/conclave/profile/character', async (req, reply) => {
+      try {
+        const user = getAuthUser(req).username;
+        return reply.header('Cache-Control', 'no-store').send({ success: true, data: await getUserCharacter(user) });
+      } catch (err) {
+        reply.code(500);
+        return createErrorResponse(ApiErrorCode.OPERATION_FAILED, (err as Error).message);
+      }
+    });
+    this.app.get('/api/conclave/profile/character/:asset/:hash.webp', async (req, reply) => {
+      try {
+        const { asset, hash } = req.params as { asset: string; hash: string };
+        const parsedAsset = CharacterAsset.safeParse(asset);
+        if (!parsedAsset.success || !/^[a-f0-9]{64}$/.test(hash)) {
+          reply.code(400);
+          return createErrorResponse(ApiErrorCode.INVALID_INPUT, 'Invalid character asset');
+        }
+        const bytes = await getUserCharacterImage(getAuthUser(req).username, parsedAsset.data, hash);
+        return reply
+          .type('image/webp')
+          .header('X-Content-Type-Options', 'nosniff')
+          .header('Cache-Control', 'private, max-age=31536000, immutable')
+          .send(bytes);
+      } catch {
+        reply.code(404);
+        return createErrorResponse(ApiErrorCode.NOT_FOUND, 'Character image not found');
+      }
+    });
+    this.app.put('/api/conclave/profile/character', { bodyLimit: CHARACTER_BODY_LIMIT }, async (req, reply) => {
+      try {
+        const user = getAuthUser(req).username;
+        const data = await saveUserCharacter(user, req.body);
+        const cur = await getProfile(user);
+        if (cur) {
+          await saveProfile(user, { ...cur, characterHash: data.assets.still });
+        }
+        return { success: true, data };
+      } catch (err) {
+        reply.code(400);
+        return createErrorResponse(ApiErrorCode.INVALID_INPUT, (err as Error).message);
+      }
+    });
+    this.app.delete('/api/conclave/profile/character', async (req, reply) => {
+      try {
+        const user = getAuthUser(req).username;
+        await deleteUserCharacter(user);
+        const cur = await getProfile(user);
+        if (cur && cur.characterHash) {
+          const { characterHash: _drop, ...rest } = cur;
+          await saveProfile(user, rest);
+        }
+        return { success: true };
+      } catch (err) {
+        reply.code(500);
         return createErrorResponse(ApiErrorCode.OPERATION_FAILED, (err as Error).message);
       }
     });

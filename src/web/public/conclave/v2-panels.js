@@ -6,6 +6,7 @@
  */
 import { html, useEffect, useRef, useState } from './vendor/htm-preact-standalone-3.1.1.js';
 import { api, errorText } from './api.js';
+import { uiConfirm } from './modal.js';
 import { ActionStatus, actionRequest, LoadStatus, usePageAction } from './page-controls.js';
 import { subscribe } from './events.js';
 import { BASE, navigate } from './router.js';
@@ -32,6 +33,26 @@ function useFetch(path, deps = []) {
 // ─────────────────────────────────────────────────────────────────────────────
 // 1. Structured Blocking Decision Gates (Activity & Thread)
 // ─────────────────────────────────────────────────────────────────────────────
+
+function CodeCopyBox({ label, value }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* ignore */
+    }
+  };
+  return html`<div class="field">
+    <span class="meta" style="font-weight:600">${label}</span>
+    <div class="code-copy-box">
+      <code title=${value}>${value}</code>
+      <button type="button" class="btn small" onClick=${copy}>${copied ? 'Copied' : 'Copy'}</button>
+    </div>
+  </div>`;
+}
 
 function DecisionGatesModal({ items, drafts, setDrafts, action, respond, dismiss, onClose }) {
   const ref = useRef(null);
@@ -514,29 +535,33 @@ export function CronSettings() {
           Checks pending Decision Gates, failed tasks, and review items on a quiet interval (stays silent on
           <code>HEARTBEAT_OK</code>). Also lets you trigger a workspace PA brief on demand.
         </p>
-        <form class="pg-actions" onSubmit=${saveHeartbeat}>
-          <label class="pg-check">
-            <input type="checkbox" checked=${hbEnabled} onChange=${(e) => setHbEnabled(e.currentTarget.checked)} />
-            <span>Enable Heartbeat</span>
-          </label>
-          <div class="field inline">
-            <label for="hb-mins">Every (min)</label>
-            <input
-              id="hb-mins"
-              type="number"
-              min="5"
-              max="1440"
-              value=${hbMins}
-              onInput=${(e) => setHbMins(e.currentTarget.value)}
-            />
+        <form class="stack" onSubmit=${saveHeartbeat}>
+          <div class="pg-form-grid">
+            <label class="pg-check-chip">
+              <input type="checkbox" checked=${hbEnabled} onChange=${(e) => setHbEnabled(e.currentTarget.checked)} />
+              <span>Enable Heartbeat</span>
+            </label>
+            <div class="field">
+              <label for="hb-mins">Interval (minutes)</label>
+              <input
+                id="hb-mins"
+                type="number"
+                min="5"
+                max="1440"
+                value=${hbMins}
+                onInput=${(e) => setHbMins(e.currentTarget.value)}
+              />
+            </div>
           </div>
-          <button class="btn small" disabled=${!!action.busy}>Save</button>
-          <button type="button" class="btn small" disabled=${!!action.busy} onClick=${runHeartbeatNow}>
-            Run Heartbeat now
-          </button>
-          <button type="button" class="btn small" disabled=${!!action.busy} onClick=${runPaBriefNow}>
-            Post PA Brief
-          </button>
+          <div class="pg-actions">
+            <button class="btn small primary" disabled=${!!action.busy}>Save</button>
+            <button type="button" class="btn small" disabled=${!!action.busy} onClick=${runHeartbeatNow}>
+              Run Heartbeat now
+            </button>
+            <button type="button" class="btn small" disabled=${!!action.busy} onClick=${runPaBriefNow}>
+              Post PA Brief
+            </button>
+          </div>
         </form>
       </section>
 
@@ -1450,14 +1475,21 @@ export function McpIntegrationsSettings() {
           <button class="btn primary" disabled=${!!action.busy}>Add MCP server</button>
         </div>
       </form>
+      ${servers.some((s) => s.name === 'agentmeet') &&
+      html`<p class="hint">
+        Note: Conclave's MCP server is already named <code>conclave</code>. The legacy <code>agentmeet</code> entry
+        comes from an older local CLI config (e.g. <code>~/.claude.json</code>) and can be removed there.
+      </p>`}
       ${servers.length > 0 &&
-      html`<ul class="list">
+      html`<ul class="pg-grid-2 fill-last plain">
         ${servers.map(
           (s) =>
             html`<li key=${s.name} class="panel pg-row-between">
-              <span class="grow">
+              <span class="grow" style="min-width:0">
                 <strong>${s.name}</strong> <span class="badge">${s.transport || s.source || 'mcp'}</span>
-                <span class="meta block mono">${s.url || s.command || s.source || ''}</span>
+                <span class="meta block mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"
+                  >${s.url || s.command || s.source || ''}</span
+                >
               </span>
               ${s.source === 'remote' &&
               html`<button
@@ -1505,14 +1537,11 @@ export function McpIntegrationsSettings() {
           Use Conclave as a remote MCP server (Cursor, Claude Desktop) or connect VS Code / Zed / JetBrains via ACP.
         </p>
         ${mcpInfo &&
-        html`<dl class="pg-dl">
-          <dt>Remote HTTP MCP endpoint</dt>
-          <dd class="mono">${mcpInfo.endpoint}</dd>
-          <dt>Stdio MCP command</dt>
-          <dd class="mono">${mcpInfo.stdioCommand}</dd>
-          <dt>IDE ACP server command</dt>
-          <dd class="mono">${mcpInfo.acpCommand}</dd>
-        </dl>`}
+        html`<div class="stack">
+          <${CodeCopyBox} label="Remote HTTP MCP endpoint" value=${mcpInfo.endpoint} />
+          <${CodeCopyBox} label="Stdio MCP command" value=${mcpInfo.stdioCommand} />
+          <${CodeCopyBox} label="IDE ACP server command" value=${mcpInfo.acpCommand} />
+        </div>`}
       </section>
     </div>
 
@@ -1860,12 +1889,14 @@ export function AgentMcpAccess({ agent, onSaved }) {
   return html`<section class="pg-box stack" aria-labelledby="ag-mcp-h">
     <h2 id="ag-mcp-h">MCP Tool Servers</h2>
     <p class="meta">Choose which catalog MCP servers are injected into ${agent.name}'s sessions.</p>
-    <div class="stack">
+    <div class="pg-check-grid">
       ${servers.map(
         (s) =>
-          html`<label key=${s.name} class="pg-check">
+          html`<label key=${s.name} class="pg-check-chip">
             <input type="checkbox" checked=${picked.includes(s.name)} onChange=${() => toggle(s.name)} />
-            <span><strong>${s.name}</strong> <span class="meta">(${s.transport || s.source || 'mcp'})</span></span>
+            <span title=${`${s.name} (${s.transport || s.source || 'mcp'})`}
+              ><strong>${s.name}</strong> <span class="meta">(${s.transport || s.source || 'mcp'})</span></span
+            >
           </label>`
       )}
     </div>
@@ -1933,7 +1964,7 @@ export function LearningToolsPanel({ agent }) {
 
   const entries = Array.isArray(dreams) ? dreams : Array.isArray(dreams?.entries) ? dreams.entries : [];
 
-  return html`<div class="stack">
+  return html`<div class="pg-grid-2 fill-last">
     <section class="pg-box stack" aria-labelledby="mem-search-h">
       <div class="pg-row-between">
         <h2 id="mem-search-h">Memory Search & Consolidation (${agent.name})</h2>
@@ -3430,13 +3461,14 @@ export function AdminUsersSettings() {
       return `Revoked active sessions for ${u.username}.`;
     });
 
-  const removeUser = (u) =>
-    confirm(`Delete user "${u.username}"?`) &&
-    action.run(`Deleting ${u.username}…`, async () => {
+  const removeUser = async (u) => {
+    if (!(await uiConfirm(`Delete user "${u.username}"?`))) return;
+    void action.run(`Deleting ${u.username}…`, async () => {
       await actionRequest(`api/admin/users/${enc(u.username)}`, { method: 'DELETE', body: {} });
       await reload();
       return `Deleted ${u.username}.`;
     });
+  };
 
   return html`<div class="stack">
     <${ActionStatus} action=${action} />

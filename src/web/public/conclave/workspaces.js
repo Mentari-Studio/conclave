@@ -4,6 +4,7 @@
  */
 import { html, useEffect, useRef, useState } from './vendor/htm-preact-standalone-3.1.1.js';
 import { api, errorText } from './api.js';
+import { uiConfirm } from './modal.js';
 import { Empty, LoadStatus, PageHead } from './page-controls.js';
 import { BASE, link, markSaved, navigate } from './router.js';
 import { agentAvatar } from './avatar.js';
@@ -617,7 +618,7 @@ function IncomingWebhooks({ ws }) {
     setName('');
   };
   const del = async (h) => {
-    if (!confirm(`Delete the webhook "${h.name}"? Anything still posting to it gets an error.`)) return;
+    if (!(await uiConfirm(`Delete the webhook "${h.name}"? Anything still posting to it gets an error.`))) return;
     const r = await api(`${url}/${encodeURIComponent(h.id)}`, { method: 'DELETE' });
     if (!r.ok) return setErr(errorText(r, 'Could not delete it.'));
     setHooks(r.json.data);
@@ -704,7 +705,7 @@ function OutgoingWebhooks({ ws }) {
     setF({ ...f, name: '', url: '', triggers: '' });
   };
   const del = async (h) => {
-    if (!confirm(`Delete the outgoing webhook "${h.name}"?`)) return;
+    if (!(await uiConfirm(`Delete the outgoing webhook "${h.name}"?`))) return;
     const r = await api(`${url}/${encodeURIComponent(h.id)}`, { method: 'DELETE' });
     if (!r.ok) return setErr(errorText(r, 'Could not delete it.'));
     setHooks(r.json.data);
@@ -783,7 +784,7 @@ function SlashCommands({ ws }) {
     setF({ trigger: '', url: '', description: '', hint: '' });
   };
   const del = async (c) => {
-    if (!confirm(`Delete /${c.trigger}?`)) return;
+    if (!(await uiConfirm(`Delete /${c.trigger}?`))) return;
     const r = await api(`${url}/${encodeURIComponent(c.id)}`, { method: 'DELETE' });
     if (!r.ok) return setErr(errorText(r, 'Could not delete it.'));
     setCmds(r.json.data.commands);
@@ -862,7 +863,7 @@ function BotAccounts({ ws }) {
     setName('');
   };
   const del = async (b) => {
-    if (!confirm(`Delete the bot "${b.name}"? Its token stops working at once; its messages stay.`)) return;
+    if (!(await uiConfirm(`Delete the bot "${b.name}"? Its token stops working at once; its messages stay.`))) return;
     const r = await api(`${url}/${encodeURIComponent(b.id)}`, { method: 'DELETE' });
     if (!r.ok) return setErr(errorText(r, 'Could not delete it.'));
     setBots(r.json.data);
@@ -1006,44 +1007,48 @@ export function WorkspacePage({ id, onLogoChange }) {
 
   const byId = new Map(agents.map((a) => [a.id, a]));
   const main = cases.find((c) => c.name === ws.caseName);
-  return html`<main class="page ws-settings">
+  return html`<main class="page wide ws-settings">
     <${PageHead}
       title="Workspace settings"
       lead=${`${ws.name} · site: ${ws.host === 'local' ? 'this computer' : ws.host} (every agent and folder of this workspace lives there)`}
     />
     ${err && html`<p class="error" role="alert">${err}</p>`} ${msg && html`<p class="ok" role="status">${msg}</p>`}
 
-    <section class="panel stack">
-      <form
-        class="stack"
-        onSubmit=${(e) => {
-          e.preventDefault();
-          const n = nameDraft.trim();
-          if (n && n !== ws.name) save({ name: n }, 'Name saved.');
-        }}
-      >
-        <div class="field">
-          <label for="ws-rename">Workspace name</label>
-          <input
-            id="ws-rename"
-            value=${nameDraft}
-            maxlength="60"
-            onInput=${(e) => setNameDraft(e.currentTarget.value)}
-            required
+    <section class="panel">
+      <div class="pg-form-grid">
+        <form
+          class="stack"
+          onSubmit=${(e) => {
+            e.preventDefault();
+            const n = nameDraft.trim();
+            if (n && n !== ws.name) save({ name: n }, 'Name saved.');
+          }}
+        >
+          <div class="field">
+            <label for="ws-rename">Workspace name</label>
+            <input
+              id="ws-rename"
+              value=${nameDraft}
+              maxlength="60"
+              onInput=${(e) => setNameDraft(e.currentTarget.value)}
+              required
+            />
+          </div>
+          <div class="pg-actions">
+            <button class="btn" disabled=${!nameDraft.trim() || nameDraft.trim() === ws.name}>Save name</button>
+          </div>
+        </form>
+        <div class="stack">
+          <${LogoPicker}
+            ws=${{ ...ws, logo: logoDraft || ws.logo }}
+            onChange=${setLogoDraft}
+            busy=${logoBusy}
+            onBusy=${setLogoBusy}
           />
+          <div class="pg-actions">
+            <button type="button" class="btn" disabled=${!logoDraft || logoBusy} onClick=${saveLogo}>Save logo</button>
+          </div>
         </div>
-        <div class="pg-actions form-actions">
-          <button class="btn" disabled=${!nameDraft.trim() || nameDraft.trim() === ws.name}>Save name</button>
-        </div>
-      </form>
-      <${LogoPicker}
-        ws=${{ ...ws, logo: logoDraft || ws.logo }}
-        onChange=${setLogoDraft}
-        busy=${logoBusy}
-        onBusy=${setLogoBusy}
-      />
-      <div class="pg-actions form-actions">
-        <button type="button" class="btn" disabled=${!logoDraft || logoBusy} onClick=${saveLogo}>Save logo</button>
       </div>
     </section>
 
@@ -1183,177 +1188,190 @@ export function WorkspacePage({ id, onLogoChange }) {
       </p>
     </section>
 
-    <section class="panel" aria-labelledby="ws-cost">
-      <h2 id="ws-cost">Cost</h2>
-      <label class="check"
-        ><input
-          type="checkbox"
-          checked=${!!ws.freeMode}
-          aria-describedby="ws-free-hint"
-          onChange=${(e) => {
-            const freeMode = e.currentTarget.checked;
-            setWs({ ...ws, freeMode }); // show the tick now; save() puts the server's answer back
-            save({ freeMode }, 'Free mode saved.');
-          }}
-        />
-        Free mode: only the lead uses paid plans</label
-      >
-      <p id="ws-free-hint" class="hint">
-        Every other agent runs only on options that cost nothing: free OpenRouter, Groq, Google Gemini, NVIDIA Build or
-        OpenCode Zen models, a model on this computer, or a coding agent you mark below. An agent with none of these in
-        its CLI list is not started, and the chat says why. Sessions already running keep their coding agent until they
-        end.
-      </p>
-      <label class="check"
-        ><input
-          type="checkbox"
-          checked=${!!ws.noFreeCloudTiers}
-          aria-describedby="ws-nofreecloud-hint"
-          onChange=${(e) => {
-            const noFreeCloudTiers = e.currentTarget.checked;
-            setWs({ ...ws, noFreeCloudTiers });
-            save({ noFreeCloudTiers }, 'Saved.');
-          }}
-        />
-        No free cloud tiers here</label
-      >
-      <p id="ws-nofreecloud-hint" class="hint">
-        Refuses all free cloud tiers (OpenRouter, Groq, Google Gemini, NVIDIA Build, OpenCode Zen -free) when starting
-        sessions, running tasks or calling models here. Local and paid models still run.
-      </p>
-      ${multiUser &&
-      html`<label class="check"
-          ><input
-            type="checkbox"
-            checked=${!!ws.membersWakeAgents}
-            aria-describedby="ws-wake-hint"
-            onChange=${(e) => {
-              const membersWakeAgents = e.currentTarget.checked;
-              setWs({ ...ws, membersWakeAgents });
-              save({ membersWakeAgents }, 'Saved.');
-            }}
-          />
-          Members can ask agents</label
-        >
-        <p id="ws-wake-hint" class="hint">
-          Off: only admins wake this workspace's agents; members' messages are seen but not answered. On: a member's
-          message or mention reaches agents like yours, on this computer's coding agents and AI accounts.
-        </p>`}
-      ${(() => {
-        const clis = [
-          ...new Set(
-            ws.agents
-              .filter((aid) => aid !== ws.lead)
-              .flatMap((aid) => {
-                const a = byId.get(aid);
-                return a ? (a.cliChain?.length ? a.cliChain : [{ cli: a.preferredCli }]).map((c) => c.cli) : [];
-              })
-              .filter(Boolean)
-          ),
-        ];
-        if (!clis.length) return null;
-        const freeSources = ws.freeSources || [];
-        return html`<fieldset class="bare" aria-describedby="ws-free-src-hint">
-          <legend>Coding agents that cost you nothing</legend>
-          <p id="ws-free-src-hint" class="hint">
-            Tick a coding agent you use on a free plan (for example Antigravity with a personal Google account). Free
-            mode then lets the team use it.
-          </p>
-          ${clis.map(
-            (cli) =>
-              html`<label class="check" key=${cli}
-                ><input
-                  type="checkbox"
-                  checked=${freeSources.includes(cli)}
-                  onChange=${(e) => {
-                    const next = e.currentTarget.checked
-                      ? [...new Set([...freeSources, cli])]
-                      : freeSources.filter((x) => x !== cli);
-                    setWs({ ...ws, freeSources: next });
-                    save({ freeSources: next }, 'Saved.');
-                  }}
-                />
-                ${cli}</label
-              >`
-          )}
-        </fieldset>`;
-      })()}
-    </section>
-
-    <section class="panel" aria-labelledby="ws-sensitive">
-      <h2 id="ws-sensitive">Sensitive data</h2>
-      <label class="check"
-        ><input
-          type="checkbox"
-          checked=${!!ws.sensitive}
-          aria-describedby="ws-sensitive-hint"
-          onChange=${(e) => {
-            const sensitive = e.currentTarget.checked;
-            setWs({ ...ws, sensitive });
-            save({ sensitive }, 'Saved.');
-          }}
-        />
-        This workspace holds sensitive data
-      </label>
-      <p id="ws-sensitive-hint" class="hint">
-        Only a model on this computer may run here, or a source you allow below. Agents keep what they learn here in
-        this workspace's project memory. Sessions already running keep their model: close them after you tick this. It
-        is not a sandbox: agents of other workspaces run under the same account and could still open the folder.
-      </p>
-      ${ws.sensitive &&
-      (() => {
-        const isFreeEndpointId = (src) => {
-          const ep = endpoints.find((e) => e.id === src);
-          return !!ep && !!freeProviderForEndpoint(ep);
-        };
-        const sources = [
-          ...new Set([
-            ...ws.agents.flatMap((aid) => {
-              const a = byId.get(aid);
-              return a
-                ? (a.cliChain?.length ? a.cliChain : [{ cli: a.preferredCli }]).map((c) => c.endpoint || c.cli)
-                : [];
-            }),
-            ...(ws.allowedSources || []),
-          ]),
-        ].filter((src) => src && !isFreeEndpointId(src));
-        const allowed = ws.allowedSources || [];
-        return (
-          sources.length > 0 &&
-          html`<fieldset class="bare" aria-describedby="ws-allowed-hint">
-            <legend>Also allowed here</legend>
-            <p id="ws-allowed-hint" class="hint">
-              Tick a source only if its provider may see this data. Models on this computer need no tick. Free cloud
-              tiers never run in a sensitive workspace, even if listed.
+    <div class="pg-grid-2 fill-last">
+      <section class="panel stack" aria-labelledby="ws-cost">
+        <h2 id="ws-cost">Cost & usage guardrails</h2>
+        <div class="pg-form-grid">
+          <div class="pg-toggle-card">
+            <label class="check"
+              ><input
+                type="checkbox"
+                checked=${!!ws.freeMode}
+                aria-describedby="ws-free-hint"
+                onChange=${(e) => {
+                  const freeMode = e.currentTarget.checked;
+                  setWs({ ...ws, freeMode });
+                  save({ freeMode }, 'Free mode saved.');
+                }}
+              />
+              Free mode: only lead uses paid plans</label
+            >
+            <p id="ws-free-hint" class="hint">
+              Worker agents use free cloud tiers, local models, or free CLIs ticked below. Running sessions stay until
+              they end.
             </p>
-            ${sources.map(
-              (src) =>
-                html`<label class="check" key=${src}
-                  ><input
-                    type="checkbox"
-                    checked=${allowed.includes(src)}
-                    onChange=${(e) => {
-                      const next = e.currentTarget.checked
-                        ? [...new Set([...allowed, src])]
-                        : allowed.filter((x) => x !== src);
-                      setWs({ ...ws, allowedSources: next });
-                      save({ allowedSources: next }, 'Saved.');
-                    }}
-                  />
-                  ${src}</label
-                >`
-            )}
-          </fieldset>`
-        );
-      })()}
-    </section>
+          </div>
+          <div class="pg-toggle-card">
+            <label class="check"
+              ><input
+                type="checkbox"
+                checked=${!!ws.noFreeCloudTiers}
+                aria-describedby="ws-nofreecloud-hint"
+                onChange=${(e) => {
+                  const noFreeCloudTiers = e.currentTarget.checked;
+                  setWs({ ...ws, noFreeCloudTiers });
+                  save({ noFreeCloudTiers }, 'Saved.');
+                }}
+              />
+              No free cloud tiers here</label
+            >
+            <p id="ws-nofreecloud-hint" class="hint">
+              Blocks OpenRouter, Groq, Gemini, NVIDIA Build, and Zen -free tiers here. Local and paid models still run.
+            </p>
+          </div>
+          ${multiUser &&
+          html`<div class="pg-toggle-card pg-col-full">
+            <label class="check"
+              ><input
+                type="checkbox"
+                checked=${!!ws.membersWakeAgents}
+                aria-describedby="ws-wake-hint"
+                onChange=${(e) => {
+                  const membersWakeAgents = e.currentTarget.checked;
+                  setWs({ ...ws, membersWakeAgents });
+                  save({ membersWakeAgents }, 'Saved.');
+                }}
+              />
+              Members can ask agents</label
+            >
+            <p id="ws-wake-hint" class="hint">
+              Off: only admins wake agents here. On: non-admin members can trigger agents on this computer's accounts.
+            </p>
+          </div>`}
+        </div>
+        ${(() => {
+          const clis = [
+            ...new Set(
+              ws.agents
+                .filter((aid) => aid !== ws.lead)
+                .flatMap((aid) => {
+                  const a = byId.get(aid);
+                  return a ? (a.cliChain?.length ? a.cliChain : [{ cli: a.preferredCli }]).map((c) => c.cli) : [];
+                })
+                .filter(Boolean)
+            ),
+          ];
+          if (!clis.length) return null;
+          const freeSources = ws.freeSources || [];
+          return html`<fieldset class="bare stack" aria-describedby="ws-free-src-hint">
+            <legend>Coding agents that cost you nothing</legend>
+            <p id="ws-free-src-hint" class="hint">
+              Tick any CLI you use on a free plan (e.g. Antigravity on a personal Google account) so Free mode can use
+              it.
+            </p>
+            <div class="pg-check-grid">
+              ${clis.map(
+                (cli) =>
+                  html`<label class="pg-check-chip" key=${cli}
+                    ><input
+                      type="checkbox"
+                      checked=${freeSources.includes(cli)}
+                      onChange=${(e) => {
+                        const next = e.currentTarget.checked
+                          ? [...new Set([...freeSources, cli])]
+                          : freeSources.filter((x) => x !== cli);
+                        setWs({ ...ws, freeSources: next });
+                        save({ freeSources: next }, 'Saved.');
+                      }}
+                    />
+                    <span>${cli}</span></label
+                  >`
+              )}
+            </div>
+          </fieldset>`;
+        })()}
+      </section>
+
+      <section class="panel stack" aria-labelledby="ws-sensitive">
+        <h2 id="ws-sensitive">Sensitive data</h2>
+        <div class="pg-toggle-card">
+          <label class="check"
+            ><input
+              type="checkbox"
+              checked=${!!ws.sensitive}
+              aria-describedby="ws-sensitive-hint"
+              onChange=${(e) => {
+                const sensitive = e.currentTarget.checked;
+                setWs({ ...ws, sensitive });
+                save({ sensitive }, 'Saved.');
+              }}
+            />
+            This workspace holds sensitive data
+          </label>
+          <p id="ws-sensitive-hint" class="hint">
+            Only local models or explicitly allowed sources below run here. Memory stays isolated in project memory.
+            Close running sessions after toggling.
+          </p>
+        </div>
+        ${ws.sensitive &&
+        (() => {
+          const isFreeEndpointId = (src) => {
+            const ep = endpoints.find((e) => e.id === src);
+            return !!ep && !!freeProviderForEndpoint(ep);
+          };
+          const sources = [
+            ...new Set([
+              ...ws.agents.flatMap((aid) => {
+                const a = byId.get(aid);
+                return a
+                  ? (a.cliChain?.length ? a.cliChain : [{ cli: a.preferredCli }]).map((c) => c.endpoint || c.cli)
+                  : [];
+              }),
+              ...(ws.allowedSources || []),
+            ]),
+          ].filter((src) => src && !isFreeEndpointId(src));
+          const allowed = ws.allowedSources || [];
+          return (
+            sources.length > 0 &&
+            html`<fieldset class="bare stack" aria-describedby="ws-allowed-hint">
+              <legend>Also allowed here</legend>
+              <p id="ws-allowed-hint" class="hint">
+                Tick a source only if its provider may see this data. Local models are always allowed; free cloud tiers
+                never run here.
+              </p>
+              <div class="pg-check-grid">
+                ${sources.map(
+                  (src) =>
+                    html`<label class="pg-check-chip" key=${src}
+                      ><input
+                        type="checkbox"
+                        checked=${allowed.includes(src)}
+                        onChange=${(e) => {
+                          const next = e.currentTarget.checked
+                            ? [...new Set([...allowed, src])]
+                            : allowed.filter((x) => x !== src);
+                          setWs({ ...ws, allowedSources: next });
+                          save({ allowedSources: next }, 'Saved.');
+                        }}
+                      />
+                      <span>${src}</span></label
+                    >`
+                )}
+              </div>
+            </fieldset>`
+          );
+        })()}
+      </section>
+    </div>
 
     <${WorkspaceV2Panels} ws=${ws} />
 
-    <${IncomingWebhooks} ws=${ws} />
-    <${OutgoingWebhooks} ws=${ws} />
-    <${SlashCommands} ws=${ws} />
-    <${BotAccounts} ws=${ws} />
+    <div class="pg-grid-2 fill-last">
+      <${IncomingWebhooks} ws=${ws} />
+      <${OutgoingWebhooks} ws=${ws} />
+      <${SlashCommands} ws=${ws} />
+      <${BotAccounts} ws=${ws} />
+    </div>
 
     <section class="panel danger" aria-labelledby="ws-del">
       <h2 id="ws-del">Delete workspace</h2>
