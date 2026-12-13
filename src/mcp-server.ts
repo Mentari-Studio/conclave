@@ -1130,6 +1130,30 @@ const AGENT_TOOL_DEFINITIONS: ToolDefinition[] = [
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
+  {
+    name: 'memory_graph_query',
+    title: 'Query entity and user-modeling graph',
+    description:
+      'Search your persistent cross-session entity and user-modeling graph (people, repositories, services, preferences, and subject-predicate-object relations) built from memory and dreaming.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: {
+          type: 'string',
+          maxLength: 200,
+          description: 'Optional substring filter across entity names, kinds, summaries, or relation triples.',
+        },
+        limit: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 100,
+          description: 'Maximum entities and relations to return (default 25).',
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
   // ── Blocking human decision gate (Orca-style ask_user) ──
   {
     name: 'ask_user',
@@ -2137,6 +2161,14 @@ export function createToolRunner(deps: ToolRunnerDeps) {
     },
     async dream_view(_args, signal) {
       return agentCall({ method: 'GET', path: '/api/agents/self/dreams' }, signal);
+    },
+
+    async memory_graph_query(args, signal) {
+      const q = typeof args.query === 'string' ? args.query.trim().slice(0, 200) : '';
+      const rawLimit = typeof args.limit === 'number' && Number.isFinite(args.limit) ? Math.floor(args.limit) : 25;
+      const limit = Math.max(1, Math.min(100, rawLimit));
+      const qs = `?q=${encodeURIComponent(q)}&limit=${limit}`;
+      return agentCall({ method: 'GET', path: `/api/agents/self/memory-graph${qs}` }, signal);
     },
     async ask_user(args, signal) {
       if (!config.selfId) throw new ToolError('ask_user works only inside a Conclave session.');

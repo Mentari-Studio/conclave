@@ -9,6 +9,7 @@
  */
 import { join } from 'node:path';
 import { AgentStoreError, getAgent, type AgentProfile } from './agent-store.js';
+import { saveSkill } from './skill-store.js';
 import { isEstopActive } from './estop.js';
 import { canDelegate, readOrg, ORG_ROOT } from './org-store.js';
 import { orgForCase, workspaceForCase } from './workspace-store.js';
@@ -361,6 +362,39 @@ export async function reportResult(workerSessionId: string, raw: unknown, deps: 
           reason: `verify failed after ${t.attempts} attempts (${verify.command}): ${verify.outputTail.slice(0, 300)}`,
           now: now(deps),
         });
+        // Auto-distill a draft remediation skill when repeated verification failures occur (Hermes skill loop).
+        const slug = `remediate-${t.id
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .slice(0, 36)}`.replace(/-+$/, '');
+        if (/^[a-z0-9][a-z0-9-]*$/.test(slug)) {
+          await saveSkill(
+            t.to,
+            {
+              name: slug,
+              description: `Avoid repeating verification failure for "${t.title.slice(0, 120)}"`,
+              body: [
+                `## Trigger`,
+                `Task "${t.title}" failed deterministic verification after ${t.attempts} attempts.`,
+                ``,
+                `## Failing Command`,
+                `\`${verify.command}\` (exit ${verify.exitCode})`,
+                ``,
+                `## Failure Tail`,
+                '```',
+                verify.outputTail.slice(0, 1500),
+                '```',
+                ``,
+                `## Checklist Before Reporting Done`,
+                `- Run \`${verify.command}\` locally and verify exit code 0.`,
+                `- Confirm all changed files compile and pass tests before calling \`report_result\`.`,
+              ].join('\n'),
+              writer: 'agent',
+              autoApprove: false,
+            },
+            'create'
+          ).catch(() => {});
+        }
         await deps.stopSession(workerSessionId).catch(() => {});
         deps.notify(failed, 'failed');
         await pump(deps);

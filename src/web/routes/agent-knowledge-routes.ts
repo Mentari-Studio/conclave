@@ -43,7 +43,9 @@ import {
 import { agentErrorReply, agentGate } from './agent-routes.js';
 import { addSummary } from '../../agents/session-index.js';
 import { dreamAgent, readDreamDiary } from '../../agents/memory-dreaming.js';
+import { extractAndRecordEntities, queryMemoryGraph } from '../../agents/memory-graph.js';
 import { getMemoryProvider, readPublicEmbeddingConfig, writeEmbeddingConfig } from '../../agents/memory-provider.js';
+import { evaluateSkill } from '../../agents/skill-eval.js';
 import { exportTrajectories } from '../../agents/trajectory-export.js';
 
 const caseNameSchema = z
@@ -170,6 +172,13 @@ export function registerAgentKnowledgeRoutes(app: FastifyInstance): void {
         { writer: c.writer, session: c.sessionId },
         { agentId: c.agent.id, caseName }
       );
+      if (b.op === 'add' && b.text) {
+        try {
+          extractAndRecordEntities(c.agent.id, b.text, b.target);
+        } catch {
+          /* best-effort entity graph enrichment */
+        }
+      }
       return { success: true, data: view };
     } catch (err) {
       return agentErrorReply(reply, err);
@@ -298,6 +307,23 @@ export function registerAgentKnowledgeRoutes(app: FastifyInstance): void {
     }
   });
 
+  // Skill quality, structure, and security evaluation score (Hermes self-improving skill loop).
+  app.post<P>('/api/agents/:id/skills/:name/eval', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      const c = await resolveCaller(req, req.params.id);
+      const s = await getSkill(c.agent.id, req.params.name ?? '');
+      if (!s) {
+        reply.code(404);
+        return createErrorResponse(ApiErrorCode.NOT_FOUND, `Skill "${req.params.name}" not found`);
+      }
+      const refs = await readReferences(s.shared ? null : c.agent.id, s.name);
+      return { success: true, data: evaluateSkill(s, refs) };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
   app.get<{ Params: { id: string }; Querystring: { q?: string; limit?: string } }>(
     '/api/agents/:id/search',
     async (req, reply) => {
@@ -392,6 +418,21 @@ export function registerAgentKnowledgeRoutes(app: FastifyInstance): void {
     }
   });
 
+  app.get<{ Params: { id: string }; Querystring: { q?: string; limit?: string } }>(
+    '/api/agents/:id/memory-graph',
+    async (req, reply) => {
+      if (!agentGate(req, reply)) return;
+      try {
+        const c = await resolveCaller(req, req.params.id);
+        const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 200) : '';
+        const limit = z.coerce.number().int().min(1).max(100).default(25).parse(req.query.limit);
+        return { success: true, data: queryMemoryGraph(c.agent.id, q, limit) };
+      } catch (err) {
+        return agentErrorReply(reply, err);
+      }
+    }
+  );
+
   // Batch RL / Fine-Tuning Trajectory Export (Pro `trajectory-export`; CE refuses 403).
   app.post('/api/agents/trajectories/export', async (req, reply) => {
     if (!agentGate(req, reply)) return;
@@ -404,6 +445,8 @@ export function registerAgentKnowledgeRoutes(app: FastifyInstance): void {
           agentId: z.string().max(64).optional(),
           format: z.enum(['sharegpt', 'openai-jsonl', 'atropos']).default('sharegpt'),
           verifiedOnly: z.boolean().default(true),
+          includeTranscripts: z.boolean().default(false),
+          trainerWebhookUrl: z.string().url().max(500).optional(),
           limit: z.number().int().min(1).max(500).default(100),
         })
         .strict()

@@ -1425,6 +1425,8 @@ function AgentPersonality({ a }) {
 
 function AgentMemory({ a }) {
   const [v, reload] = useApi(`api/agents/${enc(a.id)}/memory?target=memory`, [a.id]);
+  const [graphQ, setGraphQ] = useState('');
+  const [graph, reloadGraph] = useApi(`api/agents/${enc(a.id)}/memory-graph?q=${enc(graphQ)}&limit=25`, [a.id, graphQ]);
   const action = usePageAction();
   if (!v || v.error) return html`<${LoadStatus} value=${v} />`;
   const remove = (e) =>
@@ -1441,7 +1443,9 @@ function AgentMemory({ a }) {
       await reload();
       return 'Memory removed.';
     });
-  return html`<div>
+  const entities = Array.isArray(graph?.entities) ? graph.entities : [];
+  const relations = Array.isArray(graph?.relations) ? graph.relations : [];
+  return html`<div class="stack">
     <${ActionStatus} action=${action} />
     <p class="meta">Facts ${a.name} remembers across chats (e.g. repo rules and your preferences).</p>
     <p class="meta">${v.used} of ${v.cap} characters</p>
@@ -1471,6 +1475,51 @@ function AgentMemory({ a }) {
           )}
         </ul>`
       : html`<p class="hint">${a.name} remembers nothing yet.</p>`}
+
+    <section class="pg-box stack" aria-labelledby="ag-graph-h">
+      <div class="pg-row-between">
+        <h3 id="ag-graph-h">Entity & User-Modeling Graph</h3>
+        <div class="pg-actions">
+          <input
+            aria-label="Filter memory graph"
+            placeholder="Filter entities or facts…"
+            value=${graphQ}
+            onInput=${(e) => setGraphQ(e.currentTarget.value)}
+          />
+          <button type="button" class="btn small" onClick=${reloadGraph}>Refresh</button>
+        </div>
+      </div>
+      ${entities.length === 0 && relations.length === 0
+        ? html`<p class="meta">
+            No extracted entities yet — facts appear automatically as memory entries and Dreaming cycles run.
+          </p>`
+        : html`<div class="stack">
+            ${entities.length > 0 &&
+            html`<div class="pg-actions">
+              ${entities
+                .slice(0, 18)
+                .map(
+                  (ent) =>
+                    html`<span key=${ent.id} class="chip" title=${ent.summary || ent.kind}>
+                      ${ent.name} <span class="meta">(${ent.kind} · ${ent.mentions})</span>
+                    </span>`
+                )}
+            </div>`}
+            ${relations.length > 0 &&
+            html`<ul class="list">
+              ${relations.slice(0, 12).map(
+                (rel) =>
+                  html`<li key=${rel.id} class="row">
+                    <span class="grow">
+                      <strong>${rel.subject}</strong> <span class="badge">${rel.predicate}</span>
+                      <span> ${rel.object}</span>
+                    </span>
+                    <span class="meta">${Math.round((rel.confidence ?? 0.7) * 100)}% · ${rel.source}</span>
+                  </li>`
+              )}
+            </ul>`}
+          </div>`}
+    </section>
   </div>`;
 }
 

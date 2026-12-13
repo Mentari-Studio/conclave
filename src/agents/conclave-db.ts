@@ -119,6 +119,7 @@ export type DocKind =
   | 'pa-brief-schedule'
   | 'policy-hook'
   | 'enterprise-channel'
+  | 'cloud-sandbox-config'
   | 'user-prefs'
   | 'announcement'
   | 'scheduled-post'
@@ -315,17 +316,42 @@ const SCHEMA = `
     seq INTEGER PRIMARY KEY,
     doc TEXT NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS memory_entities (
+    id TEXT PRIMARY KEY,
+    agent_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'concept',
+    summary TEXT NOT NULL DEFAULT '',
+    mentions INTEGER NOT NULL DEFAULT 1,
+    updated_at INTEGER NOT NULL,
+    UNIQUE(agent_id, name, kind)
+  );
+  CREATE INDEX IF NOT EXISTS memory_entities_agent ON memory_entities(agent_id, mentions DESC, updated_at DESC);
+
+  CREATE TABLE IF NOT EXISTS memory_relations (
+    id TEXT PRIMARY KEY,
+    agent_id TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    predicate TEXT NOT NULL,
+    object TEXT NOT NULL,
+    confidence REAL NOT NULL DEFAULT 0.7,
+    source TEXT NOT NULL DEFAULT 'memory',
+    updated_at INTEGER NOT NULL,
+    UNIQUE(agent_id, subject, predicate, object)
+  );
+  CREATE INDEX IF NOT EXISTS memory_relations_agent ON memory_relations(agent_id, updated_at DESC);
 `;
 
 function initSchema(d: Db): void {
   const version = Number(d.prepare('PRAGMA user_version').get()?.user_version ?? 0);
   // Every statement is IF NOT EXISTS, so a newer version re-runs the whole schema to add its tables.
-  // 2: custom_emoji.
-  if (version >= 2) return;
+  // 2: custom_emoji. 3: memory_entities + memory_relations (cross-session entity & user-modeling graph).
+  if (version >= 3) return;
   d.exec('BEGIN IMMEDIATE');
   try {
     d.exec(SCHEMA);
-    d.exec('PRAGMA user_version = 2');
+    d.exec('PRAGMA user_version = 3');
     d.exec('COMMIT');
   } catch (err) {
     d.exec('ROLLBACK');

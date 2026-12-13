@@ -15,6 +15,7 @@ import fs from 'node:fs/promises';
 import { join } from 'node:path';
 import { agentDir, getAgent, readJsonFile, writeFileAtomic } from './agent-store.js';
 import { cleanEntry, mutateMemory, readMemory, readRecentDailyNotes } from './memory-store.js';
+import { extractAndRecordEntities } from './memory-graph.js';
 import { recentSummaries } from './session-index.js';
 import { listTasks } from './task-store.js';
 
@@ -332,6 +333,15 @@ export async function dreamAgent(
       promotedUserModel.push(safe);
     } catch {
       /* cap reached or threat filtered */
+    }
+  }
+
+  // Populate cross-session Entity & User-Modeling Graph from promoted facts & recent candidates.
+  for (const text of [...promotedMemory, ...promotedUserModel, ...rawCandidates.slice(0, 12).map((c) => c.text)]) {
+    try {
+      extractAndRecordEntities(agentId, text, 'dream');
+    } catch {
+      /* non-fatal graph extraction */
     }
   }
 

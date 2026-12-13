@@ -14,11 +14,14 @@ import { ensureSafeBinDir } from '../../hooks-config.js';
 import {
   addCustomBlockRule,
   assertSafetyNetReady,
+  detectSandboxRuntime,
   loadSecurityPolicy,
   removeCustomBlockRule,
   runSecurityAudit,
   verifySafetyNetReady,
 } from '../../security/index.js';
+import { execInCloudSandbox, getCloudSandboxConfig, saveCloudSandboxConfig } from '../../agents/cloud-sandbox.js';
+import { agentErrorReply } from './agent-routes.js';
 
 function buildStatusPayload(deep: boolean) {
   const health = verifySafetyNetReady();
@@ -34,10 +37,12 @@ function buildStatusPayload(deep: boolean) {
       approvalMode: policy.approvalMode,
       unattendedMode: policy.unattendedMode,
       sandboxMode: policy.sandboxMode,
+      sandboxReadonlyMounts: policy.sandboxReadonlyMounts,
       scrubSubprocessEnv: policy.scrubSubprocessEnv,
       writeSafeRoot: policy.writeSafeRoot,
       externalScannerEnabled: policy.externalScanner.enabled,
     },
+    sandboxRuntime: detectSandboxRuntime(),
     audit,
     protections: [
       {
@@ -161,6 +166,51 @@ export function registerSecurityRoutes(app: FastifyInstance): void {
     } catch (err) {
       reply.code(500);
       return createErrorResponse(ApiErrorCode.INTERNAL_ERROR, getErrorMessage(err));
+    }
+  });
+
+  // Cloud Sandboxes (E2B, Daytona, Modal) — Pro `cloud-sandboxes` (403 in CE).
+  app.get('/api/cloud-sandboxes/config', async (req: FastifyRequest, reply: FastifyReply) => {
+    if (isMultiUserMode() && !isAdmin(req)) {
+      reply.code(403);
+      return createErrorResponse(ApiErrorCode.FORBIDDEN, 'Admin only in multi-user mode');
+    }
+    try {
+      return { success: true, data: getCloudSandboxConfig() };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.put('/api/cloud-sandboxes/config', async (req: FastifyRequest, reply: FastifyReply) => {
+    if (isMultiUserMode() && !isAdmin(req)) {
+      reply.code(403);
+      return createErrorResponse(ApiErrorCode.FORBIDDEN, 'Admin only in multi-user mode');
+    }
+    try {
+      return { success: true, data: saveCloudSandboxConfig(req.body ?? {}) };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.post('/api/cloud-sandboxes/exec', async (req: FastifyRequest, reply: FastifyReply) => {
+    if (isMultiUserMode() && !isAdmin(req)) {
+      reply.code(403);
+      return createErrorResponse(ApiErrorCode.FORBIDDEN, 'Admin only in multi-user mode');
+    }
+    const body = (req.body ?? {}) as { command?: string; cwd?: string; timeoutMs?: number };
+    try {
+      return {
+        success: true,
+        data: await execInCloudSandbox({
+          command: String(body.command ?? ''),
+          ...(typeof body.cwd === 'string' ? { cwd: body.cwd } : {}),
+          ...(typeof body.timeoutMs === 'number' ? { timeoutMs: body.timeoutMs } : {}),
+        }),
+      };
+    } catch (err) {
+      return agentErrorReply(reply, err);
     }
   });
 }

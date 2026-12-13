@@ -191,11 +191,11 @@ yourself; the wizard shows the install command for anything missing.
 
 ### Built-in workspace tools & extensions
 
-- **Built-in Code Editor (Monaco):** Open **Code editor** in any workspace sidebar (`/w/:id/code`) to browse files with Git status flags, edit with syntax highlighting, save (`Cmd/Ctrl+S`), and send selected lines straight to an agent.
-- **Interactive Task DAG Graph:** Switch between **Kanban view** and **DAG graph** on the Task Board to inspect `dependsOn` edges and create dependent tasks.
-- **Browser Automation & Live Canvas:** 6 built-in Playwright CDP MCP tools (`browser_navigate`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_screenshot`, `browser_eval`), Design Mode cropped PNG element captures, and bi-directional A2UI HTML Canvas events (`canvas_read_events`).
-- **Hybrid Memory & Prompt Cache:** Optional Ollama or OpenAI-compatible dense neural embeddings fused with FTS5 BM25 via RRF, plus deterministic 3-tier prompt cache ordering.
-- **Local Plugins, Skill Security & Channels:** Hash-pinned local JS plugins (`~/.conclave/plugins/*.mjs`), static skill security scanning + live `skills.sh` discovery + upstream update checks, and WhatsApp Business Cloud API (with 6-digit DM pairing) + Matrix Client-Server bridges alongside Discord, Telegram, and Slack.
+- **Built-in Code Editor (Monaco):** Open **Code editor** in any workspace sidebar (`/w/:id/code`) for multi-tab editing (`Cmd/Ctrl+S`), side-by-side Git diff view, full-workspace search (`Cmd+Shift+F`), Git stage/commit, GitHub PR browsing/creation, and sending selected lines straight to an agent.
+- **Interactive Task DAG Graph:** Switch between **Kanban view** and **DAG graph** on the Task Board to inspect `dependsOn` edges, zoom in/out, open inline task detail drawers, and create dependent tasks.
+- **Browser Automation & Live Canvas:** 6 built-in Playwright CDP MCP tools (`browser_navigate`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_screenshot`, `browser_eval`), Design Mode cropped PNG element captures, and embedded bi-directional A2UI HTML Canvas modals (`canvas_read_events`).
+- **Hybrid Memory, Entity Graph & Prompt Cache:** Optional Ollama or OpenAI-compatible dense neural embeddings fused with FTS5 BM25 via RRF, persistent cross-session Entity & User-Modeling Graph (`memory_graph_query`), 3-phase Dreaming, and deterministic 3-tier prompt cache stability tracking.
+- **Voice, Local Plugins, Sandboxes & Two-Way Channels:** Voice STT (Claude Deepgram + Web Speech fallback) + TTS Talk Mode (`/api/voice/tts` + browser SpeechSynthesis), hash-pinned local JS plugins (`~/.conclave/plugins/*.mjs`), static skill security scanning + skill evaluation (`/eval`) + live `skills.sh` discovery, automatic OS sandbox (`bwrap`/Docker) wrappers, and two-way Discord, Telegram (with voice-note transcription/media parsing), Slack Events API, WhatsApp Business Cloud API (6-digit DM pairing), and Matrix `/sync` bridges.
 
 ---
 

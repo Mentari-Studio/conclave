@@ -1879,6 +1879,7 @@ export function SkillWorkshopPanel({ agents, onReload }) {
   const [updates, setUpdates] = useState(null);
   const [scanText, setScanText] = useState('');
   const [scanResult, setScanResult] = useState(null);
+  const [evalResult, setEvalResult] = useState(null);
   const action = usePageAction();
 
   if (!agents?.length) return null;
@@ -1948,6 +1949,18 @@ export function SkillWorkshopPanel({ agents, onReload }) {
     });
   };
 
+  const evalSkill = (name) =>
+    action.run(`Evaluating ${name}…`, async () => {
+      const r = await actionRequest(
+        `api/agents/${enc(agentId)}/skills/${enc(name)}/eval`,
+        { method: 'POST', body: {} },
+        `Could not evaluate "${name}".`
+      );
+      const res = r.json?.data;
+      setEvalResult(res);
+      return `${name}: Grade ${res?.grade} (${res?.score}/100)`;
+    });
+
   return html`<section class="pg-box stack" aria-labelledby="sw-h">
     <div class="pg-row-between">
       <h2 id="sw-h">Skill Workshop</h2>
@@ -1972,10 +1985,29 @@ export function SkillWorkshopPanel({ agents, onReload }) {
         (p) =>
           html`<li key=${p.name} class="panel pg-row-between">
             <span><strong>${p.name}</strong> <span class="meta">${p.description || ''}</span></span>
-            <span class="badge warn">Draft</span>
+            <div class="pg-actions">
+              <button type="button" class="btn small" disabled=${!!action.busy} onClick=${() => evalSkill(p.name)}>
+                Evaluate
+              </button>
+              <span class="badge warn">Draft</span>
+            </div>
           </li>`
       )}
     </ul>`}
+    ${evalResult &&
+    html`<div class="panel stack">
+      <div class="pg-row-between">
+        <strong>Skill Eval: ${evalResult.skill}</strong>
+        <span class=${'badge' + (evalResult.pass ? '' : ' warn')}>
+          Grade ${evalResult.grade} · ${evalResult.score}/100
+        </span>
+      </div>
+      ${Array.isArray(evalResult.suggestions) &&
+      evalResult.suggestions.length > 0 &&
+      html`<ul class="list">
+        ${evalResult.suggestions.map((s, idx) => html`<li key=${idx} class="meta">• ${s}</li>`)}
+      </ul>`}
+    </div>`}
     ${stale.length > 0 &&
     html`<ul class="list">
       ${stale.slice(0, 6).map(

@@ -229,6 +229,7 @@ describe('protocol: both eras', () => {
       'browser_screenshot',
       'browser_eval',
       'dream_view',
+      'memory_graph_query',
       'ask_user',
     ];
     expect(legacy.tools.map((t) => t.name)).toEqual(names);
