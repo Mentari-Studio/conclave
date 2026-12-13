@@ -244,6 +244,33 @@ export function createMemberClient(deps: MemberDeps) {
     }
   }
 
+  /** Follow a hub redirect when the hub moved to a new address (Pro hub transfer). */
+  async function followRedirect(
+    cfg: MemberConfig,
+    migratedTo?: { hubUrl?: string; token?: string }
+  ): Promise<'switched' | 'needs-repair' | false> {
+    if (!migratedTo?.hubUrl) return false;
+    const nextUrl = migratedTo.hubUrl.trim().replace(/\/+$/, '');
+    if (!nextUrl || nextUrl === cfg.hubUrl.replace(/\/+$/, '')) return false;
+    if (migratedTo.token?.startsWith('amm_')) {
+      await writeMemberConfig({
+        hubUrl: nextUrl,
+        token: migratedTo.token,
+        clis: cfg.clis,
+        cases: cfg.cases,
+      });
+      deps.log?.(`[conclave member] hub moved to ${nextUrl}; switched automatically`);
+      return 'switched';
+    }
+    status = {
+      state: 'offline',
+      lastError: `Hub moved to ${nextUrl} — re-pair in Computers`,
+      at: Date.now(),
+    };
+    deps.log?.(`[conclave member] ${status.lastError}`);
+    return 'needs-repair';
+  }
+
   /** One hello + long-poll round. Returns how long to wait before the next one. */
   async function round(): Promise<number> {
     const cfg = await readMemberConfig().catch(() => undefined);
@@ -259,12 +286,23 @@ export function createMemberClient(deps: MemberDeps) {
       });
       if (!hello.ok)
         throw new Error(hello.status === 401 || hello.status === 403 ? 'token refused by hub' : `HTTP ${hello.status}`);
+      const helloJson = (await hello.json().catch(() => ({}))) as {
+        data?: { migratedTo?: { hubUrl?: string; token?: string } };
+      };
+      const helloRedirect = await followRedirect(cfg, helloJson.data?.migratedTo);
+      if (helloRedirect === 'switched') return 0;
+      if (helloRedirect === 'needs-repair') return 30_000;
       status = { state: 'connected', hubEstop: status.hubEstop, at: Date.now() };
       await sweep(cfg);
       await adoptOffline(cfg);
       const res = await hubCall(cfg, deps.fetch, 'GET', '/api/hub/m/jobs?wait=25000', undefined, {}, 40_000);
       if (!res.ok) throw new Error(`jobs HTTP ${res.status}`);
-      const json = (await res.json()) as { data?: { jobs?: MemberJob[]; estop?: boolean } };
+      const json = (await res.json()) as {
+        data?: { jobs?: MemberJob[]; estop?: boolean; migratedTo?: { hubUrl?: string; token?: string } };
+      };
+      const jobsRedirect = await followRedirect(cfg, json.data?.migratedTo);
+      if (jobsRedirect === 'switched') return 0;
+      if (jobsRedirect === 'needs-repair') return 30_000;
       const hubEstop = !!json.data?.estop;
       status = { state: 'connected', hubEstop, at: Date.now() };
       for (const j of json.data?.jobs ?? []) {

@@ -105,6 +105,7 @@ export type DocKind =
   | 'profile'
   | 'member-config'
   | 'member-session'
+  | 'hub-redirect'
   | 'ticket'
   | 'heartbeat'
   | 'lifecycle-hooks'

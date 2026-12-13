@@ -412,7 +412,7 @@ export function CronSettings() {
 
     <section class="pg-box stack" aria-labelledby="hb-h">
       <div class="pg-row-between">
-        <h2 id="hb-h">Proactive Heartbeat &amp; PA Briefs</h2>
+        <h2 id="hb-h">Proactive Heartbeat & PA Briefs</h2>
         <span class="badge">${hbRes?.lastReport?.status || (hbEnabled ? 'Armed' : 'Off')}</span>
       </div>
       <p class="hint">
@@ -435,7 +435,7 @@ export function CronSettings() {
             onInput=${(e) => setHbMins(e.currentTarget.value)}
           />
         </div>
-        <button class="btn small primary" disabled=${!!action.busy}>Save</button>
+        <button class="btn small" disabled=${!!action.busy}>Save</button>
         <button type="button" class="btn small" disabled=${!!action.busy} onClick=${runHeartbeatNow}>
           Run Heartbeat now
         </button>
@@ -477,7 +477,7 @@ export function CronSettings() {
           onInput=${(e) => setHkTarget(e.currentTarget.value)}
           required
         />
-        <button class="btn small primary" disabled=${!!action.busy}>Add hook</button>
+        <button class="btn small" disabled=${!!action.busy}>Add hook</button>
       </form>
       ${hooks.length > 0 &&
       html`<ul class="list">
@@ -754,7 +754,7 @@ export function ChannelsSettings() {
           <input id="dc-users" class="mono" value=${dcUsers} onInput=${(e) => setDcUsers(e.currentTarget.value)} />
         </div>
         <div class="pg-actions">
-          <button class="btn primary" disabled=${!!action.busy}>Save Discord</button>
+          <button class="btn" disabled=${!!action.busy}>Save Discord</button>
           <button
             type="button"
             class="btn"
@@ -800,7 +800,7 @@ export function ChannelsSettings() {
           </div>
         </div>
         <div class="pg-actions">
-          <button class="btn primary" disabled=${!!action.busy}>Save webhook</button>
+          <button class="btn" disabled=${!!action.busy}>Save webhook</button>
           <button
             type="button"
             class="btn"
@@ -857,13 +857,13 @@ export function ChannelsSettings() {
           <div class="field">
             <label for="sl-sc">Alert scope</label>
             <select id="sl-sc" value=${slScope} onChange=${(e) => setSlScope(e.currentTarget.value)}>
-              <option value="attention">Attention &amp; approvals</option>
+              <option value="attention">Attention & approvals</option>
               <option value="all">All events</option>
             </select>
           </div>
         </div>
         <div class="pg-actions">
-          <button class="btn primary" disabled=${!!action.busy}>Save Slack</button>
+          <button class="btn" disabled=${!!action.busy}>Save Slack</button>
           <button
             type="button"
             class="btn"
@@ -1276,9 +1276,7 @@ export function LearningToolsPanel({ agent }) {
       <div class="pg-row-between">
         <h2 id="mem-search-h">Memory Search & Consolidation (${agent.name})</h2>
         <div class="pg-actions">
-          <button type="button" class="btn small primary" disabled=${!!action.busy} onClick=${runDream}>
-            Run Dreaming
-          </button>
+          <button type="button" class="btn small" disabled=${!!action.busy} onClick=${runDream}>Run Dreaming</button>
           <button type="button" class="btn small" disabled=${!!action.busy} onClick=${runCurate}>Curate now</button>
           ${caseList.length > 0 &&
           html`<select
@@ -1301,7 +1299,7 @@ export function LearningToolsPanel({ agent }) {
           value=${q}
           onInput=${(e) => setQ(e.currentTarget.value)}
         />
-        <button class="btn small primary" disabled=${!!action.busy || !q.trim()}>Search</button>
+        <button class="btn small" disabled=${!!action.busy || !q.trim()}>Search</button>
       </form>
       <${ActionStatus} action=${action} />
       ${Array.isArray(hits) &&
@@ -1394,7 +1392,7 @@ export function SkillWorkshopPanel({ agents, onReload }) {
           ${agents.map((a) => html`<option key=${a.id} value=${a.id}>${a.name}</option>`)}
         </select>
         <button type="button" class="btn small" disabled=${!!action.busy} onClick=${archiveStale}>
-          Archive stale (&gt;30d)
+          Archive stale (>30d)
         </button>
       </div>
     </div>
@@ -1418,14 +1416,14 @@ export function SkillWorkshopPanel({ agents, onReload }) {
       ${stale.slice(0, 6).map(
         (s) =>
           html`<li key=${s.name} class="panel pg-row-between">
-            <span><strong>${s.name}</strong> <span class="meta">Unused &gt;30d</span></span>
+            <span><strong>${s.name}</strong> <span class="meta">Unused >30d</span></span>
             <span class="badge">Stale</span>
           </li>`
       )}
     </ul>`}
     <div class="stack">
       <div class="pg-row-between">
-        <strong>Skill Hub (Browse &amp; Install)</strong>
+        <strong>Skill Hub (Browse & Install)</strong>
         <input
           aria-label="Search Skill Hub"
           placeholder="Search skills (react, debug, tdd)…"
@@ -1434,22 +1432,25 @@ export function SkillWorkshopPanel({ agents, onReload }) {
         />
       </div>
       ${hubList.length > 0 &&
-      html`<ul class="list">
+      html`<ul class="pg-cards grid narrow">
         ${hubList.slice(0, 6).map(
           (item) =>
-            html`<li key=${item.slug} class="panel pg-row-between">
-              <span class="grow">
-                <strong>${item.name}</strong> <span class="badge">${item.category}</span>
-                <span class="meta block">${item.summary}</span>
-              </span>
-              <button
-                type="button"
-                class="btn small primary"
-                disabled=${!!action.busy}
-                onClick=${() => installHubSkill(item)}
-              >
-                Install
-              </button>
+            html`<li key=${item.slug} class="panel pg-card">
+              <div class="pg-row-between">
+                <strong>${item.name}</strong>
+                <span class="badge">${item.category}</span>
+              </div>
+              <p class="meta">${item.summary}</p>
+              <div class="pg-actions">
+                <button
+                  type="button"
+                  class="btn small"
+                  disabled=${!!action.busy}
+                  onClick=${() => installHubSkill(item)}
+                >
+                  Install
+                </button>
+              </div>
             </li>`
         )}
       </ul>`}
@@ -1778,7 +1779,7 @@ export function WorkspaceV2Panels({ ws }) {
           value=${newWtName}
           onInput=${(e) => setNewWtName(e.currentTarget.value)}
         />
-        <button class="btn small primary" disabled=${!!action.busy || !newWtName.trim()}>Create worktree</button>
+        <button class="btn small" disabled=${!!action.busy || !newWtName.trim()}>Create worktree</button>
       </form>`}
       ${worktrees.length === 0
         ? html`<p class="hint">No active worker worktrees for this repository.</p>`
@@ -1906,7 +1907,7 @@ export function WorkspaceV2Panels({ ws }) {
 
     <section class="panel stack" aria-labelledby="ws-preview-h">
       <div class="pg-row-between">
-        <h2 id="ws-preview-h">Live Preview &amp; Design Mode (${webviews.length})</h2>
+        <h2 id="ws-preview-h">Live Preview & Design Mode (${webviews.length})</h2>
         ${activeFrame &&
         html`<div class="pg-actions">
           <button
@@ -1938,9 +1939,7 @@ export function WorkspaceV2Panels({ ws }) {
           value=${wvUrl}
           onInput=${(e) => setWvUrl(e.currentTarget.value)}
         />
-        <button class="btn small primary" disabled=${!!action.busy || !wvName.trim() || !wvUrl.trim()}>
-          Add preview
-        </button>
+        <button class="btn small" disabled=${!!action.busy || !wvName.trim() || !wvUrl.trim()}>Add preview</button>
       </form>
       ${webviews.length > 0 &&
       html`<ul class="list">
@@ -2000,26 +1999,21 @@ export function WorkspaceV2Panels({ ws }) {
     html`<section class="panel stack" aria-labelledby="ws-topo-h">
       <h2 id="ws-topo-h">Team Topologies (Reusable Presets)</h2>
       <p class="hint">Recommended squad structures and verification recipes for this workspace.</p>
-      <ul class="list">
+      <ul class="pg-cards grid narrow">
         ${topologies.map(
           (t) =>
-            html`<li key=${t.id} class="panel stack">
+            html`<li key=${t.id} class="panel pg-card">
               <div class="pg-row-between">
                 <strong>${t.name}</strong>
-                <div class="pg-actions">
-                  ${t.suggestedVerify && html`<span class="badge mono">${t.suggestedVerify}</span>`}
-                  <button
-                    type="button"
-                    class="btn small primary"
-                    disabled=${!!action.busy}
-                    onClick=${() => applyTopology(t)}
-                  >
-                    Apply preset
-                  </button>
-                </div>
+                ${t.suggestedVerify && html`<span class="badge mono">${t.suggestedVerify}</span>`}
               </div>
               <p class="meta">${t.tagline} — ${t.bestFor}</p>
               <span class="meta">Roles: ${t.members.map((m) => m.label).join(', ')}</span>
+              <div class="pg-actions">
+                <button type="button" class="btn small" disabled=${!!action.busy} onClick=${() => applyTopology(t)}>
+                  Apply preset
+                </button>
+              </div>
             </li>`
         )}
       </ul>
@@ -2107,7 +2101,7 @@ export function GlobalSearchPalette() {
       alignItems: 'flex-start',
       justifyContent: 'center',
       paddingTop: '10vh',
-      background: 'var(--ui-scrim, color-mix(in srgb, var(--ui-ink) 40%, transparent))',
+      background: 'color-mix(in srgb, var(--ui-text) 38%, transparent)',
     }}
     onClick=${(e) => {
       if (e.target === e.currentTarget) setOpen(false);
@@ -2437,7 +2431,7 @@ export function AdminUsersSettings() {
 
     <section class="pg-box stack" aria-labelledby="adm-u-list">
       <div class="pg-row-between">
-        <h2 id="adm-u-list">Users &amp; Seats (${users.length})</h2>
+        <h2 id="adm-u-list">Users & Seats (${users.length})</h2>
         <button type="button" class="btn small" onClick=${reload}>Refresh</button>
       </div>
       ${users.length === 0

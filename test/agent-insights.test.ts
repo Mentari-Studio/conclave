@@ -121,7 +121,7 @@ describe('routes', () => {
     expect(r.json().data).toEqual({ nodes: [], edges: [] });
     expect((await app.inject({ method: 'GET', url: '/api/agents/nope/graph' })).statusCode).toBe(404);
 
-    expect(getMemoryProvider().name).toBe('fts5');
+    expect(getMemoryProvider().name).toBe('hybrid-fts5-cosine');
     setMemoryProvider({
       name: 'fake',
       search: async (agentId, q) => [{ sessionId: agentId, kind: 'summary', createdAt: 1, snippet: q }],

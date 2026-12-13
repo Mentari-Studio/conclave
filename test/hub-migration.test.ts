@@ -5,7 +5,7 @@ import { createAgent } from '../src/agents/agent-store.js';
 import { db, putDoc, resetConclaveDbForTests } from '../src/agents/conclave-db.js';
 import { createMember, resetHubForTests } from '../src/agents/hub-members.js';
 import { buildHubCandidates, discoverHub } from '../src/agents/hub-discovery.js';
-import { readMemberConfig } from '../src/agents/member-client.js';
+import { createMemberClient, readMemberConfig, writeMemberConfig } from '../src/agents/member-client.js';
 import { registerHubRoutes } from '../src/web/routes/hub-routes.js';
 
 async function seedOldHub(): Promise<void> {
@@ -93,9 +93,68 @@ describe('hub-to-member migration', () => {
         payload: { version: 2 },
       });
       expect(receive.statusCode).toBe(403);
+
+      const exportForMember = await app.inject({
+        method: 'POST',
+        url: '/api/hub/m/export-bundle',
+        headers: { authorization: `Bearer ${token}` },
+        payload: {},
+      });
+      expect(exportForMember.statusCode).toBe(403);
+
+      await writeMemberConfig({ hubUrl: 'http://127.0.0.1:9', token: 'amm_membertok', clis: [], cases: [] });
+      const promote = await app.inject({
+        method: 'POST',
+        url: '/api/member/promote-to-hub',
+        payload: { newHubUrl: 'http://127.0.0.1:3155' },
+      });
+      expect(promote.statusCode).toBe(403);
+      await writeMemberConfig({ hubUrl: '' });
     } finally {
       await app.close();
     }
+  });
+
+  it('follows hub redirect automatically when hello returns migratedTo with a reissued token', async () => {
+    await writeMemberConfig({
+      hubUrl: 'http://old-hub.local:3155',
+      token: 'amm_oldtoken123456',
+      clis: ['claude'],
+      cases: ['shop-app'],
+    });
+    const fetchMock: typeof fetch = async (url) => {
+      expect(String(url)).toBe('http://old-hub.local:3155/api/hub/m/hello');
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: {
+            memberId: 'mb-old11111',
+            estop: false,
+            migratedTo: {
+              hubUrl: 'http://new-hub.local:3155',
+              token: 'amm_reissuedtoken999',
+            },
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    };
+    const client = createMemberClient({
+      fetch: fetchMock,
+      local: async () => ({ status: 200 }),
+      localEstop: () => false,
+      sessionAlive: () => false,
+      sessionOutput: () => '',
+    });
+    const nextWait = await client.round();
+    expect(nextWait).toBe(0);
+    const updated = await readMemberConfig();
+    expect(updated).toEqual({
+      hubUrl: 'http://new-hub.local:3155',
+      token: 'amm_reissuedtoken999',
+      clis: ['claude'],
+      cases: ['shop-app'],
+    });
   });
 
   it('auto-discovers hub on default ports or custom port and returns firewall/port hint when unreachable', async () => {

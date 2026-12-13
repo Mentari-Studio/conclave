@@ -280,6 +280,13 @@ export function memberSessionAlive(sessionId: string, now = Date.now()): boolean
   return memberOnline(m, now) || j.state === 'queued';
 }
 
+export function wakeAllWaiters(): void {
+  for (const [, ws] of waiters) {
+    for (const w of ws) w([]);
+  }
+  waiters.clear();
+}
+
 export function resetHubForTests(): void {
   presence.clear();
   queues.clear();

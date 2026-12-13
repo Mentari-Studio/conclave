@@ -84,6 +84,51 @@ main.page h2 {
 .pg-sec-head .grow {
   flex: 1;
 }
+.pg-row-between,
+.panel.pg-row-between {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-3);
+}
+.pg-row-between > .grow {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.pg-actions input:not([type='checkbox']):not([type='radio']),
+.pg-actions select,
+.pg-box .pg-actions select,
+.pg-row-between input:not([type='checkbox']):not([type='radio']),
+.pg-row-between select,
+.pg-box .pg-row-between select {
+  width: auto;
+  height: var(--ui-control-h-sm);
+  padding: 0 var(--ui-space-3);
+  border: 1px solid var(--ui-border-strong);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 13px;
+  min-width: 0;
+}
+.pg-actions input.grow,
+.pg-row-between input.grow {
+  flex: 1 1 200px;
+}
+.pg-actions input:focus,
+.pg-actions select:focus,
+.pg-row-between input:focus,
+.pg-row-between select:focus {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 1px;
+  border-color: var(--ui-accent);
+}
+.block {
+  display: block;
+}
 
 @media (max-width: 768px) {
   main.page,

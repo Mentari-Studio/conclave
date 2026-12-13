@@ -2483,7 +2483,7 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
     const dir = resolveCliBinDir(mode);
     const parts: string[] = [];
     const prefixes: string[] = [];
-    if (mode !== 'shell') {
+    if (getCli(mode)?.kind !== 'shell') {
       if (process.env.CONCLAVE_ALLOW_UNSAFE_START !== '1') {
         const health = assertSafetyNetReady();
         parts.push(health.safeBinDir);

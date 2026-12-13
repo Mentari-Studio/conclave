@@ -22,7 +22,7 @@ import { dataPath } from '../config/instance.js';
 import { claudeProjectsDir } from '../utils/claude-transcript.js';
 import { claudeProjectDirName } from '../case-rename.js';
 import { type AgentSessionEntry, sessionsOfAgent } from './agent-store.js';
-import { appendDailyNote, readMemory } from './memory-store.js';
+import { appendDailyNoteSync, readMemory } from './memory-store.js';
 import { withoutSensitive } from './sensitive-data.js';
 import { redactSecrets } from './text-safety.js';
 
@@ -171,21 +171,19 @@ async function findTranscriptFile(s: AgentSessionEntry & { sessionId: string }):
     const claudeFile = join(claudeProjectsDir(), claudeProjectDirName(s.workingDir), `${s.sessionId}.jsonl`);
     if (await fs.stat(claudeFile).catch(() => undefined)) return claudeFile;
   }
-  // Codex rollouts live under $CODEX_HOME/sessions/YYYY/MM/DD/*<sessionId>*.jsonl
-  if (s.mode === 'codex') {
-    const codexHome = process.env.CODEX_HOME || join(homedir(), '.codex');
-    const started = new Date(s.startedAt || Date.now());
-    const dayDir = join(
-      codexHome,
-      'sessions',
-      String(started.getFullYear()),
-      String(started.getMonth() + 1).padStart(2, '0'),
-      String(started.getDate()).padStart(2, '0')
-    );
-    const files = await fs.readdir(dayDir).catch(() => [] as string[]);
-    const match = files.find((f) => f.endsWith('.jsonl') && f.includes(s.sessionId));
-    if (match) return join(dayDir, match);
-  }
+  // Rollout logs under $CODEX_HOME/sessions/YYYY/MM/DD/*<sessionId>*.jsonl
+  const codexHome = process.env.CODEX_HOME || join(homedir(), '.codex');
+  const started = new Date(s.startedAt || Date.now());
+  const dayDir = join(
+    codexHome,
+    'sessions',
+    String(started.getFullYear()),
+    String(started.getMonth() + 1).padStart(2, '0'),
+    String(started.getDate()).padStart(2, '0')
+  );
+  const files = await fs.readdir(dayDir).catch(() => [] as string[]);
+  const match = files.find((f) => f.endsWith('.jsonl') && f.includes(s.sessionId));
+  if (match) return join(dayDir, match);
   return undefined;
 }
 
@@ -225,7 +223,7 @@ export function addSummary(
       "INSERT INTO docs(agentId, sessionId, kind, caseName, createdAt, pinned, text) VALUES (?, ?, 'summary', ?, ?, ?, ?)"
     )
     .run(agentId, sessionId, opts.caseName ?? null, Date.now(), opts.pinned ? 1 : 0, clean);
-  void appendDailyNote(agentId, clean).catch(() => undefined);
+  appendDailyNoteSync(agentId, clean);
 }
 
 /** Read recent episodic summaries stored in `agents.db` for background consolidation / dreaming. */

@@ -470,7 +470,7 @@ function BoardTask({ t, agents, w, reload, action, active, setActive }) {
 }
 
 export function TaskBoardPage() {
-  const [, agents] = useAgents();
+  const [agentList, agents] = useAgents();
   const [tasks, reload] = useApi('api/tasks');
   const [wss] = useApi('api/workspaces');
   const [ws, setWs] = useState('');
@@ -486,7 +486,6 @@ export function TaskBoardPage() {
   const action = usePageAction();
   useEffect(() => subscribe('agent:task', reload), []);
   const wsList = Array.isArray(wss) ? wss : [];
-  const agentList = Array.isArray(agents) ? agents : [];
   const byCase = new Map(wsList.map((w) => [w.caseName, w]));
   const list = (Array.isArray(tasks) ? tasks : []).filter((t) => !ws || t.caseName === ws);
   const openTasks = (Array.isArray(tasks) ? tasks : []).filter(
@@ -542,7 +541,7 @@ export function TaskBoardPage() {
         </div>
         <button
           type="button"
-          class="btn small primary"
+          class=${creating ? 'btn small' : 'btn small primary'}
           onClick=${() => setCreating((v) => !v)}
           disabled=${agentList.length === 0}
         >
@@ -552,7 +551,7 @@ export function TaskBoardPage() {
     <//>
     ${creating &&
     html`<section class="pg-box stack" aria-label="Create delegated task">
-      <h2>Create Task &amp; DAG Dependencies</h2>
+      <h2>Create Task & DAG Dependencies</h2>
       <form class="stack" onSubmit=${createNewTask}>
         <div class="pg-actions">
           <div class="field">
@@ -607,8 +606,8 @@ export function TaskBoardPage() {
           />
         </div>
         ${openTasks.length > 0 &&
-        html`<fieldset class="stack">
-          <legend class="meta">Wait for prerequisites (DAG dependsOn — optional)</legend>
+        html`<div class="stack">
+          <span class="meta">Wait for prerequisites (DAG dependsOn — optional)</span>
           <div class="pg-actions">
             ${openTasks.slice(0, 10).map(
               (ot) =>
@@ -618,7 +617,7 @@ export function TaskBoardPage() {
                 </label>`
             )}
           </div>
-        </fieldset>`}
+        </div>`}
         <div class="pg-actions">
           <button class="btn primary" disabled=${!!action.busy || !title.trim() || !brief.trim()}>
             ${action.busy || 'Create task'}
@@ -2628,6 +2627,92 @@ function ConvertToMember({ installedClis, localCases, onDone, onCancel }) {
   </form>`;
 }
 
+function PromoteToHub({ currentHubUrl, onDone, onCancel }) {
+  const [newHubUrl, setNewHubUrl] = useState(typeof window !== 'undefined' ? window.location.origin : '');
+  const [oldHubName, setOldHubName] = useState('Previous hub');
+  const [removeOldData, setRemoveOldData] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [ok, setOk] = useState(false);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!newHubUrl.trim()) return;
+    if (
+      !confirm(
+        `Pull all workspaces, agents, meetings, and chat history from ${currentHubUrl || 'the current hub'} to this computer, make this computer the hub, and redirect other paired computers to ${newHubUrl.trim()}?`
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    setMsg('');
+    setOk(false);
+    const r = await api('api/member/promote-to-hub', {
+      method: 'POST',
+      body: {
+        newHubUrl: newHubUrl.trim(),
+        ...(oldHubName.trim() ? { oldHubName: oldHubName.trim() } : {}),
+        removeOldData,
+      },
+    });
+    setBusy(false);
+    if (!r.ok) {
+      setMsg(errorText(r, 'Could not promote this computer to hub. Nothing was changed on the current hub.'));
+      return;
+    }
+    const d = r.json.data ?? {};
+    const imp = d.imported ?? {};
+    setOk(true);
+    setMsg(
+      `This computer is now the hub (${imp.workspaces ?? 0} workspaces, ${imp.agentsWritten ?? 0} agent files, ${imp.messages ?? 0} messages).` +
+        (d.reissuedCount ? ` ${d.reissuedCount} paired computer(s) will follow automatically.` : '')
+    );
+    onDone?.();
+  };
+
+  return html`<form class="panel pg-card" onSubmit=${submit} style="margin-bottom: 16px">
+    <h3>Make this computer the hub</h3>
+    <p class="pg-note">
+      Pulls all workspaces, agents, messages, meetings, and tasks from ${currentHubUrl || 'the current hub'} onto this
+      computer, turns the previous hub into a member, and redirects other paired computers here automatically.
+    </p>
+    <div class="field">
+      <label for="pth-url">Reachable URL for this computer (used by other computers to follow)</label>
+      <input
+        id="pth-url"
+        type="url"
+        required
+        placeholder="http://192.168.1.50:3155 or https://your-hub.conclave.cloud"
+        value=${newHubUrl}
+        onInput=${(e) => setNewHubUrl(e.target.value)}
+      />
+    </div>
+    <div class="field">
+      <label for="pth-old-name">Label for the previous hub once it becomes a member</label>
+      <input
+        id="pth-old-name"
+        type="text"
+        maxlength="60"
+        placeholder="Previous hub"
+        value=${oldHubName}
+        onInput=${(e) => setOldHubName(e.target.value)}
+      />
+    </div>
+    <label class="pg-check">
+      <input type="checkbox" checked=${removeOldData} onChange=${(e) => setRemoveOldData(e.target.checked)} />
+      <span>Remove copied hub data from the previous hub once every item is verified here</span>
+    </label>
+    ${msg && html`<p class=${ok ? 'ok' : 'error'} role="status">${msg}</p>`}
+    <div class="pg-actions">
+      <button class="btn primary" type="submit" disabled=${busy}>
+        ${busy ? 'Transferring hub…' : 'Make this the hub'}
+      </button>
+      <button class="btn" type="button" onClick=${onCancel} disabled=${busy}>Cancel</button>
+    </div>
+  </form>`;
+}
+
 export function ComputersPage() {
   const [member, reloadMember] = useApi('api/member');
   const [members, reload] = useApi('api/hub/members');
@@ -2642,6 +2727,7 @@ export function ComputersPage() {
     (!license.enforced || (license.active && license.features?.some((f) => f === '*' || f === 'hub-transfer')));
   const [adding, setAdding] = useState(false);
   const [converting, setConverting] = useState(false);
+  const [promoting, setPromoting] = useState(false);
   const ws = Array.isArray(wss) ? wss : [];
   const live = Array.isArray(sessions) ? sessions.filter((x) => x.pid).length : 0;
   const installedClis = (Array.isArray(clis) ? clis : [])
@@ -2668,6 +2754,7 @@ export function ComputersPage() {
         onClick=${() => {
           setAdding(!adding);
           setConverting(false);
+          setPromoting(false);
         }}
       >
         Add a computer
@@ -2680,9 +2767,23 @@ export function ComputersPage() {
         onClick=${() => {
           setConverting(!converting);
           setAdding(false);
+          setPromoting(false);
         }}
       >
         Convert to member
+      </button>`}
+      ${member?.configured &&
+      canTransfer &&
+      html`<button
+        class="btn"
+        aria-expanded=${promoting}
+        onClick=${() => {
+          setPromoting(!promoting);
+          setAdding(false);
+          setConverting(false);
+        }}
+      >
+        Make this the hub
       </button>`}
     <//>
     ${member?.configured &&
@@ -2693,6 +2794,17 @@ export function ComputersPage() {
       A member keeps working when the hub is offline; its sessions rejoin the hub when it comes back. Members connect
       over an encrypted outbound connection.
     </p>
+    ${promoting &&
+    html`<${PromoteToHub}
+      currentHubUrl=${member?.hubUrl}
+      onDone=${() => {
+        setPromoting(false);
+        reloadMember();
+        reload();
+        reloadWss();
+      }}
+      onCancel=${() => setPromoting(false)}
+    />`}
     ${converting &&
     html`<${ConvertToMember}
       installedClis=${installedClis}

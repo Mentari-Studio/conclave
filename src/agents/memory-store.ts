@@ -13,6 +13,7 @@
  */
 
 import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { join } from 'node:path';
 import { AgentStoreError, agentDir, agentsRoot, readJsonFile, serialized, writeFileAtomic } from './agent-store.js';
@@ -59,6 +60,28 @@ export async function appendDailyNote(agentId: string, rawText: string, now = Da
     await writeFileAtomic(file, next);
     return true;
   });
+}
+
+/** Synchronous best-effort daily log append used by sync indexers so no background I/O races test teardown. */
+export function appendDailyNoteSync(agentId: string, rawText: string, now = Date.now()): boolean {
+  const safe = redactSecrets(rawText).replace(/\s+/g, ' ').trim().slice(0, 600);
+  if (!safe || firstThreatMessage(safe)) return false;
+  if (!existsSync(agentDir(agentId))) return false;
+  try {
+    const date = localDateStamp(now);
+    const dir = dailyMemoryDir(agentId);
+    const file = join(dir, `${date}.md`);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const prev = existsSync(file) ? readFileSync(file, 'utf-8') : '';
+    const time = new Date(now).toTimeString().slice(0, 5);
+    const line = `- [${time}] ${safe}\n`;
+    const next = prev ? `${prev}${prev.endsWith('\n') ? '' : '\n'}${line}` : `# Daily Memory — ${date}\n\n${line}`;
+    if (next.length > DAILY_LOG_MAX_BYTES) return false;
+    writeFileSync(file, next, { mode: 0o600 });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Read bullet items from the last `days` rolling daily memory logs (`memory/YYYY-MM-DD.md`). */

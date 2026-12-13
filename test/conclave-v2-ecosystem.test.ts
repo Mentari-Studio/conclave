@@ -138,11 +138,17 @@ describe('ACP stdio JSON-RPC server', () => {
         if (opts.method === 'POST' && opts.path === '/api/sessions') {
           return { status: 200, text: '', json: { success: true, data: { session: { id: 'sess-acp-1' } } } as never };
         }
+        if (opts.method === 'POST' && opts.path.includes('/interactive')) {
+          return { status: 200, text: '', json: { success: true, data: { ok: true } } as never };
+        }
         if (opts.method === 'POST' && opts.path.includes('/input')) {
           return { status: 200, text: '', json: { success: true, data: { ok: true } } as never };
         }
         if (opts.method === 'GET' && opts.path.includes('/wait')) {
           return { status: 200, text: '', json: { success: true, data: { status: 'idle' } } as never };
+        }
+        if (opts.method === 'GET' && opts.path.includes('/last-response')) {
+          return { status: 200, text: '', json: { success: true, data: { text: 'All tests passed.' } } as never };
         }
         if (opts.method === 'GET' && opts.path.includes('/terminal')) {
           return { status: 200, text: '', json: { success: true, data: { output: 'All tests passed.' } } as never };
