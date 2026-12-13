@@ -286,9 +286,9 @@ internal fun MeetingStage(
     }
 }
 
-private data class TestResults(val unit: String, val passed: Long, val failed: Long, val skipped: Long, val failures: List<String>)
+internal data class TestResults(val unit: String, val passed: Long, val failed: Long, val skipped: Long, val failures: List<String>)
 
-private fun testResults(output: String): TestResults? {
+internal fun testResults(output: String): TestResults? {
     val lines = output.take(4000).lines()
     val summary = lines.lastOrNull { Regex("""^\s*(?:Tests(?::|\s{2,})\s*\d|=+\s*\d.*\bin [\d.]+s\s*=+\s*$)""").containsMatchIn(it) }
     val suites = summary?.let(::listOf) ?: lines.filter { Regex("""^test result: (?:ok|FAILED)\. \d""").containsMatchIn(it) }

@@ -7,10 +7,10 @@ import org.json.JSONObject
 
 data class Agent(val id: String, val name: String, val role: String, val cli: String, val sources: List<Pair<String, String>> = emptyList(), val avatar: String = "", val background: String? = null, val host: String? = null, val chain: List<Triple<String, String, String>> = emptyList())
 
-data class Workspace(val id: String, val name: String, val lead: String?, val agents: List<String>, val freeMode: Boolean, val host: String = "local", val caseName: String = "", val sensitive: Boolean = false, val noFreeCloudTiers: Boolean = false, val logo: WorkspaceLogo = WorkspaceLogo.Initials)
+data class Workspace(val id: String, val name: String, val lead: String?, val agents: List<String>, val freeMode: Boolean, val host: String = "local", val caseName: String = "", val sensitive: Boolean = false, val noFreeCloudTiers: Boolean = false, val logo: WorkspaceLogo = WorkspaceLogo.Initials, val membersWakeAgents: Boolean = false)
 
 /** A channel or a DM (`dm-<agentId>`). */
-data class Channel(val id: String, val label: String, val topic: String, val agentId: String?, val archived: Boolean = false, val avatar: String = "")
+data class Channel(val id: String, val label: String, val topic: String, val agentId: String?, val archived: Boolean = false, val avatar: String = "", val readOnly: Boolean = false, val private: Boolean = false)
 
 data class Attachment(val name: String, val path: String, val mime: String = "", val size: Long = 0)
 
@@ -103,15 +103,18 @@ object Parse {
         return Workspace(o.getString("id"), o.optString("name"), o.str("lead"), o.optJSONArray("agents").strings(),
             o.optBoolean("freeMode"), o.optString("host", "local"), o.optString("caseName"), o.optBoolean("sensitive"),
             o.optBoolean("noFreeCloudTiers"),
-            parseWorkspaceLogo(logo?.str("kind"), logo?.str("icon"), logo?.str("color"), logo?.str("hash")))
+            parseWorkspaceLogo(logo?.str("kind"), logo?.str("icon"), logo?.str("color"), logo?.str("hash")),
+            o.optBoolean("membersWakeAgents"))
     }
 
     fun workspaces(json: String) = JSONArray(json).objects(::workspace)
 
     fun channels(json: String): List<Channel> {
         val o = JSONObject(json)
-        return o.optJSONArray("channels").objects { Channel(it.getString("id"), "#" + it.optString("name", it.getString("id")), it.optString("topic"), null, it.optBoolean("archived")) } +
-            o.optJSONArray("dms").objects { Channel(it.getString("id"), it.optString("name"), "", it.optString("agentId"), avatar = it.optString("avatar")) }
+        return o.optJSONArray("channels").objects {
+            Channel(it.getString("id"), "#" + it.optString("name", it.getString("id")), it.optString("topic"), null,
+                it.optBoolean("archived"), readOnly = it.optBoolean("readOnly"), private = it.optBoolean("private"))
+        } + o.optJSONArray("dms").objects { Channel(it.getString("id"), it.optString("name"), "", it.optString("agentId"), avatar = it.optString("avatar")) }
     }
 
     fun message(o: JSONObject) = Message(

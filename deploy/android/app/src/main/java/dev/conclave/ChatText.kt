@@ -9,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -22,6 +24,8 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
@@ -31,6 +35,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -99,16 +104,18 @@ internal fun chatBlocks(text: String): List<ChatBlock> = buildList {
 
 internal val LocalChatLink = staticCompositionLocalOf<(String) -> Boolean> { { false } }
 
-private val inlineMarks = Regex("""(\x60[^\x60\n]+\x60)|(\*\*[^*\n]+\*\*)|(__[^_\n]+__)|(~~[^~\n]+~~)|(\*[^*\n]+\*)|(_[^_\n]+_)|\[([^\]\n]+)]\((https?://[^\s)]+)\)|(https?://[^\s<>()]+)|(?<![\w~])(~[a-z0-9][a-z0-9-]{0,39})""")
+private val inlineMarks = Regex("""(\x60[^\x60\n]+\x60)|(\*\*[^*\n]+\*\*)|(__[^_\n]+__)|(~~[^~\n]+~~)|(\*[^*\n]+\*)|(_[^_\n]+_)|\[([^\]\n]+)]\((https?://[^\s)]+)\)|(https?://[^\s<>()]+)|(?<![\w~])(~[a-z0-9][a-z0-9-]{0,39})|:([a-z0-9_-]{1,32}):""")
 
 @Composable
 internal fun ChatInline(text: String, modifier: Modifier = Modifier) {
     val uri = LocalUriHandler.current
     val chatLink = LocalChatLink.current
+    val customEmoji = LocalCustomEmoji.current
     val openLink by rememberUpdatedState(chatLink)
     val codeBackground = Web.surface2
-    val display = remember(text, uri, codeBackground) {
-        buildAnnotatedString {
+    val (display, inlineNames) = remember(text, uri, codeBackground, customEmoji.names) {
+        val used = linkedSetOf<String>()
+        val built = buildAnnotatedString {
             var offset = 0
             for (m in inlineMarks.findAll(text)) {
                 append(text.substring(offset, m.range.first))
@@ -116,7 +123,12 @@ internal fun ChatInline(text: String, modifier: Modifier = Modifier) {
                 val labeled = m.groupValues[7]
                 val url = m.groupValues[8].ifEmpty { m.groupValues[9].trimEnd('.', ',', ':', ';', '!', '?') }
                 val safe = webUrl(url)
+                val customName = m.groupValues[11]
                 when {
+                    customName.isNotEmpty() && customName in customEmoji.names && customEmoji.api != null -> {
+                        used.add(customName)
+                        appendInlineContent("ce:$customName", mark)
+                    }
                     m.groupValues[10].isNotEmpty() -> {
                         withLink(LinkAnnotation.Clickable(mark, TextLinkStyles(style = SpanStyle(color = Web.accent)), {
                             openLink(mark)
@@ -145,8 +157,18 @@ internal fun ChatInline(text: String, modifier: Modifier = Modifier) {
             }
             append(text.substring(offset))
         }
+        built to used.toList()
     }
-    Text(display, modifier)
+    val inlineContent = remember(inlineNames, customEmoji.api) {
+        val api = customEmoji.api
+        if (api == null || inlineNames.isEmpty()) emptyMap()
+        else inlineNames.associate { name ->
+            "ce:$name" to InlineTextContent(
+                Placeholder(20.sp, 20.sp, PlaceholderVerticalAlign.TextCenter),
+            ) { CustomEmojiImage(api, name, 20.dp) }
+        }
+    }
+    Text(display, modifier, inlineContent = inlineContent)
 }
 
 @Composable
@@ -166,10 +188,10 @@ internal fun ChatBody(text: String, collapse: Boolean = true, depth: Int = 0) {
                             .border(Web.stroke, Web.border, Web.row).background(Web.surface2)) {
                             var copied by remember(block) { mutableStateOf(false) }
                             LaunchedEffect(copied) { if (copied) { delay(1500); copied = false } }
-                            Row(Modifier.fillMaxWidth().heightIn(min = 22.dp).background(Color(0xFFF4F5F7))
+                            Row(Modifier.fillMaxWidth().heightIn(min = 22.dp).background(Web.surface2)
                                 .padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(block.label.ifEmpty { "code" }, Modifier.weight(1f),
-                                    color = Color(0xFF475569), style = MaterialTheme.typography.labelMedium)
+                                    color = Web.muted, style = MaterialTheme.typography.labelMedium)
                                 Text(if (copied) "Copied" else "Copy",
                                     Modifier.semantics { contentDescription = "Copy code" }
                                         .clickable(role = androidx.compose.ui.semantics.Role.Button) {

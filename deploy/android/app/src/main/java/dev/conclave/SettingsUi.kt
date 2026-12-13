@@ -19,14 +19,18 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-private val settingsTabs = listOf(
-    "Your profile", "Coding agents", "Models", "Computers", "Meetings", "Safety", "Remote access",
+private val adminSettingsTabs = listOf(
+    "Your profile", "Coding agents", "Models", "Computers", "Safety", "Remote access",
     "Backups", "Appearance", "Announcement", "Notifications", "App updates", "Classic view", "Setup",
 )
+private val memberSettingsTabs = listOf("Your profile", "Appearance", "Notifications", "App updates")
+
+internal fun visibleSettingsTabs(admin: Boolean): List<String> = if (admin) adminSettingsTabs else memberSettingsTabs
 
 @Composable
 internal fun SettingsScreen(api: Api, nav: Nav, account: Account, focused: Boolean, profileChanged: (JSONObject) -> Unit) {
-    var selected by remember { mutableStateOf(settingsTabs.first()) }
+    val tabs = remember(account.admin) { visibleSettingsTabs(account.admin) }
+    var selected by remember(tabs) { mutableStateOf(tabs.first()) }
     val uri = LocalUriHandler.current
     val body: @Composable () -> Unit = {
         key(selected) {
@@ -49,7 +53,6 @@ internal fun SettingsScreen(api: Api, nav: Nav, account: Account, focused: Boole
                     "Coding agents" -> CodingAgentsForm(api, nav, account.admin)
                     "Models" -> ModelsForm(api, nav)
                     "Computers" -> MemberComputerForm(api, nav)
-                    "Meetings" -> MeetingSettings(api)
                     "Safety" -> SafetySettings(api, nav, account.admin)
                     "Remote access" -> RemoteAccessSettings(api, nav)
                     "Backups" -> BackupSettings(api, nav, account.admin)
@@ -68,7 +71,7 @@ internal fun SettingsScreen(api: Api, nav: Nav, account: Account, focused: Boole
                 .padding(vertical = 16.dp)) {
                 Text("Settings", Modifier.padding(start = 16.dp, bottom = 13.dp), color = Color.White,
                     style = MaterialTheme.typography.titleLarge)
-                settingsTabs.forEach { label ->
+                tabs.forEach { label ->
                     val active = label == selected
                     Box(Modifier.fillMaxWidth().heightIn(min = 38.dp)
                         .background(if (active) Color.White.copy(alpha = .08f) else Color.Transparent)
@@ -85,7 +88,7 @@ internal fun SettingsScreen(api: Api, nav: Nav, account: Account, focused: Boole
             Box(Modifier.weight(1f)) { body() }
         } else Column(Modifier.fillMaxSize()) {
             Box(Modifier.padding(horizontal = 16.dp)) {
-                Choice("Settings", selected, settingsTabs.map { it to it }) { selected = it }
+                Choice("Settings", selected, tabs.map { it to it }) { selected = it }
             }
             Box(Modifier.weight(1f)) { body() }
         }
@@ -297,6 +300,7 @@ private fun BackupSettings(api: Api, nav: Nav, admin: Boolean) {
     }
 }
 
+private val themeOptions = listOf("light" to "Light", "dark" to "Dark", "system" to "Follow system")
 private val zoomOptions = listOf("0.9" to "Small", "1" to "Normal", "1.15" to "Large")
 private val qualityOptions = listOf(
     "ultra" to "Ultra (60 fps)", "high" to "High (30 fps)", "medium" to "Medium (15 fps)",
@@ -310,6 +314,7 @@ private fun Api.setAppearance(key: String, value: String) {
 
 @Composable
 private fun AppearanceSettings(api: Api, focused: Boolean) {
+    var theme by remember { mutableStateOf(api.deviceText("theme") ?: "light") }
     var zoom by remember { mutableStateOf(api.deviceText("textZoom") ?: "1") }
     var collapse by remember { mutableStateOf(api.deviceInt("collapseImages") == 1) }
     var previews by remember { mutableStateOf(api.deviceText("linkPreviews") != "0") }
@@ -322,6 +327,10 @@ private fun AppearanceSettings(api: Api, focused: Boolean) {
     var saved by remember { mutableStateOf(false) }
     Meta(if (saved) "Saved on this device." else "Kept on this device.")
     val cards: List<@Composable (Modifier) -> Unit> = listOf(
+        { modifier -> WorkBox(modifier) {
+                Strong("Theme")
+                SettingsRadios(themeOptions, theme) { theme = it; saved = true; api.setAppearance("theme", it) }
+        } },
         { modifier -> WorkBox(modifier) {
                 Strong("Text size")
                 SettingsRadios(zoomOptions, zoom) { zoom = it; saved = true; api.setAppearance("textZoom", it) }

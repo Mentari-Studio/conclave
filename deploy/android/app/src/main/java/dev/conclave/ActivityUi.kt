@@ -52,7 +52,8 @@ internal fun TaskBoard(api: Api, nav: Nav, live: Live, workspaces: List<Workspac
                     Section("$name · ${entries.size}")
                     if (entries.isEmpty()) Meta("No tasks here.")
                     entries.forEach { t -> key(t.id()) {
-                        TaskCard(api, nav, t, directory.value.orEmpty(), workspaces.find { it.caseName == t.optString("caseName") },
+                        TaskCard(api, nav, t, directory.value.orEmpty(), workspaces,
+                            workspaces.find { it.caseName == t.optString("caseName") },
                             tasks::reload, action, active == t.id()) { work ->
                             active = t.id()
                             run(work)
@@ -73,18 +74,26 @@ internal fun TaskBoard(api: Api, nav: Nav, live: Live, workspaces: List<Workspac
 }
 
 @Composable
-private fun TaskCard(api: Api, nav: Nav, t: JSONObject, agents: List<Agent>, ws: Workspace?,
+private fun TaskCard(api: Api, nav: Nav, t: JSONObject, agents: List<Agent>, workspaces: List<Workspace>, ws: Workspace?,
                      reload: () -> Unit, state: WorkActions, active: Boolean, run: (suspend () -> Unit) -> Unit) {
     val stateName = t.optString("state")
+    val origin = t.optJSONObject("origin")
+    val originWs = origin?.str("workspace")?.let { id -> workspaces.find { it.id == id } }
+    val originCh = origin?.str("channel")
+    val originThread = origin?.str("thread")
     WorkBox {
         Strong(t.optString("title"))
         Meta(listOfNotNull(agentName(agents, t.optString("from")) + " → " + agentName(agents, t.optString("to")),
-            t.str("cli"), ws?.name, ago(t.optLong("updatedAt"))).joinToString(" · "))
+            t.str("cli"), (originWs ?: ws)?.name, ago(t.optLong("updatedAt"))).joinToString(" · "))
         (t.str("reason") ?: t.optJSONObject("result")?.str("summary"))?.let { Meta(it.take(160)) }
         if (stateName == "review") Meta("Needs lead check")
         if (active && state.busy) Meta("Updating task…")
         Actions {
-            if (ws != null) WorkButton("Open thread", enabled = !state.busy) {
+            if (originWs != null && originCh != null && originThread != null) {
+                WorkButton("Open thread", enabled = !state.busy) {
+                    nav.push(Screen.Space(originWs, originCh, thread = originThread))
+                }
+            } else if (ws != null) WorkButton("Open thread", enabled = !state.busy) {
                 run {
                     nav.push(Screen.Space(ws, "tasks", thread = api.taskThread(ws, t.id())))
                 }
@@ -157,26 +166,28 @@ private suspend fun Api.activityChat(workspaces: List<Workspace>): List<Update> 
 }
 
 @Composable
-internal fun ActivityPage(api: Api, nav: Nav, live: Live, workspaces: List<Workspace>) {
-    val approvals = workData(nav, api, poll = 5000L) {
+internal fun ActivityPage(api: Api, nav: Nav, live: Live, workspaces: List<Workspace>, admin: Boolean = true) {
+    val approvals = if (admin) workData(nav, api, poll = 5000L) {
         JSONObject(api.get("api/approvals")).rows("approvals").filter { it.optString("kind") != "idle" }
-    }
+    } else null
     val reminders = workData(nav, api, live.generation) { api.get("api/me/reminders").rows() }
-    val tasks = taskData(api, nav, live)
-    val directory = workData(nav, api) { Parse.agents(api.get("api/agents")) }
-    val learned = workData(nav, api, live.generation) { api.get("api/agents/learned?limit=30").rows() }
+    val tasks = if (admin) taskData(api, nav, live) else null
+    val directory = if (admin) workData(nav, api) { Parse.agents(api.get("api/agents")) } else null
+    val learned = if (admin) workData(nav, api, live.generation) { api.get("api/agents/learned?limit=30").rows() } else null
     val chat = workData(nav, api, workspaces, live.generation) { api.activityChat(workspaces) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
-    val agents = directory.value.orEmpty()
+    val agents = directory?.value.orEmpty()
     WorkPage {
         Head("Activity")
-        Meta("Everything that needs you, from every workspace. Approvals first.")
-        val size = approvals.value.orEmpty().size
-        Section("Needs your approval" + if (size > 0) " · $size" else "")
-        WorkResult(approvals) { items ->
-            if (items.isEmpty()) Meta("Nothing waits for your approval.")
-            items.forEach { a -> key(a.id()) { Approval(api, nav, a, approvals::reload) } }
+        Meta(if (admin) "Everything that needs you, from every workspace. Approvals first." else "Reminders and replies from your workspaces.")
+        if (approvals != null) {
+            val size = approvals.value.orEmpty().size
+            Section("Needs your approval" + if (size > 0) " · $size" else "")
+            WorkResult(approvals) { items ->
+                if (items.isEmpty()) Meta("Nothing waits for your approval.")
+                items.forEach { a -> key(a.id()) { Approval(api, nav, a, approvals::reload) } }
+            }
         }
         WorkResult(reminders) { list ->
             if (list.isNotEmpty()) Section("Reminders")
@@ -200,12 +211,12 @@ internal fun ActivityPage(api: Api, nav: Nav, live: Live, workspaces: List<Works
             } }
         }
         Section("Mentions and updates")
-        val updates = tasks.value.orEmpty().map { t ->
+        val updates = tasks?.value.orEmpty().map { t ->
             val verb = t.optString("state").let { if (it == "running") "is working on" else it }
             val from = t.str("from")?.let { " (from ${agentName(agents, it)})" }.orEmpty()
             Update(t.optLong("updatedAt"), "${agentName(agents, t.optString("to"))} $verb \"${t.optString("title")}\"$from",
                 t.str("reason") ?: t.optJSONObject("result")?.str("summary"))
-        } + learned.value.orEmpty().map { e ->
+        } + learned?.value.orEmpty().map { e ->
             val verb = if (e.optString("status") == "draft") "wrote a skill that waits for your OK" else "learned"
             Update(e.optLong("at"), "${agentName(agents, e.optString("agentId"))} $verb: ${e.optString("name")} v${e.optInt("version")}", e.str("blocked"))
         } + chat.value.orEmpty()

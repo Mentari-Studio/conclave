@@ -38,7 +38,9 @@ internal fun notifyMessage(
     if (message.deleted || here || dnd || muted || level == "none" || user.isBlank() ||
         (message.authorKind == "human" && message.authorId == user)) return false
     if (message.channel.startsWith("dm-") ||
-        Regex("(^|[^\\w@])@${Regex.escape(user)}(?![\\w-])", RegexOption.IGNORE_CASE).containsMatchIn(message.text)) return true
+        Regex("(^|[^\\w@])@${Regex.escape(user)}(?![\\w-])", RegexOption.IGNORE_CASE).containsMatchIn(message.text) ||
+        (!message.channel.startsWith("dm-") &&
+            Regex("(^|[^\\w@])@(channel|here|all)(?![\\w-])", RegexOption.IGNORE_CASE).containsMatchIn(message.text))) return true
     if (keywords.any { it.isNotBlank() &&
             Regex("(^|\\W)${Regex.escape(it)}(?!\\w)", RegexOption.IGNORE_CASE).containsMatchIn(message.text) }) return true
     return level == "all" && message.thread == null
