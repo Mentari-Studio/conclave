@@ -1143,10 +1143,8 @@ const AGENT_TABS = ['Overview', 'Personality', 'Memory', 'Skills', 'Activity'];
 function AgentOverview({ a, onSaved, onAppearanceSaved }) {
   return html`<div class="stack">
     <${AgentProfile} a=${a} onSaved=${onSaved} />
-    <div class="pg-grid-2 fill-last">
-      <${CliChain} a=${a} />
-      <${AgentMcpAccess} agent=${a} onSaved=${onSaved} />
-    </div>
+    <${CliChain} a=${a} onSaved=${onSaved} />
+    <${AgentMcpAccess} agent=${a} onSaved=${onSaved} />
     <section class="pg-box stack">
       <h2>Appearance</h2>
       <${AgentAppearance} a=${a} onSaved=${onAppearanceSaved} />
@@ -1296,26 +1294,324 @@ function RolePack({ a, onSaved }) {
   </section>`;
 }
 
-/** The agent's coding agents in order, each with what its plan has left. */
-function CliChain({ a }) {
-  const [usage] = useApi('api/agents/usage');
-  const u = Array.isArray(usage) ? usage : [];
-  return html`<section class="pg-box">
-    <h2>AI Engines, in order</h2>
-    <p class="meta">Fallback order: if #1 hits its limit, new work moves to #2.</p>
-    <ol class="pg-chain-list">
-      ${(a.cliChain ?? [{ cli: a.preferredCli }]).map((c, i) => {
-        const r = u.find((x) => x.source === c.cli || x.source.startsWith(c.cli + ':'));
+function engineValue(c) {
+  return c.endpoint ? `ep:${c.endpoint}` : `cli:${c.cli}`;
+}
+
+function parseEngineValue(val) {
+  if (val.startsWith('ep:')) return { cli: 'opencode', endpoint: val.slice(3) };
+  return { cli: val.slice(4) };
+}
+
+function cleanChainEntries(items) {
+  return items
+    .filter((c) => c && c.cli)
+    .map((c) => ({
+      cli: String(c.cli).trim(),
+      ...(c.endpoint ? { endpoint: String(c.endpoint).trim() } : {}),
+      ...(c.model && String(c.model).trim() ? { model: String(c.model).trim() } : {}),
+    }))
+    .slice(0, 12);
+}
+
+function FallbackChainEditor({ chain, onChange, clis, endpoints, usage, disabled }) {
+  const cliList = (Array.isArray(clis) ? clis : []).filter((c) => c.kind === 'agent');
+  const epList = Array.isArray(endpoints) ? endpoints : [];
+  const uList = Array.isArray(usage) ? usage : [];
+
+  const cliOptions = cliList.length
+    ? cliList
+    : [
+        { id: 'claude', name: 'Claude Code', installed: true },
+        { id: 'antigravity', name: 'Antigravity', installed: true },
+        { id: 'codex', name: 'Codex', installed: true },
+        { id: 'gemini', name: 'Gemini CLI', installed: true },
+        { id: 'opencode', name: 'OpenCode', installed: true },
+        { id: 'copilot', name: 'GitHub Copilot', installed: false },
+      ];
+
+  const move = (idx, dir) => {
+    const next = [...chain];
+    const target = idx + dir;
+    if (target < 0 || target >= next.length) return;
+    [next[idx], next[target]] = [next[target], next[idx]];
+    onChange(next);
+  };
+
+  const update = (idx, patch) => {
+    const next = chain.map((c, i) => (i === idx ? { ...c, ...patch } : c));
+    onChange(next);
+  };
+
+  const remove = (idx) => {
+    onChange(chain.filter((_, i) => i !== idx));
+  };
+
+  const addNext = () => {
+    if (chain.length >= 12) return;
+    const used = new Set(chain.map((c) => engineValue(c)));
+    const nextCli =
+      cliOptions.find((c) => c.installed && !used.has(`cli:${c.id}`)) ??
+      cliOptions.find((c) => !used.has(`cli:${c.id}`));
+    if (nextCli) {
+      onChange([...chain, { cli: nextCli.id }]);
+      return;
+    }
+    const nextEp = epList.find((e) => !used.has(`ep:${e.id}`));
+    if (nextEp) {
+      onChange([...chain, { cli: 'opencode', endpoint: nextEp.id, model: nextEp.models?.[0] || '' }]);
+      return;
+    }
+    onChange([...chain, { cli: cliOptions[0]?.id || 'claude' }]);
+  };
+
+  const usageFor = (c) => {
+    const src = c.endpoint || c.cli;
+    return uList.find((x) => x.source === src || x.source.startsWith(src + ':'));
+  };
+
+  return html`<div class="stack">
+    <ol class="chain-list">
+      ${chain.map((c, i) => {
+        const val = engineValue(c);
+        const r = usageFor(c);
         const pct = r?.remainingPct === undefined ? null : Math.round(r.remainingPct);
-        return html`<li key=${i} class="pg-chain">
-          <span class="pg-chain-n">${i + 1}</span>
-          <span class="grow mono">${c.cli}${c.model ? ` · ${c.model}` : ''}</span>
-          <span class=${'pg-left' + (pct === null ? ' none' : pct < 20 ? ' low' : '')}
-            >${pct === null ? 'no reading' : `${pct}% left`}</span
+        const benched = r?.benchedUntil && r.benchedUntil > Date.now();
+        const winSummary =
+          r?.windows?.length > 1
+            ? r.windows
+                .map((w) => `${w.group ? `${w.group} ` : ''}${w.label}: ${Math.round(w.remainingPct)}%`)
+                .join(' · ')
+            : undefined;
+        return html`<li key=${`${i}-${val}`} class="chain-row">
+          <span
+            class=${'chain-step-num' + (i === 0 ? ' primary' : '')}
+            title=${i === 0 ? 'Primary engine' : `Fallback #${i}`}
           >
+            #${i + 1}
+          </span>
+          <select
+            aria-label=${`Priority #${i + 1} engine`}
+            disabled=${disabled}
+            value=${val}
+            onChange=${(e) => {
+              const parsed = parseEngineValue(e.currentTarget.value);
+              const ep = parsed.endpoint ? epList.find((x) => x.id === parsed.endpoint) : null;
+              update(i, { cli: parsed.cli, endpoint: parsed.endpoint, model: ep?.models?.[0] || '' });
+            }}
+          >
+            <optgroup label="Coding CLIs">
+              ${cliOptions.map(
+                (x) =>
+                  html`<option key=${'cli:' + x.id} value=${'cli:' + x.id}>
+                    ${x.name ?? x.label ?? x.id}${x.installed === false ? ' (not installed)' : ''}
+                  </option>`
+              )}
+              ${!c.endpoint &&
+              !cliOptions.some((x) => x.id === c.cli) &&
+              html`<option value=${'cli:' + c.cli}>${c.cli}</option>`}
+            </optgroup>
+            ${epList.length > 0 &&
+            html`<optgroup label="Model Providers (via OpenCode)">
+              ${epList.map(
+                (ep) => html`<option key=${'ep:' + ep.id} value=${'ep:' + ep.id}>${ep.label || ep.id}</option>`
+              )}
+            </optgroup>`}
+          </select>
+          <input
+            aria-label=${`Priority #${i + 1} model (optional)`}
+            placeholder="Model (optional, e.g. sonnet)"
+            disabled=${disabled}
+            value=${c.model || ''}
+            onInput=${(e) => update(i, { model: e.currentTarget.value })}
+          />
+          <span
+            class=${'badge' + (benched || (pct !== null && pct < 20) ? ' warn' : '')}
+            title=${winSummary || (benched ? 'Benched until reset' : 'Remaining plan quota')}
+          >
+            ${benched ? 'Benched' : pct === null ? '—' : `${pct}% left`}
+          </span>
+          <div class="chain-row-btns">
+            <button
+              type="button"
+              class="btn small"
+              disabled=${disabled || i === 0}
+              title="Move up"
+              aria-label=${`Move priority #${i + 1} up`}
+              onClick=${() => move(i, -1)}
+            >
+              ↑
+            </button>
+            <button
+              type="button"
+              class="btn small"
+              disabled=${disabled || i === chain.length - 1}
+              title="Move down"
+              aria-label=${`Move priority #${i + 1} down`}
+              onClick=${() => move(i, 1)}
+            >
+              ↓
+            </button>
+            <button
+              type="button"
+              class="btn small"
+              disabled=${disabled || chain.length <= 1}
+              title="Remove step"
+              aria-label=${`Remove priority #${i + 1}`}
+              onClick=${() => remove(i)}
+            >
+              ×
+            </button>
+          </div>
         </li>`;
       })}
     </ol>
+    <div class="pg-actions">
+      <button type="button" class="btn small" disabled=${disabled || chain.length >= 12} onClick=${addNext}>
+        + Add fallback engine
+      </button>
+    </div>
+  </div>`;
+}
+
+/** The agent's coding engine fallback priority: follow global order or configure a custom chain per agent. */
+function CliChain({ a, onSaved }) {
+  const [usage] = useApi('api/agents/usage');
+  const [quota] = useApi('api/agents/quota');
+  const [clis] = useApi('api/clis');
+  const [endpoints] = useApi('api/model-endpoints');
+  const action = usePageAction();
+
+  const hasCustom = Array.isArray(a.cliChain) && a.cliChain.length > 0;
+  const globalChain = Array.isArray(quota?.defaultCliChain) ? quota.defaultCliChain : [];
+  const [mode, setMode] = useState(() => (hasCustom ? 'custom' : 'global'));
+  const [draft, setDraft] = useState(() =>
+    hasCustom
+      ? a.cliChain
+      : globalChain.length
+        ? globalChain
+        : [{ cli: a.preferredCli, ...(a.preferredModel ? { model: a.preferredModel } : {}) }]
+  );
+
+  useEffect(() => {
+    const customNow = Array.isArray(a.cliChain) && a.cliChain.length > 0;
+    setMode(customNow ? 'custom' : 'global');
+    if (customNow) setDraft(a.cliChain);
+    else if (globalChain.length) setDraft(globalChain);
+    else setDraft([{ cli: a.preferredCli, ...(a.preferredModel ? { model: a.preferredModel } : {}) }]);
+  }, [a.id, JSON.stringify(a.cliChain ?? []), JSON.stringify(globalChain)]);
+
+  const u = Array.isArray(usage) ? usage : [];
+
+  const saveGlobal = () =>
+    action.run('Switching to global priority…', async () => {
+      await actionRequest(
+        `api/agents/${enc(a.id)}`,
+        { method: 'PATCH', body: { cliChain: [] } },
+        'Could not switch to global priority.'
+      );
+      if (onSaved) await onSaved();
+      return `${a.name} now follows the global fallback priority.`;
+    });
+
+  const saveCustom = () => {
+    const cleaned = cleanChainEntries(draft);
+    if (!cleaned.length) return;
+    void action.run('Saving priority order…', async () => {
+      await actionRequest(
+        `api/agents/${enc(a.id)}`,
+        {
+          method: 'PATCH',
+          body: {
+            preferredCli: cleaned[0].cli,
+            ...(cleaned[0].model ? { preferredModel: cleaned[0].model } : {}),
+            cliChain: cleaned,
+          },
+        },
+        'Could not save engine priority order.'
+      );
+      if (onSaved) await onSaved();
+      return `Saved custom priority chain (${cleaned.length} step${cleaned.length === 1 ? '' : 's'}).`;
+    });
+  };
+
+  const activePreview =
+    globalChain.length > 0
+      ? globalChain
+      : [{ cli: a.preferredCli, ...(a.preferredModel ? { model: a.preferredModel } : {}) }];
+
+  return html`<section class="pg-box stack">
+    <div class="pg-row-between">
+      <div>
+        <h2>AI Engine & Fallback Priority</h2>
+        <p class="meta">When #1 runs out of 5-hour or weekly quota, new work automatically shifts to #2, then #3.</p>
+      </div>
+      <div class="pg-actions" role="radiogroup" aria-label="Priority mode">
+        <button
+          type="button"
+          class=${'btn small' + (mode === 'global' ? ' primary' : '')}
+          aria-pressed=${mode === 'global'}
+          onClick=${() => setMode('global')}
+        >
+          Global priority
+        </button>
+        <button
+          type="button"
+          class=${'btn small' + (mode === 'custom' ? ' primary' : '')}
+          aria-pressed=${mode === 'custom'}
+          onClick=${() => setMode('custom')}
+        >
+          Custom for ${a.name}
+        </button>
+      </div>
+    </div>
+    ${mode === 'global'
+      ? html`<div class="stack">
+          <ol class="pg-chain-list">
+            ${activePreview.map((c, i) => {
+              const src = c.endpoint || c.cli;
+              const r = u.find((x) => x.source === src || x.source.startsWith(src + ':'));
+              const pct = r?.remainingPct === undefined ? null : Math.round(r.remainingPct);
+              return html`<li key=${i} class="pg-chain">
+                <span class="pg-chain-n">${i + 1}</span>
+                <span class="grow mono"
+                  >${c.endpoint ? `${c.endpoint} (${c.cli})` : c.cli}${c.model ? ` · ${c.model}` : ''}</span
+                >
+                <span class=${'pg-left' + (pct === null ? ' none' : pct < 20 ? ' low' : '')}
+                  >${pct === null ? 'no reading' : `${pct}% left`}</span
+                >
+              </li>`;
+            })}
+          </ol>
+          <div class="pg-actions">
+            ${hasCustom &&
+            html`<button type="button" class="btn small primary" disabled=${!!action.busy} onClick=${saveGlobal}>
+              Use global priority
+            </button>`}
+            <a class="btn small" href=${BASE + 'usage'} onClick=${link('/usage')}>Edit global priority on Usage →</a>
+          </div>
+        </div>`
+      : html`<div class="stack">
+          <${FallbackChainEditor}
+            chain=${draft}
+            onChange=${setDraft}
+            clis=${clis}
+            endpoints=${endpoints}
+            usage=${usage}
+            disabled=${!!action.busy}
+          />
+          <div class="pg-actions">
+            <button
+              type="button"
+              class="btn small primary"
+              disabled=${!!action.busy || !draft.length}
+              onClick=${saveCustom}
+            >
+              ${action.busy || 'Save custom order'}
+            </button>
+          </div>
+        </div>`}
+    <${ActionStatus} action=${action} />
   </section>`;
 }
 
@@ -2693,7 +2989,97 @@ function QuotaFloors({ usage }) {
   </section>`;
 }
 
-/** One coding agent's plan: what is left (large), a bar, when it resets. */
+/** Global fallback priority chain: #1 -> #2 -> #3 whenever usage runs dry. */
+function GlobalPriorityCard({ usage, agents }) {
+  const [quota, reloadQuota] = useApi('api/agents/quota');
+  const [clis] = useApi('api/clis');
+  const [endpoints] = useApi('api/model-endpoints');
+  const action = usePageAction();
+  const [draft, setDraft] = useState(null);
+
+  const saved = Array.isArray(quota?.defaultCliChain) ? quota.defaultCliChain : [];
+  const installed = (Array.isArray(clis) ? clis : []).filter((c) => c.kind === 'agent' && c.installed);
+  const current =
+    draft ??
+    (saved.length ? saved : installed.length ? installed.slice(0, 3).map((c) => ({ cli: c.id })) : [{ cli: 'claude' }]);
+
+  const saveGlobal = () => {
+    const cleaned = cleanChainEntries(current);
+    void action.run('Saving global priority…', async () => {
+      await actionRequest(
+        'api/agents/quota',
+        { method: 'PUT', body: { defaultCliChain: cleaned } },
+        'Could not save global fallback priority.'
+      );
+      setDraft(null);
+      await reloadQuota();
+      return `Saved global fallback priority (${cleaned.length} engine${cleaned.length === 1 ? '' : 's'}).`;
+    });
+  };
+
+  const applyAll = async () => {
+    const cleaned = cleanChainEntries(current);
+    if (!cleaned.length) return;
+    if (
+      !(await uiConfirm(
+        `Save this global priority (${cleaned.map((c) => c.endpoint || c.cli).join(' → ')}) and switch all ${agents.length} agents to follow it?`,
+        { title: 'Apply global priority to all agents?', tone: 'warn', confirmText: 'Apply to all' }
+      ))
+    )
+      return;
+    void action.run('Applying to all agents…', async () => {
+      await actionRequest(
+        'api/agents/quota',
+        { method: 'PUT', body: { defaultCliChain: cleaned } },
+        'Could not save global fallback priority.'
+      );
+      await Promise.all(
+        agents.map((ag) => actionRequest(`api/agents/${enc(ag.id)}`, { method: 'PATCH', body: { cliChain: [] } }))
+      );
+      setDraft(null);
+      await reloadQuota();
+      return `All ${agents.length} agents now follow the global priority order.`;
+    });
+  };
+
+  return html`<section class="pg-box stack" aria-labelledby="us-prio-h">
+    <div class="pg-row-between">
+      <div>
+        <h2 id="us-prio-h">Global Fallback Priority</h2>
+        <p class="meta">
+          When #1 runs out of 5-hour or weekly usage, Conclave automatically switches to #2, then #3. Used by every
+          agent set to "Global priority" (individual agents can still override this on their page).
+        </p>
+      </div>
+      ${saved.length > 0 && html`<span class="badge">${saved.length} steps active</span>`}
+    </div>
+    <${FallbackChainEditor}
+      chain=${current}
+      onChange=${setDraft}
+      clis=${clis}
+      endpoints=${endpoints}
+      usage=${usage}
+      disabled=${!!action.busy}
+    />
+    <div class="pg-actions">
+      <button
+        type="button"
+        class="btn small primary"
+        disabled=${!!action.busy || !current.length}
+        onClick=${saveGlobal}
+      >
+        ${action.busy || 'Save global priority'}
+      </button>
+      ${agents.length > 0 &&
+      html`<button type="button" class="btn small" disabled=${!!action.busy || !current.length} onClick=${applyAll}>
+        Apply to all ${agents.length} agents
+      </button>`}
+    </div>
+    <${ActionStatus} action=${action} />
+  </section>`;
+}
+
+/** One coding agent's plan: shows individual 5-hour, weekly, monthly & model-group windows when available. */
 function LimitCard({ u }) {
   if (u.tier === 'local') {
     const up = u.remainingPct > 0;
@@ -2706,18 +3092,48 @@ function LimitCard({ u }) {
     </li>`;
   }
   const pct = u.remainingPct === undefined ? null : Math.round(u.remainingPct);
-  return html`<li class="pg-card pg-limit">
+  const benched = u.benchedUntil && u.benchedUntil > Date.now();
+  const windows = Array.isArray(u.windows) && u.windows.length > 0 ? u.windows : null;
+  const fmtReset = (ts) =>
+    ts
+      ? `resets ${new Date(ts).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit', ...clockOpts() })}`
+      : '';
+  return html`<li class="pg-card pg-limit stack">
     <div class="pg-limit-top">
-      <strong class="grow">${u.label}</strong><span class="pg-big">${pct === null ? '—' : `${pct}%`}</span>
+      <strong class="grow">${u.label}</strong>
+      ${benched && html`<span class="badge warn">Benched</span>`}
+      <span class="pg-big">${pct === null ? '—' : `${pct}%`}</span>
     </div>
-    <span class="pg-meter wide" aria-hidden="true"
-      ><span style=${{ width: (pct ?? 0) + '%' }} class=${pct !== null && pct < 20 ? 'low' : ''}></span
-    ></span>
-    <span class="meta"
-      >${pct === null ? 'No reading' : `${pct}% left`}${u.resetsAt
-        ? ` · resets ${new Date(u.resetsAt).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit', ...clockOpts() })}`
-        : ''}${u.note ? ` · ${u.note}` : ''}</span
-    >
+    ${windows
+      ? html`<div class="limit-windows">
+          ${windows.map((w) => {
+            const wp = Math.round(w.remainingPct);
+            const barCls = wp < 15 ? 'low' : wp < 35 ? 'warn' : '';
+            return html`<div key=${w.id} class="limit-win-row">
+              <div class="limit-win-head">
+                <span class="limit-win-label">
+                  ${w.group && html`<span class="badge">${w.group}</span>`}
+                  <span>${w.label}</span>
+                </span>
+                <span class="mono">
+                  <strong>${wp}%</strong> left${w.resetsAt ? ` · ${fmtReset(w.resetsAt)}` : ''}
+                </span>
+              </div>
+              <div class="limit-win-bar" aria-hidden="true">
+                <span class=${barCls} style=${{ width: `${Math.max(0, Math.min(100, wp))}%` }}></span>
+              </div>
+            </div>`;
+          })}
+        </div>`
+      : html`<span class="pg-meter wide" aria-hidden="true"
+            ><span style=${{ width: (pct ?? 0) + '%' }} class=${pct !== null && pct < 20 ? 'low' : ''}></span
+          ></span>
+          <span class="meta"
+            >${pct === null ? 'No reading' : `${pct}% left`}${u.resetsAt ? ` · ${fmtReset(u.resetsAt)}` : ''}${u.note
+              ? ` · ${u.note}`
+              : ''}</span
+          >`}
+    ${windows && u.note && html`<span class="meta">${u.note}</span>`}
   </li>`;
 }
 
@@ -2751,15 +3167,16 @@ export function UsagePage() {
     <//>
     <${ActionStatus} action=${action} />
     <section class="pg-sec" aria-labelledby="us-lim">
-      <h2 id="us-lim">Plan limits</h2>
+      <h2 id="us-lim">Plan limits (5-hour, weekly & model windows)</h2>
       <${LoadStatus} value=${usage} />
       ${Array.isArray(usage) &&
       (usage.length
-        ? html`<ul class="pg-cards grid narrow">
+        ? html`<ul class="pg-grid-2 fill-last plain">
             ${usage.map((u) => html`<${LimitCard} key=${u.source} u=${u} />`)}
           </ul>`
         : html`<p class="hint">No plan readings yet.</p>`)}
     </section>
+    <${GlobalPriorityCard} usage=${Array.isArray(usage) ? usage : []} agents=${agents} />
     <div class="pg-cols">
       <section class="pg-sec" aria-labelledby="us-tok">
         <h2 id="us-tok">Tokens this week, by agent</h2>

@@ -28,7 +28,7 @@ import { sanitizeTextForFreeTier } from '../agents/free-providers.js';
 import { isAllowedChoice } from '../agents/sensitive-data.js';
 import { listWorkspaces } from '../agents/workspace-store.js';
 import { ORG_ROOT } from '../agents/org-store.js';
-import { benchSource, clearBench, createUsageMonitor, type UsageMonitor } from '../agents/usage-monitor.js';
+import { benchSource, clearBench, createUsageMonitor, readQuota, type UsageMonitor } from '../agents/usage-monitor.js';
 import { classifyLimit } from '../agents/limit-rules.js';
 import { getDataDir } from '../config/instance.js';
 import { readCustomModelHosts } from '../custom-model-hosts.js';
@@ -108,7 +108,10 @@ export function createConclaveRuntime(app: FastifyInstance, ctx: Ctx): { deps: D
         baseUrl: h.baseUrl,
         apiKey: h.apiKey,
       })),
-    clisInUse: async () => [...new Set((await listAgents()).flatMap((a) => chainOf(a).map((c) => c.cli)))],
+    clisInUse: async () => {
+      const [agents, quota] = await Promise.all([listAgents(), readQuota().catch(() => undefined)]);
+      return [...new Set(agents.flatMap((a) => chainOf(a, quota?.defaultCliChain).map((c) => c.cli)))];
+    },
     probeUsageScreen,
     fetch,
     onChange: (readings) => ctx.broadcast(SseEvent.AgentUsage, { readings }),

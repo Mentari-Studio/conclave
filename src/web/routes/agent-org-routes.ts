@@ -56,7 +56,7 @@ import {
 } from '../../agents/workspace-store.js';
 import { imageLogoType, WorkspaceLogoHashSchema, workspaceLogoPath } from '../../agents/workspace-logo.js';
 import { applyTaskEvent, getTask, listTasks, type Task } from '../../agents/task-store.js';
-import { readQuota, writeQuota, type UsageMonitor } from '../../agents/usage-monitor.js';
+import { CliChoiceSchema, readQuota, writeQuota, type UsageMonitor } from '../../agents/usage-monitor.js';
 import { agentErrorReply, agentGate } from './agent-routes.js';
 import { withoutSensitive } from '../../agents/sensitive-data.js';
 import { resolveCaller } from './agent-knowledge-routes.js';
@@ -148,6 +148,7 @@ export function registerAgentOrgRoutes(
         .object({
           minRemainingPct: pct.optional(),
           sources: z.record(z.string().max(120), z.object({ minRemainingPct: pct }).strict()).optional(),
+          defaultCliChain: z.array(CliChoiceSchema).max(12).optional(),
           unbench: z.array(z.string().max(200)).max(50).optional(),
         })
         .strict()

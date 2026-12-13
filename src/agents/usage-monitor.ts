@@ -22,6 +22,14 @@ import { BACKOFF_MAX_LEVEL, backoffMs } from './limit-rules.js';
 
 export type UsageTier = 'subscription' | 'free' | 'local';
 
+export interface UsageWindow {
+  id: string;
+  label: string;
+  group?: string;
+  remainingPct: number;
+  resetsAt?: number;
+}
+
 export interface UsageReading {
   source: string;
   label: string;
@@ -29,15 +37,35 @@ export interface UsageReading {
   /** 0-100; undefined = not known (the router then lets it run). */
   remainingPct?: number;
   resetsAt?: number;
+  /** Individual quota windows (e.g. 5-hour + Weekly for Claude/Codex/Antigravity). */
+  windows?: UsageWindow[];
   note?: string;
   at: number;
   benchedUntil?: number;
 }
 
+export const CliChoiceSchema = z
+  .object({
+    cli: z.string().min(1).max(20),
+    model: z
+      .string()
+      .max(200)
+      .regex(/^[a-zA-Z0-9._:\-/]+$/)
+      .optional(),
+    endpoint: z
+      .string()
+      .regex(/^[a-zA-Z0-9_-]+$/)
+      .max(100)
+      .optional(),
+  })
+  .strict();
+
 const QuotaSchema = z
   .object({
     minRemainingPct: z.number().min(0).max(100).default(10),
     sources: z.record(z.string(), z.object({ minRemainingPct: z.number().min(0).max(100) }).strict()).default({}),
+    // Global fallback priority chain used by agents that do not define a custom per-agent cliChain.
+    defaultCliChain: z.array(CliChoiceSchema).max(12).default([]),
     // Key: source, or `source#model` (limit-rules.ts). `level` = consecutive backoff hits.
     bench: z
       .record(
@@ -82,12 +110,15 @@ export function benchSource(
 export function writeQuota(input: {
   minRemainingPct?: number;
   sources?: Record<string, { minRemainingPct: number }>;
+  defaultCliChain?: Array<{ cli: string; model?: string; endpoint?: string }>;
   unbench?: string[];
 }): Promise<QuotaConfig> {
   return serialized(async () => {
     const q = QuotaSchema.parse(getDoc('quota', 'global') ?? {});
     if (input.minRemainingPct !== undefined) q.minRemainingPct = input.minRemainingPct;
     if (input.sources) q.sources = input.sources;
+    if (input.defaultCliChain !== undefined)
+      q.defaultCliChain = z.array(CliChoiceSchema).max(12).parse(input.defaultCliChain);
     for (const k of input.unbench ?? []) delete q.bench[k];
     putDoc('quota', 'global', q);
     return q;
@@ -108,16 +139,40 @@ interface Window {
   usedPercentage?: number;
   resetAt?: number;
 }
-type PlanPart = { fiveHour?: Window; sevenDay?: Window; monthly?: Window } | null | undefined;
+type PlanPart =
+  | {
+      fiveHour?: Window;
+      sevenDay?: Window;
+      sevenDaySonnet?: Window;
+      sevenDayOpus?: Window;
+      monthly?: Window;
+    }
+  | null
+  | undefined;
 
-/** The tightest window of one plan-usage part. */
-function fromWindows(part: PlanPart): Pick<UsageReading, 'remainingPct' | 'resetsAt'> | undefined {
-  const ws = [part?.fiveHour, part?.sevenDay, part?.monthly].filter(
-    (w): w is Window => typeof w?.usedPercentage === 'number'
-  );
-  if (!ws.length) return undefined;
-  const tight = ws.reduce((a, b) => (b.usedPercentage! > a.usedPercentage! ? b : a));
-  return { remainingPct: Math.max(0, 100 - tight.usedPercentage!), resetsAt: tight.resetAt };
+/** The tightest window plus every individual window (5-hour, weekly, monthly, model buckets). */
+function fromWindows(part: PlanPart): Pick<UsageReading, 'remainingPct' | 'resetsAt' | 'windows'> | undefined {
+  const entries: Array<[string, string, Window | undefined]> = [
+    ['fiveHour', '5-hour', part?.fiveHour],
+    ['sevenDay', 'Weekly', part?.sevenDay],
+    ['sevenDaySonnet', 'Weekly (Sonnet)', part?.sevenDaySonnet],
+    ['sevenDayOpus', 'Weekly (Opus)', part?.sevenDayOpus],
+    ['monthly', 'Monthly', part?.monthly],
+  ];
+  const windows: UsageWindow[] = [];
+  let tight: { used: number; resetAt?: number } | undefined;
+  for (const [id, label, w] of entries) {
+    if (typeof w?.usedPercentage !== 'number') continue;
+    const remainingPct = Math.max(0, Math.min(100, 100 - w.usedPercentage));
+    windows.push({ id, label, remainingPct, ...(w.resetAt ? { resetsAt: w.resetAt } : {}) });
+    if (!tight || w.usedPercentage > tight.used) tight = { used: w.usedPercentage, resetAt: w.resetAt };
+  }
+  if (!tight) return undefined;
+  return {
+    remainingPct: Math.max(0, Math.min(100, 100 - tight.used)),
+    resetsAt: tight.resetAt,
+    windows,
+  };
 }
 
 /** Pure: readings from Conclave's plan-usage snapshot (claude top level, `codex`, `copilot`). */
@@ -135,24 +190,93 @@ export function readingsFromPlanUsage(latest: Record<string, unknown> | null, no
 }
 
 /**
- * Pure: the tightest "N% used" / "N% left|remaining" figure on a `/usage` screen.
- * shortcut: matches the two phrasings only, measured formats may need a per-CLI pattern; revisit on the live check.
+ * Pure: parses every labeled quota window on a `/usage` screen (e.g. Antigravity's
+ * `GEMINI MODELS` / `CLAUDE AND GPT MODELS` + `Five Hour Limit Remaining` / `Weekly Limit Remaining`,
+ * or inline `5-hour 92% left` / `Weekly 40% used`).
  */
-export function parseUsageScreen(text: string): number | undefined {
-  let best: number | undefined;
+export function parseUsageScreenWindows(text: string): { remainingPct?: number; windows: UsageWindow[] } {
+  const windows: UsageWindow[] = [];
+  const seen = new Set<string>();
+  const lines = text.split(/\r?\n/);
+  let currentGroup: string | undefined;
+
+  const normalizeWindowLabel = (raw: string): string => {
+    const s = raw.toLowerCase();
+    if (/five[\s-]*hour|5[\s-]*h(?:our)?|session/.test(s)) return '5-hour';
+    if (/weekly|7[\s-]*d(?:ay)?/.test(s)) return 'Weekly';
+    if (/month/.test(s)) return 'Monthly';
+    if (/daily|24[\s-]*h/.test(s)) return 'Daily';
+    return raw.trim().slice(0, 32) || 'Quota';
+  };
+
+  const titleGroup = (raw: string): string =>
+    raw
+      .trim()
+      .replace(/\s+MODELS$/i, '')
+      .toLowerCase()
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+
+  const pushWindow = (label: string, remainingPct: number, group?: string) => {
+    if (remainingPct < 0 || remainingPct > 100) return;
+    const id = `${group ? group.toLowerCase().replace(/[^a-z0-9]+/g, '-') + ':' : ''}${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+    if (seen.has(id)) return;
+    seen.add(id);
+    windows.push({ id, label, ...(group ? { group } : {}), remainingPct });
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line) continue;
+    // Detect section headers like "GEMINI MODELS", "CLAUDE AND GPT MODELS"
+    if (/^[A-Z0-9][A-Z0-9 &/+.-]{2,40}MODELS?$/i.test(line) && !/%/.test(line) && !/limit|remaining/i.test(line)) {
+      currentGroup = titleGroup(line);
+      continue;
+    }
+    // Two-line Antigravity pattern: "Weekly Limit Remaining" / "Five Hour Limit Remaining" followed by "[████░] 98.57%"
+    const headingMatch = /(five[\s-]*hour|5[\s-]*h(?:our)?|weekly|7[\s-]*day|monthly|daily)\s+limit\s+remaining/i.exec(
+      line
+    );
+    if (headingMatch && i + 1 < lines.length) {
+      const barMatch = /\[[^\]\n]*\]\s*(\d{1,3}(?:\.\d+)?)\s*%/i.exec(lines[i + 1]);
+      if (barMatch) {
+        const pct = Number(barMatch[1]);
+        if (pct <= 100) pushWindow(normalizeWindowLabel(headingMatch[1]), pct, currentGroup);
+        continue;
+      }
+    }
+    // Single-line labeled pattern: "Weekly  40% used" or "5-hour 92% left"
+    const inlineMatch =
+      /(five[\s-]*hour|5[\s-]*h(?:our)?|weekly|7[\s-]*day|monthly|daily|session)[^%\n]{0,24}?(\d{1,3}(?:\.\d+)?)\s*%\s*(used|left|remaining)/i.exec(
+        line
+      );
+    if (inlineMatch) {
+      const n = Number(inlineMatch[2]);
+      if (n <= 100) {
+        const left = inlineMatch[3].toLowerCase() === 'used' ? 100 - n : n;
+        pushWindow(normalizeWindowLabel(inlineMatch[1]), left, currentGroup);
+      }
+    }
+  }
+
+  let best: number | undefined = windows.length ? Math.min(...windows.map((w) => w.remainingPct)) : undefined;
   for (const m of text.matchAll(/(\d{1,3}(?:\.\d+)?)\s*%\s*(used|left|remaining)/gi)) {
     const n = Number(m[1]);
     if (n > 100) continue;
     const left = m[2].toLowerCase() === 'used' ? 100 - n : n;
     best = best === undefined ? left : Math.min(best, left);
   }
-  // agy 1.5.20: `Weekly Limit Remaining` with the percent after a bar on the next line.
-  // shortcut: the lowest of every model group, not the group the agent runs on; read the group when one gets tight.
   for (const m of text.matchAll(/Remaining\s*\n\s*\[[^\]\n]*\]\s*(\d{1,3}(?:\.\d+)?)\s*%/gi)) {
     const n = Number(m[1]);
     if (n <= 100) best = best === undefined ? n : Math.min(best, n);
   }
-  return best;
+  return { remainingPct: best, windows };
+}
+
+/**
+ * Pure: the tightest "N% used" / "N% left|remaining" figure on a `/usage` screen.
+ */
+export function parseUsageScreen(text: string): number | undefined {
+  return parseUsageScreenWindows(text).remainingPct;
 }
 
 /** Pure: OpenRouter `GET /api/v1/key` → remaining free-model requests today. */
@@ -256,12 +380,14 @@ export function createUsageMonitor(deps: UsageMonitorDeps) {
     for (const [cli, label] of Object.entries(PROBED_CLIS)) {
       if (!inUse.has(cli)) continue;
       const screen = await deps.probeUsageScreen(cli).catch(() => null);
-      const pct = screen ? parseUsageScreen(screen) : undefined;
+      const parsed = screen ? parseUsageScreenWindows(screen) : { remainingPct: undefined, windows: [] };
+      const pct = parsed.remainingPct;
       next.set(cli, {
         source: cli,
         label,
         tier: 'subscription',
         remainingPct: pct,
+        ...(parsed.windows.length ? { windows: parsed.windows } : {}),
         note: screen === null ? 'probe failed' : pct === undefined ? 'could not read /usage' : undefined,
         at: t,
       });

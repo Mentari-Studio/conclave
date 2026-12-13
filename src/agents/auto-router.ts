@@ -11,9 +11,11 @@ import type { CliChoice } from './delegation.js';
 import type { Task } from './task-store.js';
 import { readQuota, sourceBlocked, type UsageReading } from './usage-monitor.js';
 
-/** The agent's chain, or its preferred CLI alone. */
-export function chainOf(agent: AgentProfile): CliChoice[] {
-  return agent.cliChain?.length ? agent.cliChain : [{ cli: agent.preferredCli, model: agent.preferredModel }];
+/** The agent's custom chain, or the global fallback chain, or its preferred CLI alone. */
+export function chainOf(agent: AgentProfile, defaultCliChain?: CliChoice[]): CliChoice[] {
+  if (agent.cliChain?.length) return agent.cliChain;
+  if (defaultCliChain?.length) return defaultCliChain;
+  return [{ cli: agent.preferredCli, model: agent.preferredModel }];
 }
 
 export const sourceOf = (c: CliChoice) => c.endpoint ?? c.cli;
@@ -77,7 +79,8 @@ export function createPickCli(
     const limit = await choiceLimit?.(task, agent);
     const inPool = await pool?.();
     const turn = turns.get(agent.id) ?? 0;
-    const rotated = inPool ? rotatePool(chainOf(agent), inPool, turn) : chainOf(agent);
+    const baseChain = chainOf(agent, quota.defaultCliChain);
+    const rotated = inPool ? rotatePool(baseChain, inPool, turn) : baseChain;
     const complexity = classifyTaskComplexity(task.title, task.brief);
     const chain = orderChainByComplexity(rotated, complexity);
     const why: string[] = [];

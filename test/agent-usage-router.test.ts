@@ -6,7 +6,9 @@ import {
   createUsageMonitor,
   parseOpenRouterKey,
   parseUsageScreen,
+  parseUsageScreenWindows,
   readingsFromPlanUsage,
+  writeQuota,
   type UsageReading,
 } from '../src/agents/usage-monitor.js';
 import { createPickCli } from '../src/agents/auto-router.js';
@@ -35,7 +37,44 @@ describe('usage readers', () => {
       ['codex', 7, 3],
       ['copilot', 99, 4],
     ]);
+    expect(r[0].windows).toEqual([
+      { id: 'fiveHour', label: '5-hour', remainingPct: 80, resetsAt: 1 },
+      { id: 'sevenDay', label: 'Weekly', remainingPct: 15, resetsAt: 2 },
+    ]);
     expect(readingsFromPlanUsage(null, 0)).toEqual([]);
+  });
+
+  it('extracts multi-window 5-hour and weekly readings from Antigravity /usage screen', () => {
+    const parsed = parseUsageScreenWindows(
+      'GEMINI MODELS\n  Weekly Limit Remaining\n    [█████░] 98.57%\n  Five Hour Limit Remaining\n    [████░░] 95.37%\n' +
+        'CLAUDE AND GPT MODELS\n  Weekly Limit Remaining\n    [██░░░░] 50.00%\n  Five Hour Limit Remaining\n    [█░░░░░] 22.00%'
+    );
+    expect(parsed.remainingPct).toBe(22);
+    expect(parsed.windows).toEqual([
+      { id: 'gemini:weekly', label: 'Weekly', group: 'Gemini', remainingPct: 98.57 },
+      { id: 'gemini:5-hour', label: '5-hour', group: 'Gemini', remainingPct: 95.37 },
+      { id: 'claude-and-gpt:weekly', label: 'Weekly', group: 'Claude And Gpt', remainingPct: 50 },
+      { id: 'claude-and-gpt:5-hour', label: '5-hour', group: 'Claude And Gpt', remainingPct: 22 },
+    ]);
+  });
+
+  it('uses global defaultCliChain when an agent has no custom cliChain', async () => {
+    await createAgent({ id: 'global-agent', name: 'GlobalAgent', preferredCli: 'claude' });
+    await writeQuota({
+      minRemainingPct: 10,
+      defaultCliChain: [{ cli: 'claude' }, { cli: 'antigravity' }, { cli: 'codex' }],
+    });
+    const agent = (await getAgent('global-agent'))!;
+    const readings = new Map<string, UsageReading>([
+      ['claude', { source: 'claude', label: 'Claude', tier: 'subscription', remainingPct: 4, at: 1 }],
+      ['antigravity', { source: 'antigravity', label: 'Antigravity', tier: 'subscription', remainingPct: 85, at: 1 }],
+    ]);
+    const pick = createPickCli(
+      () => readings,
+      () => 100
+    );
+    const chosen = await pick({ id: 't1', title: 'Build UI', brief: 'Ship feature' } as Task, agent);
+    expect(chosen).toMatchObject({ cli: 'antigravity' });
   });
 
   it('reads /usage screens and the OpenRouter key answer', () => {
