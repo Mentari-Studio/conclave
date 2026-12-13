@@ -51,6 +51,11 @@ import { rebootRestoreRegistry } from './reboot-restore-registry.js';
 import { dataPath, getDataDir, CONCLAVE_INSTANCE } from '../config/instance.js';
 import { WebhookNotifier, readWebhookConfig } from '../webhook-notify.js';
 import { DiscordBridge, screenTail } from '../discord-bridge.js';
+import { MessagingGateway } from '../messaging-gateway.js';
+import { TelegramBridge } from '../telegram-bridge.js';
+import { answerDecision, listDecisions } from '../agents/decision-gate.js';
+import { registerMessagingRoutes } from './routes/messaging-routes.js';
+import { registerMcpHttpRoutes } from './routes/mcp-http-routes.js';
 import { isExternalCliTranscriptMode } from './response-viewer-transcript.js';
 import { stopHostSensors } from '../host-sensors.js';
 import type { WebhookUrgency } from '../types/push.js';
@@ -679,6 +684,35 @@ export class WebServer extends EventEmitter {
       return session && !session.remote && !session.isAdopted ? session.workingDir : undefined;
     },
   });
+  private telegramBridge = new TelegramBridge({
+    dataDir: getDataDir,
+    fetchImpl: webviewFetch,
+    onInbound: async (msg) => {
+      const pending = await listDecisions({ status: 'pending' }).catch(() => []);
+      if (pending.length > 0) {
+        const clean = msg.text.replace(/^\/answer\s+/i, '').trim();
+        if (clean) {
+          const answered = await answerDecision(pending[0].id, clean, msg.senderName).catch(() => undefined);
+          if (answered) {
+            this.broadcast('decision:answered', answered);
+            return;
+          }
+        }
+      }
+      const cfg = this.telegramBridge.getPublicConfig();
+      const wsList = await listWorkspaces().catch(() => []);
+      const wsId = cfg.workspaceId || wsList[0]?.id;
+      if (!wsId) return;
+      await this.app
+        .inject({
+          method: 'POST',
+          url: `/api/workspaces/${encodeURIComponent(wsId)}/messages`,
+          payload: { channel: cfg.channel || 'general', text: `[Telegram · ${msg.senderName}] ${msg.text}` },
+        })
+        .catch(() => {});
+    },
+  });
+  private messagingGateway = new MessagingGateway();
   private teamWatcher: TeamWatcher = new TeamWatcher();
   private _orchestratorLoop: import('../orchestrator-loop.js').OrchestratorLoop | null = null;
   private readonly titleHostname: string;
@@ -2081,10 +2115,57 @@ export class WebServer extends EventEmitter {
       ctx,
       hostTitle: () => this.windowTitle,
     });
+    this.messagingGateway.register({
+      id: 'discord',
+      label: 'Discord',
+      status: () => {
+        const st = this.discordBridge.gatewayState;
+        return {
+          id: 'discord',
+          label: 'Discord',
+          enabled: st !== 'off',
+          configured: st !== 'off',
+          connected: st === 'connected',
+          detail: this.discordBridge.gatewayError || st,
+        };
+      },
+      notify: async () => {
+        /* Discord receives rich session-tail notifications directly below */
+      },
+      stop: () => this.discordBridge.stop(),
+    });
+    this.messagingGateway.register({
+      id: 'telegram',
+      label: 'Telegram',
+      status: () => {
+        const s = this.telegramBridge.status();
+        return {
+          id: 'telegram',
+          label: 'Telegram',
+          enabled: s.enabled,
+          configured: s.configured,
+          connected: s.polling,
+          detail: s.lastError || (s.polling ? `polling (${s.allowedChatCount} chats)` : 'idle'),
+        };
+      },
+      notify: async (msg) => {
+        await this.telegramBridge.notify(msg);
+      },
+      stop: () => this.telegramBridge.stop(),
+    });
+    registerMessagingRoutes(this.app, {
+      gateway: this.messagingGateway,
+      telegram: this.telegramBridge,
+    });
+    registerMcpHttpRoutes(this.app, {
+      getLoopbackUrl: () => `${this.https ? 'https' : 'http'}://127.0.0.1:${this.port}`,
+      version: APP_VERSION,
+    });
     if (!this.testMode) {
       // The gateway waits for restoreMuxSessions(): a reply during restore would be told the tab is gone.
       this.discordBridge.hold();
       void this.discordBridge.ensureLoaded().catch(() => undefined);
+      void this.telegramBridge.ensureLoaded().catch(() => undefined);
     }
     registerDoctorRoutes(this.app);
     registerSecurityRoutes(this.app);
@@ -3968,6 +4049,17 @@ export class WebServer extends EventEmitter {
       })
       .catch(() => undefined);
 
+    void this.messagingGateway
+      .notifyAll({
+        event,
+        title: template.title,
+        body,
+        urgency: template.urgency as WebhookUrgency,
+        sessionId: sessionId || undefined,
+        sessionName: sessionName || undefined,
+      })
+      .catch(() => undefined);
+
     const subscriptions = this.pushStore.getAll();
     if (subscriptions.length === 0) return;
 
@@ -5456,8 +5548,8 @@ export class WebServer extends EventEmitter {
     // only by the periodic idle sweep, whose interval is disposed just below.
     closeAllLlamaSwapLogTails();
 
-    // Close the Discord gateway socket and its heartbeat, and clear the bridge's per-tab maps.
-    this.discordBridge.stop();
+    // Close external messaging gateways (Discord + Telegram) cleanly.
+    this.messagingGateway.stopAll();
 
     // Dispose all managed timers (intervals + resettable timeouts)
     this.cleanup.dispose();

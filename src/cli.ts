@@ -32,6 +32,7 @@ import { getCli, listClis } from './config/cli-registry/registry.js';
 import { registerAgentCommands } from './cli-agent.js';
 import { registerHistoryCommands } from './cli-history.js';
 import { resolveMcpConfig, runMcpStdio } from './mcp-server.js';
+import { runAcpStdio } from './acp-server.js';
 import { getSessionManager } from './session-manager.js';
 import { getTaskQueue } from './task-queue.js';
 import { getRalphLoop } from './ralph-loop.js';
@@ -369,6 +370,18 @@ program
     await runMcpStdio(
       resolveMcpConfig({ url: options.url, allowAnySession: options.allowAnySession, version: pkg.version })
     );
+    process.exit(0);
+  });
+
+program
+  .command('acp')
+  .description(
+    'Run an Agent Client Protocol (ACP) JSON-RPC 2.0 server on stdio for IDE integration (VS Code, Zed, JetBrains, Neovim)'
+  )
+  .option('--url <url>', 'Conclave server URL (default: $CONCLAVE_API_URL)')
+  .option('--agent <id>', 'Default Conclave agent id for new ACP sessions')
+  .action(async (options: { url?: string; agent?: string }) => {
+    await runAcpStdio({ apiUrl: options.url, agentId: options.agent, version: pkg.version });
     process.exit(0);
   });
 
