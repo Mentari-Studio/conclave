@@ -84,6 +84,8 @@ export interface DelegateInput {
   title: string;
   brief: string;
   caseName?: string;
+  /** Upstream task ids that must finish (`done`) before this task starts (Task DAG). */
+  dependsOn?: string[];
   worktree?: boolean;
   deadlineMinutes?: number;
   budgetUsd?: number;
@@ -118,6 +120,18 @@ export async function delegate(
     if (depth > org.limits.maxDepth)
       throw new AgentStoreError(`Hand-off chain too deep (limit ${org.limits.maxDepth})`, 'forbidden');
   }
+  const depsIds = [...new Set((input.dependsOn ?? []).filter(Boolean))];
+  let initialState: 'blocked' | 'queued' = 'queued';
+  if (depsIds.length > 0) {
+    const existingTasks = new Map((await listTasks()).map((t) => [t.id, t]));
+    for (const depId of depsIds) {
+      const up = existingTasks.get(depId);
+      if (!up) throw new AgentStoreError(`Dependency task "${depId}" not found`, 'not_found');
+      if (up.state === 'failed' || up.state === 'cancelled')
+        throw new AgentStoreError(`Dependency task "${depId}" already ${up.state}`, 'conflict');
+      if (up.state !== 'done') initialState = 'blocked';
+    }
+  }
   const r = await createTask(
     {
       title: input.title,
@@ -127,6 +141,8 @@ export async function delegate(
       to: input.to,
       caseName: input.caseName,
       parentTaskId,
+      ...(depsIds.length > 0 ? { dependsOn: depsIds } : {}),
+      initialState,
       ...(origin ? { origin: { workspace: origin.workspace, channel: origin.channel, thread: origin.thread } } : {}),
       depth,
       worktree: input.worktree,
@@ -147,7 +163,26 @@ export function pump(deps: DelegationDeps): Promise<void> {
     try {
       if (await isEstopActive()) return;
       const org = await readOrg();
-      const all = await listTasks();
+      let all = await listTasks();
+      // Resolve Task DAG dependencies: unblock tasks whose upstream dependencies are all `done`,
+      // and cascade-fail tasks whose upstream dependency failed or was cancelled.
+      const byId = new Map(all.map((t) => [t.id, t]));
+      let dagChanged = false;
+      for (const t of all.filter((x) => x.state === 'blocked')) {
+        const ups = (t.dependsOn ?? []).map((id) => byId.get(id));
+        const bad = ups.find((u) => !u || u.state === 'failed' || u.state === 'cancelled');
+        if (bad || ups.some((u) => !u)) {
+          const reason = bad
+            ? `upstream task ${bad.id} ${bad.state}`
+            : `upstream dependency missing (${(t.dependsOn ?? []).join(', ')})`;
+          deps.notify(await applyTaskEvent(t.id, { type: 'fail', reason, now: now(deps) }), 'failed');
+          dagChanged = true;
+        } else if (ups.every((u) => u?.state === 'done')) {
+          deps.notify(await applyTaskEvent(t.id, { type: 'unblock', now: now(deps) }), 'unblocked');
+          dagChanged = true;
+        }
+      }
+      if (dagChanged) all = await listTasks();
       let running = all.filter((t) => t.state === 'running').length;
       for (const t of all.filter((x) => x.state === 'queued').reverse()) {
         if (running >= org.limits.maxConcurrentWorkers) break;

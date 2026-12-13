@@ -42,6 +42,7 @@ import {
 } from '../../agents/skill-store.js';
 import { agentErrorReply, agentGate } from './agent-routes.js';
 import { addSummary } from '../../agents/session-index.js';
+import { dreamAgent, readDreamDiary } from '../../agents/memory-dreaming.js';
 import { getMemoryProvider } from '../../agents/memory-provider.js';
 
 const caseNameSchema = z
@@ -334,6 +335,29 @@ export function registerAgentKnowledgeRoutes(app: FastifyInstance): void {
       if (threat) throw new AgentStoreError(threat, 'invalid');
       addSummary(c.agent.id, sessionId, b.text, { caseName: c.caseName, pinned: c.writer === 'human' && b.pinned });
       return { success: true };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  // 3-phase Background Memory Dreaming + Dialectic User Modeling diary & manual trigger.
+  app.get<P>('/api/agents/:id/dreams', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      const c = await resolveCaller(req, req.params.id);
+      return { success: true, data: await readDreamDiary(c.agent.id) };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.post<P>('/api/agents/:id/dream', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      const c = await resolveCaller(req, req.params.id);
+      if (c.writer !== 'human') throw new AgentStoreError('Only the user triggers memory dreaming', 'forbidden');
+      const entry = await dreamAgent(c.agent.id);
+      return { success: true, data: entry };
     } catch (err) {
       return agentErrorReply(reply, err);
     }

@@ -19,6 +19,7 @@ import { z } from 'zod';
 import { AgentStoreError, listAgents } from '../../agents/agent-store.js';
 import {
   SUPPORT_FILE_PATTERN,
+  archiveStaleSkills,
   exportSkill,
   importSkill,
   listSkills,
@@ -28,6 +29,7 @@ import {
   revertSkill,
   shareSkill,
   skillHistory,
+  staleSkills,
   writeSkillReference,
 } from '../../agents/skill-store.js';
 import { type LearnSource, learnSkill, runCurator } from '../../agents/learning.js';
@@ -237,6 +239,50 @@ export function registerAgentSkillRoutes(app: FastifyInstance): void {
       void runCurator(c.agent).catch((err) => console.warn(`[agents] curator: ${getErrorMessage(err)}`));
       reply.code(202);
       return { success: true, data: { started: true } };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  // Skill Workshop governance (OpenClaw 2.0): proposals/drafts, safety blocks, rollback history, stale >30d skills.
+  app.get<{ Params: { id: string } }>('/api/agents/:id/skills/workshop', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      const c = await resolveCaller(req, req.params.id);
+      const [all, stale] = await Promise.all([listSkills(c.agent.id), staleSkills(c.agent.id, 30)]);
+      const proposals = await Promise.all(
+        all
+          .filter((s) => s.status === 'draft')
+          .map(async (s) => ({
+            ...s,
+            versions: await skillHistory(c.agent.id, s.name).catch(() => []),
+          }))
+      );
+      return {
+        success: true,
+        data: {
+          proposals,
+          stale,
+          counts: {
+            active: all.filter((s) => s.status === 'active').length,
+            draft: proposals.length,
+            archived: all.filter((s) => s.status === 'archived').length,
+            stale: stale.length,
+          },
+        },
+      };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.post<{ Params: { id: string } }>('/api/agents/:id/skills/archive-stale', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      const c = await resolveCaller(req, req.params.id);
+      human(c.writer, 'archive stale skills');
+      const archived = await archiveStaleSkills(c.agent.id, 30);
+      return { success: true, data: { archived } };
     } catch (err) {
       return agentErrorReply(reply, err);
     }

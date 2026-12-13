@@ -1804,7 +1804,7 @@ export class WebServer extends EventEmitter {
         notify(task, change);
         void chat.taskChanged(task, change).catch((e) => console.warn('[chat] task thread:', e));
       };
-      registerAgentOrgRoutes(this.app, rt.deps, rt.monitor);
+      registerAgentOrgRoutes(this.app, rt.deps, rt.monitor, (event, data) => this.broadcast(event, data));
       this.chatIdleListener = (sessionId) => chat.notifyIdle(sessionId);
       registerChatRoutes(
         this.app,

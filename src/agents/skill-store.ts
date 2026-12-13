@@ -522,3 +522,37 @@ export async function readLearned(limit = 50): Promise<LearnedEvent[]> {
     .all(Math.max(limit, 0))
     .map((r) => JSON.parse(r.doc as string) as LearnedEvent);
 }
+
+/** Active, unpinned skills not used within `staleDays` (default 30, OpenClaw Skill Workshop rule). */
+export async function staleSkills(
+  agentId: string,
+  staleDays = 30,
+  now = Date.now()
+): Promise<Array<{ name: string; description: string; lastUsedAt: number; version: number }>> {
+  const cutoff = now - staleDays * 86_400_000;
+  const [skills, usage] = await Promise.all([listSkills(agentId), skillUsage(agentId)]);
+  return skills
+    .filter((s) => s.status === 'active' && !s.pinned && !s.shared)
+    .map((s) => ({
+      name: s.name,
+      description: s.description,
+      lastUsedAt: usage[s.name]?.lastUsedAt ?? s.updatedAt ?? 0,
+      version: s.version,
+    }))
+    .filter((s) => s.lastUsedAt > 0 && s.lastUsedAt < cutoff);
+}
+
+/** Archive all stale (>staleDays unused, unpinned) skills for one agent; never deletes files. */
+export async function archiveStaleSkills(agentId: string, staleDays = 30, now = Date.now()): Promise<string[]> {
+  const candidates = await staleSkills(agentId, staleDays, now);
+  const archived: string[] = [];
+  for (const s of candidates) {
+    try {
+      await setSkillState(agentId, s.name, { status: 'archived' }, 'human');
+      archived.push(s.name);
+    } catch {
+      /* skip locked/pinned */
+    }
+  }
+  return archived;
+}

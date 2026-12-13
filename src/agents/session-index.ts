@@ -101,7 +101,7 @@ export function transcriptText(jsonl: string): string {
     } catch {
       continue;
     }
-    const kind = row.type ?? row.role ?? row.message?.role ?? row.payload?.role;
+    const kind = row.payload?.role ?? row.message?.role ?? row.role ?? row.type;
     const isUser = kind === 'user' || row.payload?.type === 'user_message';
     const isAgent = kind === 'assistant' || kind === 'model' || row.payload?.type === 'agent_message';
     if (!isUser && !isAgent) continue;
@@ -129,7 +129,7 @@ export function transcriptText(jsonl: string): string {
 }
 
 /** Index MEMORY.md, USER.md, and PROJECT.md entries into FTS5 so session_search recalls durable memory too. */
-async function indexMemoryDocs(agentId: string, caseName?: string): Promise<void> {
+export async function indexMemoryDocs(agentId: string, caseName?: string): Promise<void> {
   const scopes: Array<{ key: string; target: 'memory' | 'user' | 'project'; caseName?: string }> = [
     { key: `memory:${agentId}:agent`, target: 'memory' },
     { key: `memory:${agentId}:user`, target: 'user' },

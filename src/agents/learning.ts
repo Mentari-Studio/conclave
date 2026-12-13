@@ -38,6 +38,7 @@ import { getDataDir } from '../config/instance.js';
 import { readCustomModelHosts } from '../custom-model-hosts.js';
 import { isEstopActive } from './estop.js';
 import { binaryFor, extractJsonObject, fill, runHeadless, takeBudget } from './review.js';
+import { dreamAgent } from './memory-dreaming.js';
 import { transcriptText } from './session-index.js';
 import {
   REFERENCE_NAME_PATTERN,
@@ -324,6 +325,7 @@ export async function curatorTick(now = Date.now()): Promise<void> {
       const last = await lastActivity(agent.id);
       if (!last || now - last < CURATOR_INTERVAL_MS || now - (state.lastRunAt ?? 0) < CURATOR_INTERVAL_MS) continue;
       if (agent.review.timing === 'off') continue;
+      await dreamAgent(agent.id, now).catch(() => {});
       await runCurator(agent);
     } catch (err) {
       console.warn(`[agents] curator for ${agent.id} failed: ${getErrorMessage(err)}`);

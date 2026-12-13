@@ -558,6 +558,12 @@ const AGENT_TOOL_DEFINITIONS: ToolDefinition[] = [
         to: { type: 'string', maxLength: 40, description: 'Agent id from list_agents.' },
         title: { type: 'string', minLength: 1, maxLength: 200 },
         brief: { type: 'string', minLength: 1, maxLength: 20000 },
+        depends_on: {
+          type: 'array',
+          items: { type: 'string', maxLength: 44 },
+          maxItems: 20,
+          description: 'Task DAG: upstream task ids that must reach done before this task starts.',
+        },
         worktree: { type: 'boolean', description: 'Run in its own git worktree (code changes).' },
         deadline_minutes: { type: 'integer', minimum: 1, maximum: 1440 },
         budget_usd: { type: 'number', minimum: 0, maximum: 1000 },
@@ -896,6 +902,24 @@ const AGENT_TOOL_DEFINITIONS: ToolDefinition[] = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  // ── Blocking human decision gate (Orca-style ask_user) ──
+  {
+    name: 'ask_user',
+    title: 'Pause and ask the user for a decision',
+    description:
+      'Ask the user a blocking question (with optional multiple-choice options). Surfaces in Activity, Thread, and push notifications; waits cleanly until answered without burning tokens.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        question: { type: 'string', minLength: 1, maxLength: 2000 },
+        options: { type: 'array', items: { type: 'string', maxLength: 200 }, maxItems: 8 },
+        timeout_seconds: { type: 'integer', minimum: 10, maximum: 600, description: 'Default 300 seconds.' },
+      },
+      required: ['question'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
 ];
 
@@ -1478,6 +1502,10 @@ export function createToolRunner(deps: ToolRunnerDeps) {
         brief: readString(args, 'brief', { required: true, max: 20000 }),
       };
       if (args.worktree !== undefined) body.worktree = readBool(args, 'worktree', false);
+      if (Array.isArray(args.depends_on)) {
+        const depsList = args.depends_on.filter((x): x is string => typeof x === 'string' && x.length > 0).slice(0, 20);
+        if (depsList.length > 0) body.dependsOn = depsList;
+      }
       if (args.deadline_minutes !== undefined) body.deadlineMinutes = readInt(args, 'deadline_minutes', 60, 1, 1440);
       if (typeof args.budget_usd === 'number') body.budgetUsd = args.budget_usd;
       return agentCall({ method: 'POST', path: '/api/agents/self/delegate', body }, signal);
@@ -1711,6 +1739,39 @@ export function createToolRunner(deps: ToolRunnerDeps) {
       );
       ensureOk(res);
       return structuredResult((res.json?.data ?? {}) as Record<string, unknown>);
+    },
+    async ask_user(args, signal) {
+      if (!config.selfId) throw new ToolError('ask_user works only inside a Conclave session.');
+      const question = readString(args, 'question', { required: true, max: 2000 })!;
+      const options = Array.isArray(args.options)
+        ? args.options.filter((o): o is string => typeof o === 'string' && o.trim().length > 0).slice(0, 8)
+        : undefined;
+      const timeoutMs = readInt(args, 'timeout_seconds', 300, 10, 600) * 1000;
+      const created = await call(
+        { method: 'POST', path: '/api/agents/self/ask-user', body: { question, ...(options ? { options } : {}) } },
+        signal
+      );
+      ensureOk(created);
+      const item = (created.json?.data ?? {}) as { id?: string };
+      if (!item.id) throw new ToolError('Server did not return a decision id');
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        if (signal?.aborted) throw new ToolError('Decision wait cancelled');
+        await new Promise((r) => setTimeout(r, 1500));
+        const poll = await call(
+          { method: 'GET', path: `/api/agents/self/ask-user/${encodeURIComponent(item.id)}` },
+          signal
+        );
+        ensureOk(poll);
+        const cur = (poll.json?.data ?? {}) as { status?: string; answer?: string };
+        if (cur.status === 'answered') {
+          return structuredResult({ id: item.id, status: 'answered', answer: cur.answer ?? '' });
+        }
+        if (cur.status === 'dismissed') {
+          return structuredResult({ id: item.id, status: 'dismissed', answer: '' });
+        }
+      }
+      return structuredResult({ id: item.id, status: 'timeout', note: 'User did not answer before timeout.' });
     },
   };
 

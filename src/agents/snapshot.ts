@@ -206,24 +206,25 @@ export async function writeStopHookScript(): Promise<void> {
   await writeFileAtomic(p, body);
 }
 
-export async function writeMcpConfig(sessionId: string, mcpServerNames?: string[]): Promise<string> {
+export async function writeMcpConfig(
+  sessionId: string,
+  mcpServersOrNames?: string[] | Awaited<ReturnType<typeof resolveMcpServersForAgent>>
+): Promise<string> {
   // execArgv carries tsx's loader in dev; argv[1] is the entry (dist/index.js in production).
   // The pane's env already holds CONCLAVE_API_URL / CONCLAVE_SESSION_ID / CONCLAVE_MUX.
   const baseServer = agentMcpServer();
-  const extra =
-    mcpServerNames && mcpServerNames.length > 0
-      ? await resolveMcpServersForAgent(mcpServerNames, {
+  const extra = Array.isArray(mcpServersOrNames)
+    ? mcpServersOrNames.length > 0
+      ? await resolveMcpServersForAgent(mcpServersOrNames, {
           targets: mcpSyncTargets(await probeStockCliAvailability()),
         }).catch(() => ({}) as Awaited<ReturnType<typeof resolveMcpServersForAgent>>)
-      : {};
-  const mcpServers: Record<string, Record<string, unknown>> = { conclave: baseServer };
-  const opencodeMcp: Record<string, Record<string, unknown>> = {
-    conclave: { type: 'local', command: [baseServer.command, ...baseServer.args], enabled: true },
-  };
-  const copilotMcp: Record<string, Record<string, unknown>> = {
-    conclave: { type: 'local', ...baseServer, tools: ['*'] },
-  };
+      : {}
+    : (mcpServersOrNames ?? {});
+  const mcpServers: Record<string, Record<string, unknown>> = {};
+  const opencodeMcp: Record<string, Record<string, unknown>> = {};
+  const copilotMcp: Record<string, Record<string, unknown>> = {};
   for (const [name, def] of Object.entries(extra)) {
+    if (name === 'conclave') continue;
     if (def.transport === 'stdio' && def.command) {
       const cmdArgs = def.args ?? [];
       mcpServers[name] = { command: def.command, args: cmdArgs, ...(def.env ? { env: def.env } : {}) };
@@ -257,6 +258,9 @@ export async function writeMcpConfig(sessionId: string, mcpServerNames?: string[
       };
     }
   }
+  mcpServers.conclave = baseServer;
+  opencodeMcp.conclave = { type: 'local', command: [baseServer.command, ...baseServer.args], enabled: true };
+  copilotMcp.conclave = { type: 'local', ...baseServer, tools: ['*'] };
   const p = mcpConfigPath(sessionId);
   await writeFileAtomic(p, JSON.stringify({ mcpServers }, null, 2));
   await writeFileAtomic(opencodeMcpConfigPath(sessionId), JSON.stringify({ mcp: opencodeMcp }, null, 2));

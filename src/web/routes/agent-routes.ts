@@ -52,6 +52,7 @@ import { addRemoteMcpServer, listMcpCatalog, removeRemoteMcpServer } from '../..
 import { mcpSyncTargets } from './mcp-sync-routes.js';
 import { probeStockCliAvailability } from '../../utils/cli-installed-probes.js';
 import { resolveVerifyRecipe } from '../../agents/verify-gate.js';
+import { listTopologies } from '../../agents/topologies.js';
 import { mutateMemory, readMemory } from '../../agents/memory-store.js';
 import { getWorkspace } from '../../agents/workspace-store.js';
 import { resolveCasePath } from './case-routes.js';
@@ -642,5 +643,11 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: SessionPort & Res
     } catch (err) {
       return agentErrorReply(reply, err);
     }
+  });
+
+  // Reusable Team & Workflow Topologies (Orca-style presets).
+  app.get('/api/topologies', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    return { success: true, data: listTopologies() };
   });
 }

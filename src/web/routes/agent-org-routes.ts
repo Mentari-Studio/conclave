@@ -53,6 +53,14 @@ import { agentErrorReply, agentGate } from './agent-routes.js';
 import { withoutSensitive } from '../../agents/sensitive-data.js';
 import { resolveCaller } from './agent-knowledge-routes.js';
 import { chatTurnOrigin } from '../chat-service.js';
+import {
+  answerDecision,
+  createDecision,
+  dismissDecision,
+  getDecision,
+  listDecisions,
+} from '../../agents/decision-gate.js';
+import { SseEvent } from '../sse-events.js';
 
 const caseName = z
   .string()
@@ -63,6 +71,7 @@ const DelegateSchema = z
     to: z.string().max(40),
     title: z.string().trim().min(1).max(200),
     brief: z.string().trim().min(1).max(20_000),
+    dependsOn: z.array(z.string().max(44)).max(20).optional(),
     worktree: z.boolean().optional(),
     deadlineMinutes: z.number().int().min(1).max(1440).optional(),
     budgetUsd: z.number().min(0).max(1000).optional(),
@@ -83,7 +92,12 @@ export async function asker(req: FastifyRequest): Promise<{ id: string; sessionI
 
 const visible = (t: Task, who: string) => who === ORG_ROOT || t.from === who || t.to === who;
 
-export function registerAgentOrgRoutes(app: FastifyInstance, deps: DelegationDeps, monitor?: UsageMonitor): void {
+export function registerAgentOrgRoutes(
+  app: FastifyInstance,
+  deps: DelegationDeps,
+  monitor?: UsageMonitor,
+  broadcast?: (event: string, data: unknown) => void
+): void {
   if (!process.env.VITEST) {
     const timer = setInterval(() => void tick(deps).catch(() => {}), 15_000);
     // Human decision 2026-11-29: every quota source every 10 min, first read shortly after boot.
@@ -387,6 +401,100 @@ export function registerAgentOrgRoutes(app: FastifyInstance, deps: DelegationDep
       const who = await asker(req);
       if (!who.sessionId) throw new AgentStoreError('"self" needs the X-Conclave-Parent-Session header', 'invalid');
       return { success: true, data: await reportResult(who.sessionId, req.body ?? {}, deps) };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  // Blocking human decision gates (`ask_user` MCP tool + Activity/Thread UI).
+  app.get('/api/decisions', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      const q = (req.query ?? {}) as { status?: string; workspaceId?: string };
+      const status =
+        q.status === 'pending' || q.status === 'answered' || q.status === 'dismissed' ? q.status : undefined;
+      return { success: true, data: await listDecisions({ status, workspaceId: q.workspaceId }) };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.post('/api/agents/self/ask-user', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      const who = await asker(req);
+      if (!who.sessionId) throw new AgentStoreError('"self" needs the X-Conclave-Parent-Session header', 'invalid');
+      const b = z
+        .object({
+          question: z.string().trim().min(1).max(2000),
+          options: z.array(z.string().trim().min(1).max(200)).max(8).optional(),
+        })
+        .strict()
+        .parse(req.body ?? {});
+      const agent = who.id !== ORG_ROOT ? await getAgent(who.id) : undefined;
+      const origin = chatTurnOrigin(who.sessionId);
+      const item = await createDecision({
+        sessionId: who.sessionId,
+        agentId: agent?.id,
+        agentName: agent?.name ?? who.id,
+        workspaceId: origin?.workspace,
+        channel: origin?.channel,
+        thread: origin?.thread,
+        question: b.question,
+        options: b.options,
+      });
+      broadcast?.(SseEvent.ApprovalPending, {
+        item: {
+          id: item.id,
+          kind: 'question',
+          sessionId: item.sessionId,
+          sessionName: item.agentName,
+          message: item.question,
+          options: item.options.map((label, idx) => ({ n: idx + 1, label })),
+          createdAt: item.createdAt,
+        },
+      });
+      reply.code(201);
+      return { success: true, data: item };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.get<{ Params: { id: string } }>('/api/agents/self/ask-user/:id', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      const item = await getDecision(req.params.id);
+      if (!item) throw new AgentStoreError(`Decision "${req.params.id}" not found`, 'not_found');
+      return { success: true, data: item };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.post<{ Params: { id: string } }>('/api/decisions/:id/answer', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      humanOnly(req, 'answers a decision');
+      const { answer } = z
+        .object({ answer: z.string().trim().min(1).max(4000) })
+        .strict()
+        .parse(req.body ?? {});
+      const item = await answerDecision(req.params.id, answer, 'human');
+      broadcast?.(SseEvent.ApprovalResolved, { id: item.id, status: item.status });
+      return { success: true, data: item };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.post<{ Params: { id: string } }>('/api/decisions/:id/dismiss', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      humanOnly(req, 'dismisses a decision');
+      const item = await dismissDecision(req.params.id);
+      broadcast?.(SseEvent.ApprovalResolved, { id: item.id, status: item.status });
+      return { success: true, data: item };
     } catch (err) {
       return agentErrorReply(reply, err);
     }

@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { AGENT_ID_PATTERN, AgentStoreError, serialized } from './agent-store.js';
 import { db } from './conclave-db.js';
 
-export const TASK_STATES = ['queued', 'running', 'review', 'done', 'failed', 'cancelled'] as const;
+export const TASK_STATES = ['blocked', 'queued', 'running', 'review', 'done', 'failed', 'cancelled'] as const;
 export type TaskState = (typeof TASK_STATES)[number];
 export const TERMINAL: ReadonlySet<TaskState> = new Set(['done', 'failed', 'cancelled']);
 
@@ -41,6 +41,8 @@ export interface Task {
   to: string;
   caseName?: string;
   parentTaskId?: string;
+  /** DAG dependency task ids that must reach `done` before this task enters `queued`. */
+  dependsOn?: string[];
   origin?: TaskOrigin;
   /** 0 = created by the user; each agent hand-off adds one. */
   depth: number;
@@ -95,16 +97,18 @@ export type TaskEvent =
       expectedWorkerSessionId?: string;
       now: number;
     }
+  | { type: 'unblock'; now: number }
   | { type: 'retry'; now: number };
 
 const ALLOWED: Record<TaskEvent['type'], readonly TaskState[]> = {
+  unblock: ['blocked'],
   start: ['queued'],
   result: ['running'],
   accept: ['review'],
   reject: ['review'],
-  fail: ['queued', 'running'],
-  cancel: ['queued', 'running', 'review'],
-  hold: ['queued'],
+  fail: ['blocked', 'queued', 'running'],
+  cancel: ['blocked', 'queued', 'running', 'review'],
+  hold: ['blocked', 'queued'],
   requeue: ['running'],
   retry: ['review', 'failed', 'cancelled'],
 };
@@ -115,6 +119,8 @@ export function reduceTask(t: Task, e: TaskEvent): Task {
     throw new AgentStoreError(`Task ${t.id} is ${t.state}; cannot ${e.type}`, 'conflict');
   const base = { ...t, updatedAt: e.now };
   switch (e.type) {
+    case 'unblock':
+      return { ...base, state: 'queued', reason: undefined };
     case 'start':
       return {
         ...base,
@@ -247,6 +253,8 @@ export interface NewTask {
   to: string;
   caseName?: string;
   parentTaskId?: string;
+  dependsOn?: string[];
+  initialState?: 'blocked' | 'queued';
   origin?: TaskOrigin;
   depth: number;
   worktree?: boolean;
@@ -263,10 +271,14 @@ export async function createTask(input: NewTask, now = Date.now()): Promise<{ ta
       .prepare("SELECT doc FROM tasks WHERE dedupe_key = ? AND state NOT IN ('done', 'failed', 'cancelled') LIMIT 1")
       .get(key);
     if (openRow) return { task: JSON.parse(openRow.doc as string) as Task, duplicate: true };
+    const { initialState, ...rest } = input;
     const task: Task = {
-      ...input,
+      ...rest,
       id: `t-${randomUUID().slice(0, 18)}`,
-      state: 'queued',
+      state: initialState ?? 'queued',
+      ...(initialState === 'blocked' && input.dependsOn?.length
+        ? { reason: `waiting on ${input.dependsOn.join(', ')}` }
+        : {}),
       attempts: 0,
       dedupeKey: key,
       createdAt: now,
