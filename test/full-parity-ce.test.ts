@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import { join } from 'node:path';
@@ -35,7 +36,9 @@ import { registerAgentSkillRoutes } from '../src/web/routes/agent-skill-routes.j
 import { registerMcpHttpRoutes } from '../src/web/routes/mcp-http-routes.js';
 import { registerMessagingRoutes } from '../src/web/routes/messaging-routes.js';
 import { MessagingGateway } from '../src/messaging-gateway.js';
+import { SlackBridge } from '../src/slack-bridge.js';
 import { TelegramBridge } from '../src/telegram-bridge.js';
+import { registerVoiceRoutes } from '../src/web/routes/voice-routes.js';
 
 let origDataDir: string | undefined;
 let tmpDir: string;
@@ -321,5 +324,158 @@ describe('Full parity CE features (Hermes, OpenClaw 2.0, Orca)', () => {
     expect(stats.builds).toBe(2);
     expect(stats.prefixHits).toBe(1);
     expect(stats.hitRate).toBe(1);
+  });
+
+  it('Phase 4: two-way Slack Events HMAC, Matrix /sync polling, Telegram/WhatsApp voice-note parsing, and TTS route', async () => {
+    expect(CONCLAVE_PUBLIC_ROUTES.has('POST /api/webhooks/slack')).toBe(true);
+    expect(CONCLAVE_PUBLIC_ROUTES.has('POST /api/webhooks/enterprise/:id')).toBe(true);
+
+    // 1. Slack two-way Events API HMAC + url_verification + inbound message
+    const slackInbound: string[] = [];
+    const slack = new SlackBridge({
+      dataDir: () => tmpDir,
+      onInbound: async (m) => {
+        slackInbound.push(`${m.user}:${m.text}:${m.workspaceId}:${m.channel}`);
+      },
+    });
+    await slack.updateConfig({
+      enabled: true,
+      token: 'xoxb-test',
+      signingSecret: 'slack-sec-123',
+      channelId: 'C123',
+      workspaceId: 'ws-1',
+      channel: 'general',
+    });
+    const ts = String(Math.floor(Date.now() / 1000));
+    const rawBody = JSON.stringify({
+      type: 'event_callback',
+      event: { type: 'message', channel: 'C123', user: 'U99', text: 'deploy now' },
+    });
+    const validSig = `v0=${createHmac('sha256', 'slack-sec-123').update(`v0:${ts}:${rawBody}`).digest('hex')}`;
+    expect(await slack.verifySignature(rawBody, ts, validSig)).toBe(true);
+    expect(await slack.verifySignature(rawBody, ts, 'v0=bad')).toBe(false);
+    expect(await slack.handleInboundEvent({ type: 'url_verification', challenge: 'xyz' })).toEqual({
+      challenge: 'xyz',
+      processed: 0,
+    });
+    expect(await slack.handleInboundEvent(JSON.parse(rawBody))).toEqual({ processed: 1 });
+    expect(slackInbound).toEqual(['U99:deploy now:ws-1:general']);
+
+    // 2. Matrix /sync two-way inbound polling (ignores own user & dedupes event_id)
+    const mxInbound: string[] = [];
+    const mx = new MatrixBridge({
+      onInbound: async (m) => {
+        mxInbound.push(`${m.sender}:${m.text}`);
+      },
+    });
+    mx.updateConfig({
+      enabled: true,
+      homeserverUrl: 'https://matrix.example.org',
+      accessToken: 'syt_abc',
+      roomIds: ['!r1:ex'],
+      workspaceId: 'ws-1',
+      channel: 'general',
+    });
+    const fakeMxFetch: typeof fetch = async (url) => {
+      const s = String(url);
+      if (s.includes('/whoami')) return new Response(JSON.stringify({ user_id: '@bot:ex' }), { status: 200 });
+      return new Response(
+        JSON.stringify({
+          next_batch: 'b2',
+          rooms: {
+            join: {
+              '!r1:ex': {
+                timeline: {
+                  events: [
+                    {
+                      event_id: '$e1',
+                      type: 'm.room.message',
+                      sender: '@bot:ex',
+                      content: { msgtype: 'm.text', body: 'self' },
+                    },
+                    {
+                      event_id: '$e2',
+                      type: 'm.room.message',
+                      sender: '@alice:ex',
+                      content: { msgtype: 'm.text', body: 'hi matrix' },
+                    },
+                  ],
+                },
+              },
+            },
+          },
+        }),
+        { status: 200 }
+      );
+    };
+    expect(await mx.pollSyncOnce(fakeMxFetch)).toEqual({ processed: 0 }); // initial sync sets next_batch cursor
+    expect(await mx.pollSyncOnce(fakeMxFetch)).toEqual({ processed: 1 });
+    expect(await mx.pollSyncOnce(fakeMxFetch)).toEqual({ processed: 0 }); // deduped $e2
+    expect(mxInbound).toEqual(['@alice:ex:hi matrix']);
+
+    // 3. Telegram voice-note & photo media parsing
+    const tgInbound: string[] = [];
+    const tg = new TelegramBridge({
+      dataDir: () => tmpDir,
+      onInbound: async (m) => {
+        tgInbound.push(m.text);
+      },
+    });
+    await tg.updateConfig({ enabled: false, allowedChatIds: ['42'] });
+    const prevKey = process.env.OPENAI_API_KEY;
+    delete process.env.OPENAI_API_KEY;
+    try {
+      await tg.handleUpdates([
+        { update_id: 1, message: { message_id: 1, chat: { id: 42 }, voice: { file_id: 'vf1', duration: 7 } } },
+        { update_id: 2, message: { message_id: 2, chat: { id: 42 }, photo: [{ file_id: 'p1' }], caption: 'bug shot' } },
+      ]);
+      expect(tgInbound).toEqual(['[Voice note (7s)]', '[Photo] bug shot']);
+
+      // 4. WhatsApp voice-note & image parsing
+      const waInbound: string[] = [];
+      const wa = new WhatsAppBridge({
+        onInbound: async (m) => {
+          waInbound.push(m.text);
+        },
+      });
+      wa.updateConfig({ enabled: true, allowedNumbers: ['628111'] });
+      await wa.handleInboundWebhook({
+        entry: [
+          {
+            changes: [
+              {
+                value: {
+                  messages: [
+                    { from: '628111', type: 'audio', audio: { id: 'a1', voice: true } },
+                    { from: '628111', type: 'image', image: { id: 'i1', caption: 'ui diff' } },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      });
+      expect(waInbound).toEqual(['[Voice note]', '[Image] ui diff']);
+
+      // 5. POST /api/voice/tts returns 503 browser fallback when no TTS provider configured
+      const app = Fastify();
+      registerVoiceRoutes(
+        app,
+        { getClaudeVoiceEnabled: async () => false } as Parameters<typeof registerVoiceRoutes>[1],
+        () =>
+          ({ allowedHosts: new Set(['localhost']), allowAll: true }) as ReturnType<
+            Parameters<typeof registerVoiceRoutes>[2]
+          >
+      );
+      try {
+        const ttsRes = await app.inject({ method: 'POST', url: '/api/voice/tts', payload: { text: 'Hello' } });
+        expect(ttsRes.statusCode).toBe(503);
+        expect(ttsRes.json().fallback).toBe('browser');
+      } finally {
+        await app.close();
+      }
+    } finally {
+      if (prevKey !== undefined) process.env.OPENAI_API_KEY = prevKey;
+    }
   });
 });

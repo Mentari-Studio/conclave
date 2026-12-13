@@ -13,6 +13,7 @@ import type { MatrixBridge } from '../../matrix-bridge.js';
 import {
   deleteEnterpriseChannel,
   listEnterpriseChannels,
+  parseEnterpriseInbound,
   testEnterpriseChannel,
   upsertEnterpriseChannel,
 } from '../../agents/enterprise-channels.js';
@@ -24,6 +25,13 @@ export interface MessagingRouteDeps {
   slack?: SlackBridge;
   whatsapp?: WhatsAppBridge;
   matrix?: MatrixBridge;
+  onEnterpriseInbound?: (msg: {
+    provider: string;
+    sender: string;
+    text: string;
+    workspaceId?: string;
+    channel?: string;
+  }) => Promise<void>;
 }
 
 export function registerMessagingRoutes(app: FastifyInstance, deps: MessagingRouteDeps): void {
@@ -104,7 +112,10 @@ export function registerMessagingRoutes(app: FastifyInstance, deps: MessagingRou
         const status = await slack.updateConfig({
           ...(typeof body.enabled === 'boolean' ? { enabled: body.enabled } : {}),
           ...(typeof body.token === 'string' ? { token: body.token } : {}),
+          ...(typeof body.signingSecret === 'string' ? { signingSecret: body.signingSecret } : {}),
           ...(typeof body.channelId === 'string' ? { channelId: body.channelId } : {}),
+          ...(typeof body.workspaceId === 'string' ? { workspaceId: body.workspaceId } : {}),
+          ...(typeof body.channel === 'string' ? { channel: body.channel } : {}),
           ...(body.scope === 'all' || body.scope === 'attention' ? { scope: body.scope } : {}),
         });
         return { ok: true, config: slack.getPublicConfig(), status };
@@ -119,6 +130,41 @@ export function registerMessagingRoutes(app: FastifyInstance, deps: MessagingRou
       const result = await slack.sendTest();
       if (!result.ok) return reply.code(400).send(result);
       return result;
+    });
+
+    // Slack Events API two-way inbound webhook with exact raw-body HMAC-SHA256 verification.
+    app.register(async (slackHook) => {
+      slackHook.addContentTypeParser('application/json', { parseAs: 'buffer' }, (req, body, done) => {
+        const rawBuf = Buffer.isBuffer(body) ? body : Buffer.from(String(body ?? ''), 'utf8');
+        (req as unknown as { rawBody?: Buffer }).rawBody = rawBuf;
+        try {
+          done(null, rawBuf.length ? JSON.parse(rawBuf.toString('utf8')) : {});
+        } catch (err) {
+          done(err as Error);
+        }
+      });
+
+      slackHook.post('/api/webhooks/slack', async (req, reply) => {
+        const sig = req.headers['x-slack-signature'];
+        const ts = req.headers['x-slack-request-timestamp'];
+        const rawBuf = (req as unknown as { rawBody?: Buffer }).rawBody;
+        const raw = rawBuf
+          ? rawBuf.toString('utf8')
+          : typeof req.body === 'string'
+            ? req.body
+            : JSON.stringify(req.body ?? {});
+        const valid = await slack.verifySignature(
+          raw,
+          typeof ts === 'string' ? ts : undefined,
+          typeof sig === 'string' ? sig : undefined
+        );
+        if (!valid) {
+          return reply.code(401).send({ ok: false, error: 'Invalid Slack webhook signature' });
+        }
+        const res = await slack.handleInboundEvent(req.body);
+        if (res.challenge) return { challenge: res.challenge };
+        return { ok: true, processed: res.processed };
+      });
     });
   }
 
@@ -286,6 +332,18 @@ export function registerMessagingRoutes(app: FastifyInstance, deps: MessagingRou
     if (no) return no;
     try {
       return { success: true, data: await testEnterpriseChannel(req.params.id) };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  // Two-way inbound webhook for MS Teams & Google Chat (Pro `enterprise-channels`, 403 in CE).
+  app.post<{ Params: { id: string } }>('/api/webhooks/enterprise/:id', async (req, reply) => {
+    try {
+      const parsed = parseEnterpriseInbound(req.params.id, req.body);
+      if (!parsed) return { ok: true, accepted: false };
+      await deps.onEnterpriseInbound?.(parsed);
+      return { ok: true, accepted: true };
     } catch (err) {
       return agentErrorReply(reply, err);
     }

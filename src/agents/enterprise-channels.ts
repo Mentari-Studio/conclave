@@ -43,3 +43,10 @@ export async function testEnterpriseChannel(
 ): Promise<{ ok: boolean; error?: string }> {
   throw proRequired();
 }
+
+export function parseEnterpriseInbound(
+  _id: string,
+  _payload: unknown
+): { provider: 'msteams' | 'google-chat'; sender: string; text: string; workspaceId: string; channel: string } | null {
+  throw proRequired();
+}

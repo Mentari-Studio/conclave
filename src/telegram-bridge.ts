@@ -284,6 +284,44 @@ export class TelegramBridge {
     return { sent, total: this.cfg.allowedChatIds.length, ...(this.lastError ? { error: this.lastError } : {}) };
   }
 
+  private async transcribeVoiceFile(fileId: string): Promise<string | null> {
+    const sttUrl = process.env.CONCLAVE_STT_URL?.trim() || 'https://api.openai.com/v1/audio/transcriptions';
+    const apiKey = process.env.CONCLAVE_STT_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim() || '';
+    if (!this.cfg.token || (!process.env.CONCLAVE_STT_URL?.trim() && !apiKey)) return null;
+    try {
+      const metaRes = await this.fetchImpl(
+        new URL(`${API_BASE}/bot${this.cfg.token}/getFile?file_id=${encodeURIComponent(fileId)}`),
+        { signal: AbortSignal.timeout(SEND_TIMEOUT_MS) }
+      );
+      if (!metaRes.ok) return null;
+      const meta = (await metaRes.json()) as { ok?: boolean; result?: { file_path?: string } };
+      const filePath = meta?.result?.file_path;
+      if (!filePath) return null;
+
+      const fileRes = await this.fetchImpl(new URL(`${API_BASE}/file/bot${this.cfg.token}/${filePath}`), {
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!fileRes.ok) return null;
+      const audioBytes = await fileRes.arrayBuffer();
+      const form = new FormData();
+      const ext = filePath.split('.').pop() || 'ogg';
+      form.append('file', new Blob([audioBytes], { type: 'audio/ogg' }), `voice.${ext}`);
+      form.append('model', process.env.CONCLAVE_STT_MODEL?.trim() || 'whisper-1');
+
+      const sttRes = await this.fetchImpl(new URL(sttUrl), {
+        method: 'POST',
+        headers: apiKey ? { authorization: `Bearer ${apiKey}` } : undefined,
+        body: form,
+        signal: AbortSignal.timeout(25_000),
+      });
+      if (!sttRes.ok) return null;
+      const parsed = (await sttRes.json()) as { text?: string };
+      return parsed.text?.trim() || null;
+    } catch {
+      return null;
+    }
+  }
+
   /** Process one batch of Telegram getUpdates results (exposed for unit tests). */
   async handleUpdates(
     updates: Array<{
@@ -291,6 +329,11 @@ export class TelegramBridge {
       message?: {
         message_id?: number;
         text?: string;
+        caption?: string;
+        voice?: { file_id?: string; duration?: number };
+        audio?: { file_id?: string; duration?: number; title?: string };
+        photo?: Array<{ file_id?: string }>;
+        document?: { file_id?: string; file_name?: string; mime_type?: string };
         chat?: { id?: number | string };
         from?: { first_name?: string; username?: string };
       };
@@ -305,7 +348,22 @@ export class TelegramBridge {
       const msg = upd.message;
       const chatId = msg?.chat?.id !== undefined ? String(msg.chat.id) : '';
       if (!chatId || !allowed.has(chatId)) continue;
-      const text = sanitiseTelegramReply(msg?.text ?? '');
+      let rawText = msg?.text ?? '';
+      if (!rawText && msg?.voice?.file_id) {
+        const transcript = await this.transcribeVoiceFile(msg.voice.file_id);
+        const dur = typeof msg.voice.duration === 'number' ? `${msg.voice.duration}s` : 'audio';
+        rawText = transcript ? `[Voice note] ${transcript}` : `[Voice note (${dur})]`;
+        if (msg.caption) rawText += ` — ${msg.caption}`;
+      } else if (!rawText && msg?.audio) {
+        const label = msg.audio.title || 'audio';
+        rawText = `[Audio: ${label}]${msg.caption ? ` ${msg.caption}` : ''}`;
+      } else if (!rawText && Array.isArray(msg?.photo) && msg.photo.length > 0) {
+        rawText = `[Photo]${msg.caption ? ` ${msg.caption}` : ''}`;
+      } else if (!rawText && msg?.document) {
+        const fname = msg.document.file_name || 'file';
+        rawText = `[Document: ${fname}]${msg.caption ? ` ${msg.caption}` : ''}`;
+      }
+      const text = sanitiseTelegramReply(rawText);
       if (!text) continue;
       this.lastReceivedAt = Date.now();
       accepted++;

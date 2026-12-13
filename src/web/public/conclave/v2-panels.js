@@ -569,11 +569,15 @@ export function ChannelsSettings() {
   const [mxUrl, setMxUrl] = useState('');
   const [mxToken, setMxToken] = useState('');
   const [mxRooms, setMxRooms] = useState('');
+  const [mxWs, setMxWs] = useState('');
+  const [mxChan, setMxChan] = useState('general');
   useEffect(() => {
     if (!mx?.config) return;
     setMxEnabled(!!mx.config.enabled);
     setMxUrl(mx.config.homeserverUrl ?? '');
     setMxRooms((mx.config.roomIds ?? []).join(', '));
+    setMxWs(mx.config.workspaceId ?? '');
+    setMxChan(mx.config.channel ?? 'general');
   }, [mx]);
 
   const saveMatrix = (e) => {
@@ -586,6 +590,8 @@ export function ChannelsSettings() {
           homeserverUrl: mxUrl.trim(),
           accessToken: mxToken.trim() ? mxToken.trim() : '__KEEP__',
           roomIds: mxRooms,
+          workspaceId: mxWs.trim(),
+          channel: mxChan.trim() || 'general',
         },
       });
       setMxToken('');
@@ -597,13 +603,18 @@ export function ChannelsSettings() {
   // Slack form state
   const [slEnabled, setSlEnabled] = useState(false);
   const [slToken, setSlToken] = useState('');
+  const [slSecret, setSlSecret] = useState('');
   const [slChannel, setSlChannel] = useState('');
+  const [slWs, setSlWs] = useState('');
+  const [slWsChan, setSlWsChan] = useState('general');
   const [slScope, setSlScope] = useState('attention');
 
   useEffect(() => {
     if (!sl?.config) return;
     setSlEnabled(!!sl.config.enabled);
     setSlChannel(sl.config.channelId ?? '');
+    setSlWs(sl.config.workspaceId ?? '');
+    setSlWsChan(sl.config.channel ?? 'general');
     setSlScope(sl.config.scope ?? 'attention');
   }, [sl]);
 
@@ -615,11 +626,15 @@ export function ChannelsSettings() {
         body: {
           enabled: slEnabled,
           token: slToken.trim() ? slToken.trim() : '__KEEP__',
+          signingSecret: slSecret.trim() ? slSecret.trim() : '__KEEP__',
           channelId: slChannel.trim(),
+          workspaceId: slWs.trim(),
+          channel: slWsChan.trim() || 'general',
           scope: slScope,
         },
       });
       setSlToken('');
+      setSlSecret('');
       await reloadSl();
       return 'Slack gateway saved.';
     });
@@ -908,16 +923,16 @@ export function ChannelsSettings() {
         </span>
       </div>
       <p class="hint">
-        Deliver approvals, task outcomes, and Heartbeat alerts to a Slack channel using a Bot OAuth token (encrypted at
-        rest).
+        Two-way alerts and inbound Events API replies (<code>/api/webhooks/slack</code>) using a Bot OAuth token and
+        Signing Secret (encrypted at rest).
       </p>
       <form class="stack" onSubmit=${saveSlack}>
         <label class="pg-check">
           <input type="checkbox" checked=${slEnabled} onChange=${(e) => setSlEnabled(e.currentTarget.checked)} />
-          <span>Enable Slack alerts</span>
+          <span>Enable Slack gateway</span>
         </label>
-        <div class="pg-actions">
-          <div class="field grow">
+        <div class="pg-form-grid">
+          <div class="field">
             <label for="sl-tok">Bot Token (xoxb-…)</label>
             <input
               id="sl-tok"
@@ -928,7 +943,17 @@ export function ChannelsSettings() {
             />
           </div>
           <div class="field">
-            <label for="sl-ch">Channel ID</label>
+            <label for="sl-sec">Signing Secret (Events API HMAC)</label>
+            <input
+              id="sl-sec"
+              type="password"
+              placeholder=${sl?.config?.hasSigningSecret ? 'Saved (leave blank to keep)' : 'Slack Signing Secret'}
+              value=${slSecret}
+              onInput=${(e) => setSlSecret(e.currentTarget.value)}
+            />
+          </div>
+          <div class="field">
+            <label for="sl-ch">Slack Channel ID</label>
             <input
               id="sl-ch"
               class="mono"
@@ -943,6 +968,17 @@ export function ChannelsSettings() {
               <option value="attention">Attention & approvals</option>
               <option value="all">All events</option>
             </select>
+          </div>
+          <div class="field">
+            <label for="sl-ws">Target Workspace (inbound)</label>
+            <select id="sl-ws" value=${slWs} onChange=${(e) => setSlWs(e.currentTarget.value)}>
+              <option value="">None (outbound only)</option>
+              ${(Array.isArray(wss) ? wss : []).map((w) => html`<option key=${w.id} value=${w.id}>${w.name}</option>`)}
+            </select>
+          </div>
+          <div class="field">
+            <label for="sl-wsch">Workspace Channel</label>
+            <input id="sl-wsch" class="mono" value=${slWsChan} onInput=${(e) => setSlWsChan(e.currentTarget.value)} />
           </div>
         </div>
         <div class="pg-actions">
@@ -1096,14 +1132,17 @@ export function ChannelsSettings() {
           ${mx?.status?.connected ? 'Connected' : mx?.config?.enabled ? 'Idle' : 'Off'}
         </span>
       </div>
-      <p class="hint">Deliver Decision Gates and workspace alerts to Matrix rooms via Client-Server API.</p>
+      <p class="hint">
+        Two-way Matrix rooms via Client-Server API (<code>/sync</code> polling for inbound replies when Target Workspace
+        is set).
+      </p>
       <form class="stack" onSubmit=${saveMatrix}>
         <label class="pg-check">
           <input type="checkbox" checked=${mxEnabled} onChange=${(e) => setMxEnabled(e.currentTarget.checked)} />
           <span>Enable Matrix bridge</span>
         </label>
-        <div class="pg-actions">
-          <div class="field grow">
+        <div class="pg-form-grid">
+          <div class="field">
             <label for="mx-url">Homeserver URL</label>
             <input
               id="mx-url"
@@ -1113,7 +1152,7 @@ export function ChannelsSettings() {
               onInput=${(e) => setMxUrl(e.currentTarget.value)}
             />
           </div>
-          <div class="field grow">
+          <div class="field">
             <label for="mx-tok">Access Token</label>
             <input
               id="mx-tok"
@@ -1122,6 +1161,17 @@ export function ChannelsSettings() {
               value=${mxToken}
               onInput=${(e) => setMxToken(e.currentTarget.value)}
             />
+          </div>
+          <div class="field">
+            <label for="mx-ws">Target Workspace (inbound /sync)</label>
+            <select id="mx-ws" value=${mxWs} onChange=${(e) => setMxWs(e.currentTarget.value)}>
+              <option value="">None (outbound only)</option>
+              ${(Array.isArray(wss) ? wss : []).map((w) => html`<option key=${w.id} value=${w.id}>${w.name}</option>`)}
+            </select>
+          </div>
+          <div class="field">
+            <label for="mx-ch">Workspace Channel</label>
+            <input id="mx-ch" class="mono" value=${mxChan} onInput=${(e) => setMxChan(e.currentTarget.value)} />
           </div>
         </div>
         <div class="field">
@@ -2902,14 +2952,108 @@ function downsampleTo16kPcm(float32, inputRate) {
   return out;
 }
 
+const TALK_MODE_KEY = 'conclave-talk-mode';
+let activeAudioEl = null;
+const spokenMessageIds = new Set();
+
+export function isTalkModeEnabled() {
+  try {
+    return localStorage.getItem(TALK_MODE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function stopSpeaking() {
+  try {
+    if (activeAudioEl) {
+      activeAudioEl.pause();
+      activeAudioEl.src = '';
+      activeAudioEl = null;
+    }
+    if (typeof window !== 'undefined' && window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Speak text aloud via server TTS (/api/voice/tts) with seamless browser SpeechSynthesis fallback. */
+export async function speakText(rawText, messageId) {
+  const clean = String(rawText || '')
+    .replace(/```[\s\S]*?```/g, ' code block ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/[#*_~>\[\]]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 1200);
+  if (!clean) return;
+  if (messageId) {
+    if (spokenMessageIds.has(messageId)) return;
+    spokenMessageIds.add(messageId);
+    if (spokenMessageIds.size > 200) spokenMessageIds.clear();
+  }
+  stopSpeaking();
+  try {
+    const res = await fetch(`${BASE}api/voice/tts`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: clean }),
+    });
+    if (res.ok) {
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      activeAudioEl = audio;
+      audio.onended = () => URL.revokeObjectURL(url);
+      audio.onerror = () => URL.revokeObjectURL(url);
+      await audio.play();
+      return;
+    }
+  } catch {
+    /* fall back to browser Web Speech API */
+  }
+  if (typeof window !== 'undefined' && window.speechSynthesis && typeof SpeechSynthesisUtterance !== 'undefined') {
+    const u = new SpeechSynthesisUtterance(clean);
+    u.rate = 1.04;
+    window.speechSynthesis.speak(u);
+  }
+}
+
+export function TalkModeButton() {
+  const [on, setOn] = useState(isTalkModeEnabled);
+  const toggle = () => {
+    const next = !on;
+    setOn(next);
+    try {
+      localStorage.setItem(TALK_MODE_KEY, next ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+    if (!next) stopSpeaking();
+  };
+  return html`<button
+    type="button"
+    class=${'icon-btn' + (on ? ' on' : '')}
+    aria-pressed=${on}
+    aria-label=${on ? 'Disable Talk Mode (auto-read agent replies)' : 'Enable Talk Mode (auto-read agent replies)'}
+    title=${on ? 'Talk Mode ON — reading agent replies aloud' : 'Talk Mode OFF — click to auto-speak agent replies'}
+    onClick=${toggle}
+  >
+    ${on ? '🔊' : '🔈'}
+  </button>`;
+}
+
 export function VoiceDictationButton({ onTranscript }) {
   const [status] = useFetch('api/voice/status');
   const [recording, setRecording] = useState(false);
-  const stateRef = useRef({ ws: null, stream: null, ctx: null, proc: null });
+  const stateRef = useRef({ ws: null, stream: null, ctx: null, proc: null, recog: null });
 
   const stop = () => {
     const s = stateRef.current;
     try {
+      s.recog?.stop();
       s.proc?.disconnect();
       s.ctx?.close();
       s.stream?.getTracks().forEach((t) => t.stop());
@@ -2917,17 +3061,41 @@ export function VoiceDictationButton({ onTranscript }) {
     } catch {
       /* ignore teardown errors */
     }
-    stateRef.current = { ws: null, stream: null, ctx: null, proc: null };
+    stateRef.current = { ws: null, stream: null, ctx: null, proc: null, recog: null };
     setRecording(false);
   };
 
   useEffect(() => stop, []);
 
-  if (!status?.available) return null;
+  const SpeechRec = typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
+  const useServerStt = Boolean(status?.available);
+  if (!useServerStt && !SpeechRec) return null;
 
   const toggle = async () => {
     if (recording) {
       stop();
+      return;
+    }
+    if (!useServerStt && SpeechRec) {
+      try {
+        const recog = new SpeechRec();
+        recog.continuous = true;
+        recog.interimResults = false;
+        recog.onresult = (ev) => {
+          let spoken = '';
+          for (let i = ev.resultIndex; i < ev.results.length; i++) {
+            if (ev.results[i]?.isFinal) spoken += ' ' + (ev.results[i][0]?.transcript || '');
+          }
+          if (spoken.trim()) onTranscript?.(spoken.trim());
+        };
+        recog.onerror = stop;
+        recog.onend = () => setRecording(false);
+        recog.start();
+        stateRef.current = { ws: null, stream: null, ctx: null, proc: null, recog };
+        setRecording(true);
+      } catch {
+        stop();
+      }
       return;
     }
     if (!navigator.mediaDevices?.getUserMedia) return;
@@ -2962,7 +3130,7 @@ export function VoiceDictationButton({ onTranscript }) {
       };
       src.connect(proc);
       proc.connect(ctx.destination);
-      stateRef.current = { ws, stream, ctx, proc };
+      stateRef.current = { ws, stream, ctx, proc, recog: null };
       setRecording(true);
     } catch {
       stop();
@@ -2974,7 +3142,11 @@ export function VoiceDictationButton({ onTranscript }) {
     class=${'icon-btn' + (recording ? ' on' : '')}
     aria-pressed=${recording}
     aria-label=${recording ? 'Stop voice dictation' : 'Voice dictation'}
-    title=${recording ? 'Stop voice dictation' : 'Voice dictation (Claude STT)'}
+    title=${recording
+      ? 'Stop voice dictation'
+      : useServerStt
+        ? 'Voice dictation (Claude STT)'
+        : 'Voice dictation (Browser Speech)'}
     onClick=${toggle}
   >
     ${recording ? '⏹' : '🎤'}

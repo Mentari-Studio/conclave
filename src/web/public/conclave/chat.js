@@ -24,7 +24,13 @@ import { SafetyNetPill } from './safety.js';
 import { LiveCard, ThreadTokenBudget, liveRoomId, threadKey, useThreadLive } from './thread-live.js';
 import { LivePip, LiveRoom } from './live-room.js';
 import { DiscussBar } from './thread-discuss.js';
-import { DecisionGatesBanner, VoiceDictationButton } from './v2-panels.js';
+import {
+  DecisionGatesBanner,
+  TalkModeButton,
+  VoiceDictationButton,
+  isTalkModeEnabled,
+  speakText,
+} from './v2-panels.js';
 import {
   BROAD_MENTIONS,
   REACTIONS,
@@ -734,6 +740,7 @@ function MessageActions({ m, c, inThread, onEdit }) {
       <button type="button" role="menuitem" onClick=${() => setOpen('remind')}>Remind me… ›</button>
       <button type="button" role="menuitem" onClick=${run(() => c.forward(m))}>Forward…</button>
       <button type="button" role="menuitem" onClick=${run(() => c.copy(m.text, 'Text copied'))}>Copy text</button>
+      <button type="button" role="menuitem" onClick=${run(() => void speakText(m.text))}>Read aloud</button>
       <button type="button" role="menuitem" onClick=${run(() => c.copy(c.linkTo(m), 'Link copied'))}>Copy link</button>
       <button type="button" role="menuitem" onClick=${run(() => c.patch(m, { pinned: !m.pinned }))}>
         ${m.pinned ? 'Unpin' : 'Pin to channel'}
@@ -1774,6 +1781,7 @@ function Composer({
             insertAt(pos, el?.selectionEnd ?? pos, prefix + spoken);
           }}
         />
+        <${TalkModeButton} />
         <span class="pop-anchor">
           <button
             type="button"
@@ -4134,12 +4142,15 @@ export function ChatPage({ id, channel, me, shell, view }) {
               ? [...list, m]
               : list
         );
-        if (!m.thread)
+        if (!m.thread) {
           setMsgs((s) => ({
             ...s,
             messages: s.messages.some((x) => x.id === m.id) ? swap(s.messages) : [...s.messages, m],
           }));
-        else
+          if (m.author?.kind === 'agent' && m.text && isTalkModeEnabled()) {
+            void speakText(m.text, m.id);
+          }
+        } else
           setMsgs((s) => ({
             ...s,
             messages: s.messages.map((x) =>

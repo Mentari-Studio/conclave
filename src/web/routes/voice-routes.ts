@@ -87,10 +87,63 @@ function parseKeyterms(raw: unknown): string[] {
 export function registerVoiceRoutes(app: FastifyInstance, ctx: ConfigPort, getHostPolicy: () => HostPolicy): void {
   app.get('/api/voice/status', async (_req, reply) => {
     try {
-      return { success: true, data: await resolveVoiceStatus(await ctx.getClaudeVoiceEnabled()) };
+      const st = await resolveVoiceStatus(await ctx.getClaudeVoiceEnabled());
+      const ttsConfigured = Boolean(
+        process.env.CONCLAVE_TTS_URL?.trim() ||
+        process.env.CONCLAVE_TTS_API_KEY?.trim() ||
+        process.env.OPENAI_API_KEY?.trim()
+      );
+      return { success: true, data: { ...st, ttsConfigured } };
     } catch {
       reply.code(500);
       return createErrorResponse(ApiErrorCode.INTERNAL_ERROR, 'Failed to read voice status');
+    }
+  });
+
+  app.post<{ Body: { text?: string; voice?: string; model?: string } }>('/api/voice/tts', async (req, reply) => {
+    const text = String(req.body?.text ?? '').trim();
+    if (!text) {
+      reply.code(400);
+      return createErrorResponse(ApiErrorCode.INVALID_INPUT, 'text is required');
+    }
+    const ttsUrl = process.env.CONCLAVE_TTS_URL?.trim() || 'https://api.openai.com/v1/audio/speech';
+    const apiKey = process.env.CONCLAVE_TTS_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim() || '';
+    if (!process.env.CONCLAVE_TTS_URL?.trim() && !apiKey) {
+      return reply.code(503).send({
+        ok: false,
+        fallback: 'browser',
+        error: 'No server TTS provider configured (set OPENAI_API_KEY or CONCLAVE_TTS_URL)',
+      });
+    }
+    try {
+      const res = await fetch(ttsUrl, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
+        },
+        body: JSON.stringify({
+          model: req.body?.model?.trim() || process.env.CONCLAVE_TTS_MODEL?.trim() || 'gpt-4o-mini-tts',
+          voice: req.body?.voice?.trim() || process.env.CONCLAVE_TTS_VOICE?.trim() || 'alloy',
+          input: text.slice(0, 4000),
+          response_format: 'mp3',
+        }),
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (!res.ok) {
+        return reply.code(502).send({ ok: false, fallback: 'browser', error: `TTS upstream HTTP ${res.status}` });
+      }
+      const buf = Buffer.from(await res.arrayBuffer());
+      return reply
+        .header('content-type', res.headers.get('content-type') || 'audio/mpeg')
+        .header('cache-control', 'no-store')
+        .send(buf);
+    } catch (err) {
+      return reply.code(502).send({
+        ok: false,
+        fallback: 'browser',
+        error: err instanceof Error ? err.message : 'TTS request failed',
+      });
     }
   });
 

@@ -216,7 +216,14 @@ export class WhatsAppBridge implements ChannelAdapter {
         changes?: Array<{
           value?: {
             contacts?: Array<{ wa_id?: string; profile?: { name?: string } }>;
-            messages?: Array<{ from?: string; type?: string; text?: { body?: string } }>;
+            messages?: Array<{
+              from?: string;
+              type?: string;
+              text?: { body?: string };
+              audio?: { id?: string; voice?: boolean };
+              image?: { id?: string; caption?: string };
+              document?: { id?: string; filename?: string; caption?: string };
+            }>;
           };
         }>;
       }>;
@@ -229,7 +236,15 @@ export class WhatsAppBridge implements ChannelAdapter {
         const contacts = new Map((val?.contacts ?? []).map((c) => [normalizePhone(c.wa_id ?? ''), c.profile?.name]));
         for (const msg of val?.messages ?? []) {
           const from = normalizePhone(msg.from ?? '');
-          const text = msg.text?.body?.trim() ?? '';
+          let text = msg.text?.body?.trim() ?? '';
+          if (!text && msg.type === 'audio') {
+            text = msg.audio?.voice ? '[Voice note]' : '[Audio message]';
+          } else if (!text && msg.type === 'image') {
+            text = `[Image]${msg.image?.caption ? ` ${msg.image.caption.trim()}` : ''}`;
+          } else if (!text && msg.type === 'document') {
+            const fname = msg.document?.filename || 'file';
+            text = `[Document: ${fname}]${msg.document?.caption ? ` ${msg.document.caption.trim()}` : ''}`;
+          }
           if (!from || !text) continue;
           if (!cfg.allowedNumbers.includes(from)) {
             this.prunePairings();

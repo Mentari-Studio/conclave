@@ -400,9 +400,11 @@ export const CONCLAVE_PUBLIC_ROUTES: ReadonlySet<string> = new Set([
   'GET /api/auth/sso/status',
   'GET /api/auth/sso/login',
   'GET /api/auth/sso/callback',
-  // Meta WhatsApp Cloud API webhook: authenticated by verifyToken (GET) and X-Hub-Signature-256 HMAC (POST).
+  // External inbound channel webhooks: each route verifies its own HMAC signature or connector allowlist.
   'GET /api/webhooks/whatsapp',
   'POST /api/webhooks/whatsapp',
+  'POST /api/webhooks/slack',
+  'POST /api/webhooks/enterprise/:id',
   // Pro: incoming webhooks. The secret is the path; the route checks it (no route here in Community Edition).
   'POST /hooks/:key',
   // Pro: bot accounts. The route checks the bot's bearer token itself (no route here in Community Edition).

@@ -731,6 +731,17 @@ export class WebServer extends EventEmitter {
   private slackBridge = new SlackBridge({
     dataDir: getDataDir,
     fetchImpl: webviewFetch,
+    onInbound: async (msg) => {
+      if (!msg.workspaceId) return;
+      await this.app
+        .inject({
+          method: 'POST',
+          url: `/api/workspaces/${encodeURIComponent(msg.workspaceId)}/channels/${encodeURIComponent(msg.channel || 'general')}/messages`,
+          headers: { 'content-type': 'application/json', ...internalAuthHeaders() },
+          payload: { text: `[Slack · ${msg.user}] ${msg.text}` },
+        })
+        .catch(() => {});
+    },
   });
   private whatsappBridge = new WhatsAppBridge({
     onInbound: async (msg) => {
@@ -745,7 +756,19 @@ export class WebServer extends EventEmitter {
         .catch(() => {});
     },
   });
-  private matrixBridge = new MatrixBridge();
+  private matrixBridge = new MatrixBridge({
+    onInbound: async (msg) => {
+      if (!msg.workspaceId) return;
+      await this.app
+        .inject({
+          method: 'POST',
+          url: `/api/workspaces/${encodeURIComponent(msg.workspaceId)}/channels/${encodeURIComponent(msg.channel || 'general')}/messages`,
+          headers: { 'content-type': 'application/json', ...internalAuthHeaders() },
+          payload: { text: `[Matrix · ${msg.sender}] ${msg.text}` },
+        })
+        .catch(() => {});
+    },
+  });
   private messagingGateway = new MessagingGateway();
   private relayTunnel: RelayTunnelClient | null = null;
   private teamWatcher: TeamWatcher = new TeamWatcher();
@@ -2194,12 +2217,25 @@ export class WebServer extends EventEmitter {
     this.messagingGateway.register(this.slackBridge);
     this.messagingGateway.register(this.whatsappBridge);
     this.messagingGateway.register(this.matrixBridge);
+    if (!this.testMode) this.matrixBridge.start();
     registerMessagingRoutes(this.app, {
       gateway: this.messagingGateway,
       telegram: this.telegramBridge,
       slack: this.slackBridge,
       whatsapp: this.whatsappBridge,
       matrix: this.matrixBridge,
+      onEnterpriseInbound: async (msg) => {
+        if (!msg.workspaceId) return;
+        const label = msg.provider === 'google-chat' ? 'Google Chat' : 'Teams';
+        await this.app
+          .inject({
+            method: 'POST',
+            url: `/api/workspaces/${encodeURIComponent(msg.workspaceId)}/channels/${encodeURIComponent(msg.channel || 'general')}/messages`,
+            headers: { 'content-type': 'application/json', ...internalAuthHeaders() },
+            payload: { text: `[${label} · ${msg.sender}] ${msg.text}` },
+          })
+          .catch(() => {});
+      },
     });
     registerMcpHttpRoutes(this.app, {
       getLoopbackUrl: () => `${this.https ? 'https' : 'http'}://127.0.0.1:${this.port}`,
