@@ -23,6 +23,8 @@
  * the server's envelope hook.
  */
 
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ApiErrorCode, createErrorResponse, httpStatusForErrorCode, type ApiResponse } from '../../types.js';
 import { readDockerCases } from '../../docker-hosts.js';
@@ -287,4 +289,109 @@ export function registerWorktreeRoutes(
       return { success: true, data: { removed: removed.removed } };
     }
   );
+
+  const execGit = promisify(execFile);
+
+  // Inspect diff + commits ahead for a managed worktree (Orca-style review before merge).
+  app.get('/api/cases/:name/worktrees/:worktree/diff', async (req, reply) => {
+    const { name, worktree } = req.params as { name: string; worktree: string };
+    const nameError = worktreeNameError(worktree);
+    if (nameError) return failWith(reply, ApiErrorCode.INVALID_INPUT, nameError);
+    const resolved = await caseRepository(req, reply, name);
+    if (!resolved.ok) return resolved.fail;
+    const listed = await listCaseWorktrees(resolved.repo, { git: deps.git });
+    if (!listed.ok) return failFrom(reply, listed);
+    const target = listed.worktrees.find((w) => w.managed && w.name === worktree);
+    if (!target) return failWith(reply, ApiErrorCode.NOT_FOUND, `Worktree "${worktree}" not found`);
+    try {
+      const [statusOut, diffStatOut, diffOut, logOut] = await Promise.all([
+        execGit('git', ['-C', target.path, 'status', '--short'], { timeout: 8000 }).then((r) => r.stdout.trim()),
+        execGit('git', ['-C', target.path, 'diff', '--stat', 'HEAD'], { timeout: 8000 }).then((r) => r.stdout.trim()),
+        execGit('git', ['-C', target.path, 'diff', 'HEAD'], { timeout: 8000, maxBuffer: 256 * 1024 })
+          .then((r) => r.stdout.slice(0, 64_000))
+          .catch(() => ''),
+        target.branch
+          ? execGit('git', ['-C', resolved.repo.repoRoot, 'log', '--oneline', `HEAD..${target.branch}`, '-n', '20'], {
+              timeout: 8000,
+            })
+              .then((r) => r.stdout.trim())
+              .catch(() => '')
+          : Promise.resolve(''),
+      ]);
+      const branchDiff =
+        target.branch && !diffOut
+          ? await execGit('git', ['-C', resolved.repo.repoRoot, 'diff', `HEAD...${target.branch}`], {
+              timeout: 8000,
+              maxBuffer: 256 * 1024,
+            })
+              .then((r) => r.stdout.slice(0, 64_000))
+              .catch(() => '')
+          : diffOut;
+      return {
+        success: true,
+        data: {
+          name: target.name,
+          branch: target.branch,
+          path: target.path,
+          status: statusOut,
+          stat: diffStatOut,
+          commits: logOut ? logOut.split('\n') : [],
+          diff: branchDiff,
+        },
+      };
+    } catch (err) {
+      return failWith(reply, ApiErrorCode.OPERATION_FAILED, err instanceof Error ? err.message : 'git diff failed');
+    }
+  });
+
+  // Merge a managed worktree branch cleanly into the repo's current branch, with optional cleanup.
+  app.post('/api/cases/:name/worktrees/:worktree/merge', async (req, reply) => {
+    const { name, worktree } = req.params as { name: string; worktree: string };
+    const nameError = worktreeNameError(worktree);
+    if (nameError) return failWith(reply, ApiErrorCode.INVALID_INPUT, nameError);
+    const body = (req.body ?? {}) as { cleanup?: boolean };
+    const resolved = await caseRepository(req, reply, name);
+    if (!resolved.ok) return resolved.fail;
+    const listed = await listCaseWorktrees(resolved.repo, { git: deps.git });
+    if (!listed.ok) return failFrom(reply, listed);
+    const target = listed.worktrees.find((w) => w.managed && w.name === worktree);
+    if (!target || !target.branch) return failWith(reply, ApiErrorCode.NOT_FOUND, `Worktree "${worktree}" not found`);
+    const inUse = liveLocalSessions(ctx, resolved.casePath, resolved.repo.repoRoot).some((s) =>
+      isPathWithin(s.dir, target.path)
+    );
+    if (inUse) return failWith(reply, ApiErrorCode.OPERATION_FAILED, 'Stop live sessions in this worktree first.');
+    try {
+      const mainDirty = (await execGit('git', ['-C', resolved.repo.repoRoot, 'status', '--porcelain'])).stdout.trim();
+      if (mainDirty) {
+        return failWith(
+          reply,
+          ApiErrorCode.OPERATION_FAILED,
+          'Main repository has uncommitted changes; commit or stash them before merging.'
+        );
+      }
+      const merged = await execGit('git', ['-C', resolved.repo.repoRoot, 'merge', '--no-edit', target.branch], {
+        timeout: 15_000,
+      });
+      let cleaned = false;
+      if (body.cleanup) {
+        const rem = await removeCaseWorktree(
+          resolved.repo,
+          { name: worktree, deleteBranch: true, isInUse: () => false },
+          { git: deps.git, dockerWorkspaces: resolved.dockerRoots }
+        );
+        cleaned = rem.ok;
+      }
+      return {
+        success: true,
+        data: { branch: target.branch, output: merged.stdout.trim(), cleaned },
+      };
+    } catch (err) {
+      await execGit('git', ['-C', resolved.repo.repoRoot, 'merge', '--abort']).catch(() => undefined);
+      return failWith(
+        reply,
+        ApiErrorCode.OPERATION_FAILED,
+        err instanceof Error ? err.message : 'Merge failed (aborted cleanly)'
+      );
+    }
+  });
 }

@@ -67,6 +67,8 @@ export interface DelegationDeps {
   unbench?(keys: string[]): Promise<unknown>;
   /** Optional deterministic verify gate override (defaults to verifyTaskResult). */
   verifyResult?(task: Task, result: TaskResult): Promise<VerifyRunResult | null>;
+  /** Best-effort worktree cleanup on cancelled tasks (leaves dirty worktrees untouched). */
+  cleanupWorktree?(caseName: string, worktreeName: string): Promise<void>;
   /** Max auto-requeues when deterministic verify fails (default 2). */
   maxVerifyRetries?: number;
   now?: () => number;
@@ -394,6 +396,7 @@ export async function cancelTask(id: string, by: string, deps: DelegationDeps): 
     now: now(deps),
   });
   if (t.workerSessionId) await deps.stopSession(t.workerSessionId).catch(() => {});
+  if (t.worktree && t.caseName) await deps.cleanupWorktree?.(t.caseName, t.id).catch(() => {});
   deps.notify(next, 'cancelled');
   await pump(deps);
   return next;

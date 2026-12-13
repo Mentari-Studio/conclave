@@ -20,6 +20,7 @@ import { dataPath } from '../config/instance.js';
 import { claudeProjectsDir } from '../utils/claude-transcript.js';
 import { claudeProjectDirName } from '../case-rename.js';
 import { type AgentSessionEntry, sessionsOfAgent } from './agent-store.js';
+import { readMemory } from './memory-store.js';
 import { redactSecrets } from './text-safety.js';
 
 export const RETENTION_DAYS = 90;
@@ -78,33 +79,86 @@ function chunk(text: string): string[] {
   return out;
 }
 
-/** User + assistant prose from a claude transcript (tool calls and results left out). */
+/**
+ * User + assistant prose from a transcript JSONL (Claude, Codex rollout, OpenCode/generic JSONL).
+ * Tool calls and raw blobs are omitted so FTS5 stays high-signal across every CLI harness.
+ */
 export function transcriptText(jsonl: string): string {
   const parts: string[] = [];
   let size = 0;
   for (const line of jsonl.split('\n')) {
-    if (!line.includes('"type":"user"') && !line.includes('"type":"assistant"')) continue;
-    let row: { type?: string; message?: { content?: unknown } };
+    if (!line.trim()) continue;
+    let row: {
+      type?: string;
+      role?: string;
+      text?: unknown;
+      content?: unknown;
+      message?: { role?: string; content?: unknown };
+      payload?: { type?: string; role?: string; content?: unknown; message?: string };
+    };
     try {
       row = JSON.parse(line);
     } catch {
       continue;
     }
-    const c = row.message?.content;
+    const kind = row.type ?? row.role ?? row.message?.role ?? row.payload?.role;
+    const isUser = kind === 'user' || row.payload?.type === 'user_message';
+    const isAgent = kind === 'assistant' || kind === 'model' || row.payload?.type === 'agent_message';
+    if (!isUser && !isAgent) continue;
+    const c = row.message?.content ?? row.content ?? row.payload?.content ?? row.payload?.message ?? row.text;
     const texts =
       typeof c === 'string'
         ? [c]
         : Array.isArray(c)
-          ? c.filter((x) => x?.type === 'text' && typeof x.text === 'string').map((x) => x.text as string)
+          ? c
+              .filter(
+                (x) =>
+                  (x?.type === 'text' || x?.type === 'input_text' || x?.type === 'output_text') &&
+                  typeof x.text === 'string'
+              )
+              .map((x) => x.text as string)
           : [];
     for (const t of texts) {
       if (t.startsWith('<') && /^<(?:command|local-command|system-reminder)/.test(t)) continue;
-      parts.push(`${row.type === 'user' ? 'User' : 'Agent'}: ${t.trim()}`);
+      parts.push(`${isUser ? 'User' : 'Agent'}: ${t.trim()}`);
       size += t.length;
     }
     if (size > MAX_TRANSCRIPT_CHARS) break;
   }
   return parts.join('\n');
+}
+
+/** Index MEMORY.md, USER.md, and PROJECT.md entries into FTS5 so session_search recalls durable memory too. */
+async function indexMemoryDocs(agentId: string, caseName?: string): Promise<void> {
+  const scopes: Array<{ key: string; target: 'memory' | 'user' | 'project'; caseName?: string }> = [
+    { key: `memory:${agentId}:agent`, target: 'memory' },
+    { key: `memory:${agentId}:user`, target: 'user' },
+    ...(caseName ? [{ key: `memory:${agentId}:project:${caseName}`, target: 'project' as const, caseName }] : []),
+  ];
+  const d = open();
+  for (const sc of scopes) {
+    const mem = await readMemory(sc.target, agentId, sc.caseName).catch(() => undefined);
+    const body = (mem?.entries ?? []).map((e) => e.text).join('\n');
+    const sig = body.length;
+    const seen = d.prepare('SELECT mtimeMs FROM indexed WHERE sessionId = ?').get(sc.key);
+    if (seen && Number(seen.mtimeMs) === sig) continue;
+    const redacted = body ? redactSecrets(body) : '';
+    d.exec('BEGIN');
+    try {
+      d.prepare("DELETE FROM docs WHERE sessionId = ? AND kind = 'memory'").run(sc.key);
+      if (redacted) {
+        const ins = d.prepare(
+          "INSERT INTO docs(agentId, sessionId, kind, caseName, createdAt, pinned, text) VALUES (?, ?, 'memory', ?, ?, 1, ?)"
+        );
+        for (const c of chunk(redacted)) ins.run(agentId, sc.key, sc.caseName ?? null, Date.now(), c);
+      }
+      d.prepare('INSERT OR REPLACE INTO indexed(sessionId, mtimeMs) VALUES (?, ?)').run(sc.key, sig);
+      d.exec('COMMIT');
+    } catch (err) {
+      d.exec('ROLLBACK');
+      throw err;
+    }
+  }
 }
 
 async function indexTranscript(agentId: string, s: AgentSessionEntry & { sessionId: string }): Promise<void> {
@@ -163,16 +217,22 @@ export function ftsQuery(q: string): string | undefined {
 
 export interface SearchHit {
   sessionId: string;
-  kind: 'transcript' | 'summary';
+  kind: 'transcript' | 'summary' | 'memory';
   caseName?: string;
   createdAt: number;
   snippet: string;
 }
 
-export async function searchAgentSessions(agentId: string, q: string, limit = 8): Promise<SearchHit[]> {
+export async function searchAgentSessions(
+  agentId: string,
+  q: string,
+  limit = 8,
+  caseName?: string
+): Promise<SearchHit[]> {
   const match = ftsQuery(q);
   if (!match) return [];
   for (const s of await sessionsOfAgent(agentId)) await indexTranscript(agentId, s).catch(() => {});
+  await indexMemoryDocs(agentId, caseName).catch(() => {});
   pruneSummaries();
   const rows = open()
     .prepare(
@@ -190,4 +250,15 @@ export async function searchAgentSessions(agentId: string, q: string, limit = 8)
     createdAt: Number(r.createdAt),
     snippet: String(r.snip),
   }));
+}
+
+/** Active per-turn recall: returns top-K compact snippets relevant to an incoming prompt. */
+export async function recallRelevantContext(
+  agentId: string,
+  query: string,
+  opts: { caseName?: string; limit?: number } = {}
+): Promise<string[]> {
+  if (!query || query.trim().length < 6) return [];
+  const hits = await searchAgentSessions(agentId, query, opts.limit ?? 3, opts.caseName).catch(() => []);
+  return hits.map((h) => `[${h.kind}] ${h.snippet.replace(/\s+/g, ' ').trim()}`);
 }

@@ -48,6 +48,14 @@ import {
 } from '../../agents/agent-store.js';
 import { requireAdmin } from '../route-helpers.js';
 import { AGENT_TOKEN_HEADER } from '../conclave-auth.js';
+import { addRemoteMcpServer, listMcpCatalog, removeRemoteMcpServer } from '../../agents/mcp-catalog.js';
+import { mcpSyncTargets } from './mcp-sync-routes.js';
+import { probeStockCliAvailability } from '../../utils/cli-installed-probes.js';
+import { resolveVerifyRecipe } from '../../agents/verify-gate.js';
+import { mutateMemory, readMemory } from '../../agents/memory-store.js';
+import { getWorkspace } from '../../agents/workspace-store.js';
+import { resolveCasePath } from './case-routes.js';
+import { existsSync } from 'node:fs';
 import {
   CHARACTER_BODY_LIMIT,
   CharacterAsset,
@@ -519,6 +527,118 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: SessionPort & Res
       }
       reply.code(res.statusCode);
       return json;
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  // Per-agent MCP catalog (src/agents/mcp-catalog.ts): list discovered + Hub remote HTTPS servers,
+  // add/remove remote HTTPS MCP servers with AES-256-GCM sealed headers.
+  app.get('/api/mcp-catalog', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      const targets = mcpSyncTargets(await probeStockCliAvailability());
+      return { success: true, data: await listMcpCatalog({ targets }) };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.post('/api/mcp-catalog', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      if (req.headers['x-conclave-parent-session'])
+        throw new AgentStoreError('Only the user manages the MCP catalog', 'forbidden');
+      const b = z
+        .object({
+          name: z.string().min(1).max(64),
+          transport: z.enum(['http', 'sse']).optional(),
+          url: z.string().min(1).max(2000),
+          headers: z.record(z.string(), z.string()).optional(),
+        })
+        .strict()
+        .parse(req.body ?? {});
+      const entry = await addRemoteMcpServer(b);
+      reply.code(201);
+      return { success: true, data: entry };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.delete<{ Params: { name: string } }>('/api/mcp-catalog/:name', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      if (req.headers['x-conclave-parent-session'])
+        throw new AgentStoreError('Only the user manages the MCP catalog', 'forbidden');
+      const ok = await removeRemoteMcpServer(req.params.name);
+      if (!ok) throw new AgentStoreError(`MCP server "${req.params.name}" not found`, 'not_found');
+      return { success: true, data: { removed: req.params.name } };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  // Workspace deterministic verify-gate recipe (`verify: <cmd>` in PROJECT.md) + auto-detection.
+  app.get<{ Params: { id: string } }>('/api/workspaces/:id/verify-recipe', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      const ws = await getWorkspace(req.params.id);
+      if (!ws) throw new AgentStoreError(`Workspace "${req.params.id}" not found`, 'not_found');
+      const command = await resolveVerifyRecipe(ws.caseName);
+      let detected: string | undefined;
+      const caseDir = ws.caseName ? await resolveCasePath(ws.caseName).catch(() => undefined) : undefined;
+      if (caseDir) {
+        if (existsSync(join(caseDir, 'package.json'))) detected = 'npm test';
+        else if (existsSync(join(caseDir, 'Cargo.toml'))) detected = 'cargo test';
+        else if (existsSync(join(caseDir, 'go.mod'))) detected = 'go test ./...';
+        else if (existsSync(join(caseDir, 'pyproject.toml')) || existsSync(join(caseDir, 'pytest.ini')))
+          detected = 'pytest';
+      }
+      return { success: true, data: { command: command ?? '', detected: detected ?? '' } };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.put<{ Params: { id: string } }>('/api/workspaces/:id/verify-recipe', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      if (req.headers['x-conclave-parent-session'])
+        throw new AgentStoreError('Only the user changes the verification recipe', 'forbidden');
+      const ws = await getWorkspace(req.params.id);
+      if (!ws) throw new AgentStoreError(`Workspace "${req.params.id}" not found`, 'not_found');
+      const { command } = z
+        .object({ command: z.string().max(300) })
+        .strict()
+        .parse(req.body ?? {});
+      const trimmed = command.trim();
+      const mem = await readMemory('project', undefined, ws.caseName).catch(() => undefined);
+      const existing = (mem?.entries ?? []).find((e) => /^verify:\s*(.+)$/im.test(e.text));
+      if (!trimmed) {
+        if (existing)
+          await mutateMemory(
+            'project',
+            { op: 'remove', match: existing.text },
+            { writer: 'human' },
+            { caseName: ws.caseName }
+          );
+      } else if (existing) {
+        await mutateMemory(
+          'project',
+          { op: 'replace', match: existing.text, text: `verify: ${trimmed}` },
+          { writer: 'human' },
+          { caseName: ws.caseName }
+        );
+      } else {
+        await mutateMemory(
+          'project',
+          { op: 'add', text: `verify: ${trimmed}` },
+          { writer: 'human' },
+          { caseName: ws.caseName }
+        );
+      }
+      return { success: true, data: { command: trimmed } };
     } catch (err) {
       return agentErrorReply(reply, err);
     }

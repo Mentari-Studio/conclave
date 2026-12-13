@@ -772,6 +772,131 @@ const AGENT_TOOL_DEFINITIONS: ToolDefinition[] = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
+  // ── Cron scheduling (Hermes / OpenClaw-style natural-language automation) ──
+  {
+    name: 'cron_list',
+    title: 'List scheduled cron jobs',
+    description: 'List all configured recurring cron jobs, their schedules, enabled state, and last run status.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: 'cron_create',
+    title: 'Schedule a recurring cron job',
+    description:
+      'Create a recurring scheduled job that runs a prompt on a CLI/case at a cron schedule (e.g. "0 9 * * 1-5" for weekdays at 9am).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', minLength: 1, maxLength: 100 },
+        schedule: {
+          type: 'string',
+          minLength: 5,
+          maxLength: 100,
+          description: '5-field cron expression (min hour dom mon dow)',
+        },
+        prompt: { type: 'string', minLength: 1, maxLength: 4000 },
+        caseName: { type: 'string', maxLength: 100 },
+        mode: { type: 'string', maxLength: 20, description: 'CLI id (default: claude)' },
+        enabled: { type: 'boolean', description: 'Default true' },
+      },
+      required: ['name', 'schedule', 'prompt'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  },
+  {
+    name: 'cron_delete',
+    title: 'Delete a cron job',
+    description: 'Delete a scheduled cron job by id.',
+    inputSchema: {
+      type: 'object',
+      properties: { id: { type: 'string', minLength: 1, maxLength: 80 } },
+      required: ['id'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+  },
+  {
+    name: 'cron_run',
+    title: 'Run a cron job now',
+    description: 'Trigger a scheduled cron job immediately by id.',
+    inputSchema: {
+      type: 'object',
+      properties: { id: { type: 'string', minLength: 1, maxLength: 80 } },
+      required: ['id'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  },
+  // ── Inter-session mailbox (Orca-style agent inbox) ──
+  {
+    name: 'inbox_post',
+    title: 'Post to a session inbox',
+    description: 'Send a structured message to another live session inbox without typing into its terminal.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sessionId: { type: 'string', minLength: 1, maxLength: 80 },
+        body: { type: 'string', minLength: 1, maxLength: 4000 },
+        kind: { type: 'string', enum: ['note', 'request', 'handoff', 'status'] },
+      },
+      required: ['sessionId', 'body'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  },
+  {
+    name: 'inbox_read',
+    title: 'Read this session inbox',
+    description: 'List pending or recent messages in your own session inbox.',
+    inputSchema: {
+      type: 'object',
+      properties: { status: { type: 'string', enum: ['pending', 'all'] } },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: 'inbox_ack',
+    title: 'Acknowledge an inbox message',
+    description: 'Mark an inbox message id as acknowledged.',
+    inputSchema: {
+      type: 'object',
+      properties: { messageId: { type: 'string', minLength: 1, maxLength: 80 } },
+      required: ['messageId'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  },
+  // ── Git worktrees (Orca-style parallel branch inspection) ──
+  {
+    name: 'worktree_list',
+    title: 'List git worktrees of a case',
+    description: 'List all managed git worktrees and branches for a workspace case folder.',
+    inputSchema: {
+      type: 'object',
+      properties: { caseName: { type: 'string', minLength: 1, maxLength: 100 } },
+      required: ['caseName'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: 'worktree_diff',
+    title: 'Inspect git diff of a worktree',
+    description: 'Read commits ahead, git status, and unified diff of a managed worktree branch before merging.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        caseName: { type: 'string', minLength: 1, maxLength: 100 },
+        worktree: { type: 'string', minLength: 1, maxLength: 100 },
+      },
+      required: ['caseName', 'worktree'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
 ];
 
 /** Run modes start_session offers: every enabled registry entry, in registry order. */
@@ -1481,6 +1606,111 @@ export function createToolRunner(deps: ToolRunnerDeps) {
     },
     async meeting_share(_args, signal) {
       return agentCall({ method: 'POST', path: '/api/agents/self/meeting/share', body: {} }, signal);
+    },
+    async cron_list(_args, signal) {
+      const res = await call({ method: 'GET', path: '/api/cron/jobs' }, signal);
+      ensureOk(res);
+      const data = res.json?.data;
+      return structuredResult(
+        Array.isArray(data) ? { items: data, count: data.length } : ((data ?? {}) as Record<string, unknown>)
+      );
+    },
+    async cron_create(args, signal) {
+      const name = readString(args, 'name', { required: true, max: 100 })!;
+      const schedule = readString(args, 'schedule', { required: true, max: 100 })!;
+      const prompt = readString(args, 'prompt', { required: true, max: 4000 })!;
+      const caseName = readString(args, 'caseName', { max: 100 });
+      const mode = readString(args, 'mode', { max: 20 }) ?? 'claude';
+      const enabled = args.enabled !== false;
+      const body = {
+        name,
+        schedule,
+        prompt,
+        enabled,
+        target: { kind: 'new-session', mode, ...(caseName ? { caseName } : {}) },
+      };
+      const res = await call({ method: 'POST', path: '/api/cron/jobs', body }, signal);
+      ensureOk(res);
+      return structuredResult((res.json?.data ?? {}) as Record<string, unknown>);
+    },
+    async cron_delete(args, signal) {
+      const id = readString(args, 'id', { required: true, max: 80 })!;
+      const res = await call({ method: 'DELETE', path: `/api/cron/jobs/${encodeURIComponent(id)}` }, signal);
+      ensureOk(res);
+      return structuredResult({ deleted: id });
+    },
+    async cron_run(args, signal) {
+      const id = readString(args, 'id', { required: true, max: 80 })!;
+      const res = await call(
+        { method: 'POST', path: `/api/cron/jobs/${encodeURIComponent(id)}/run`, body: {} },
+        signal
+      );
+      ensureOk(res);
+      return structuredResult((res.json?.data ?? {}) as Record<string, unknown>);
+    },
+    async inbox_post(args, signal) {
+      const sid = readString(args, 'sessionId', { required: true, max: 80 })!;
+      const bodyText = readString(args, 'body', { required: true, max: 4000 })!;
+      const kind = readString(args, 'kind', { max: 20 }) ?? 'note';
+      const res = await call(
+        {
+          method: 'POST',
+          path: `/api/sessions/${encodeURIComponent(sid)}/inbox`,
+          body: { body: bodyText, kind, fromSessionId: config.selfId },
+        },
+        signal
+      );
+      ensureOk(res);
+      return structuredResult((res.json?.data ?? {}) as Record<string, unknown>);
+    },
+    async inbox_read(args, signal) {
+      if (!config.selfId) throw new ToolError('inbox_read works only inside a Conclave session.');
+      const status = readString(args, 'status', { max: 20 }) ?? 'pending';
+      const res = await call(
+        {
+          method: 'GET',
+          path: `/api/sessions/${encodeURIComponent(config.selfId)}/inbox?status=${encodeURIComponent(status)}`,
+        },
+        signal
+      );
+      ensureOk(res);
+      const data = res.json?.data;
+      return structuredResult(
+        Array.isArray(data) ? { items: data, count: data.length } : ((data ?? {}) as Record<string, unknown>)
+      );
+    },
+    async inbox_ack(args, signal) {
+      if (!config.selfId) throw new ToolError('inbox_ack works only inside a Conclave session.');
+      const mid = readString(args, 'messageId', { required: true, max: 80 })!;
+      const res = await call(
+        {
+          method: 'POST',
+          path: `/api/sessions/${encodeURIComponent(config.selfId)}/inbox/${encodeURIComponent(mid)}/ack`,
+          body: {},
+        },
+        signal
+      );
+      ensureOk(res);
+      return structuredResult((res.json?.data ?? { acknowledged: mid }) as Record<string, unknown>);
+    },
+    async worktree_list(args, signal) {
+      const caseName = readString(args, 'caseName', { required: true, max: 100 })!;
+      const res = await call({ method: 'GET', path: `/api/cases/${encodeURIComponent(caseName)}/worktrees` }, signal);
+      ensureOk(res);
+      return structuredResult((res.json?.data ?? {}) as Record<string, unknown>);
+    },
+    async worktree_diff(args, signal) {
+      const caseName = readString(args, 'caseName', { required: true, max: 100 })!;
+      const worktree = readString(args, 'worktree', { required: true, max: 100 })!;
+      const res = await call(
+        {
+          method: 'GET',
+          path: `/api/cases/${encodeURIComponent(caseName)}/worktrees/${encodeURIComponent(worktree)}/diff`,
+        },
+        signal
+      );
+      ensureOk(res);
+      return structuredResult((res.json?.data ?? {}) as Record<string, unknown>);
     },
   };
 

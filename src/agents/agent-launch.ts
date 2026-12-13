@@ -48,7 +48,7 @@ export async function prepareAgentLaunch(
       extra: [{ title: 'Your skills (load one with skill_view before using it)', items: skills }],
     })
   );
-  await writeMcpConfig(sessionId);
+  await writeMcpConfig(sessionId, agent.mcpServers);
   if (launch.local !== false) await ensureTurnEndHook(launch.mode, launch.workingDir); // file-based CLIs only; false = left as found
 }
 

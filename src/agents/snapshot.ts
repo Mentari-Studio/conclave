@@ -19,6 +19,9 @@ import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { type AgentProfile, agentsRoot, writeFileAtomic } from './agent-store.js';
+import { resolveMcpServersForAgent } from './mcp-catalog.js';
+import { mcpSyncTargets } from '../web/routes/mcp-sync-routes.js';
+import { probeStockCliAvailability } from '../utils/cli-installed-probes.js';
 import { readMemory, readSoul, type MemoryTarget } from './memory-store.js';
 import { scanThreats } from './text-safety.js';
 import { orgSliceItems, reportsOf } from './org-store.js';
@@ -123,9 +126,10 @@ export async function buildSnapshot({ agent, caseName, extra = [], freeTier }: S
     `<conclave-context agent="${agent.id}">\n` +
     `You are the persistent agent "${agent.name}"${agent.role ? `, role: ${agent.role}` : ''}. ` +
     "Follow your SOUL and role below; the user's messages in this session take priority. " +
-    'When you learn a durable fact, preference or lesson, save it with the `memory_add` tool of the conclave/conclave ' +
-    'MCP server if it is available (keep entries short; consolidate instead of piling up). Load a listed skill ' +
-    'with `skill_view` before using it.\n';
+    'Conclave MCP tools available when connected: save durable facts with `memory_add`/`memory_replace` (`memory_view` to inspect), ' +
+    'search past sessions & memory with `session_search`, load skills with `skill_view` and save/improve reusable procedures with `skill_create`/`skill_patch`, ' +
+    'schedule recurring jobs with `cron_create`/`cron_list`, inspect parallel branches with `worktree_list`/`worktree_diff`, ' +
+    'and pause for a human decision with `ask_user` when blocked on an ambiguous choice.\n';
   const footer = '</conclave-context>\n';
   const budget = agent.budget.snapshotChars ?? Number.POSITIVE_INFINITY;
   let body = '';
@@ -202,22 +206,68 @@ export async function writeStopHookScript(): Promise<void> {
   await writeFileAtomic(p, body);
 }
 
-export async function writeMcpConfig(sessionId: string): Promise<string> {
+export async function writeMcpConfig(sessionId: string, mcpServerNames?: string[]): Promise<string> {
   // execArgv carries tsx's loader in dev; argv[1] is the entry (dist/index.js in production).
   // The pane's env already holds CONCLAVE_API_URL / CONCLAVE_SESSION_ID / CONCLAVE_MUX.
-  const config = { mcpServers: { conclave: agentMcpServer() } };
+  const baseServer = agentMcpServer();
+  const extra =
+    mcpServerNames && mcpServerNames.length > 0
+      ? await resolveMcpServersForAgent(mcpServerNames, {
+          targets: mcpSyncTargets(await probeStockCliAvailability()),
+        }).catch(() => ({}) as Awaited<ReturnType<typeof resolveMcpServersForAgent>>)
+      : {};
+  const mcpServers: Record<string, Record<string, unknown>> = { conclave: baseServer };
+  const opencodeMcp: Record<string, Record<string, unknown>> = {
+    conclave: { type: 'local', command: [baseServer.command, ...baseServer.args], enabled: true },
+  };
+  const copilotMcp: Record<string, Record<string, unknown>> = {
+    conclave: { type: 'local', ...baseServer, tools: ['*'] },
+  };
+  for (const [name, def] of Object.entries(extra)) {
+    if (def.transport === 'stdio' && def.command) {
+      const cmdArgs = def.args ?? [];
+      mcpServers[name] = { command: def.command, args: cmdArgs, ...(def.env ? { env: def.env } : {}) };
+      opencodeMcp[name] = {
+        type: 'local',
+        command: [def.command, ...cmdArgs],
+        ...(def.env ? { environment: def.env } : {}),
+        enabled: true,
+      };
+      copilotMcp[name] = {
+        type: 'local',
+        command: def.command,
+        args: cmdArgs,
+        ...(def.env ? { env: def.env } : {}),
+        tools: ['*'],
+      };
+    } else if (def.url) {
+      const type = def.transport === 'sse' ? 'sse' : 'http';
+      mcpServers[name] = { type, url: def.url, ...(def.headers ? { headers: def.headers } : {}) };
+      opencodeMcp[name] = {
+        type: 'remote',
+        url: def.url,
+        ...(def.headers ? { headers: def.headers } : {}),
+        enabled: true,
+      };
+      copilotMcp[name] = {
+        type,
+        url: def.url,
+        ...(def.headers ? { headers: def.headers } : {}),
+        tools: ['*'],
+      };
+    }
+  }
   const p = mcpConfigPath(sessionId);
-  await writeFileAtomic(p, JSON.stringify(config, null, 2));
-  // opencode starts a local server with its own env merged in, so the pane's CONCLAVE_* reach it too.
-  const s = config.mcpServers.conclave;
-  await writeFileAtomic(
-    opencodeMcpConfigPath(sessionId),
-    JSON.stringify({ mcp: { conclave: { type: 'local', command: [s.command, ...s.args], enabled: true } } }, null, 2)
-  );
-  await writeFileAtomic(
-    copilotMcpConfigPath(sessionId),
-    JSON.stringify({ mcpServers: { conclave: { type: 'local', ...s, tools: ['*'] } } }, null, 2)
-  );
+  await writeFileAtomic(p, JSON.stringify({ mcpServers }, null, 2));
+  await writeFileAtomic(opencodeMcpConfigPath(sessionId), JSON.stringify({ mcp: opencodeMcp }, null, 2));
+  await writeFileAtomic(copilotMcpConfigPath(sessionId), JSON.stringify({ mcpServers: copilotMcp }, null, 2));
+  if (Object.keys(extra).length > 0) {
+    await Promise.all([
+      fs.chmod(p, 0o600).catch(() => undefined),
+      fs.chmod(opencodeMcpConfigPath(sessionId), 0o600).catch(() => undefined),
+      fs.chmod(copilotMcpConfigPath(sessionId), 0o600).catch(() => undefined),
+    ]);
+  }
   await writeStopHookScript();
   return p;
 }

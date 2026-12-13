@@ -199,6 +199,13 @@ export function createConclaveRuntime(app: FastifyInstance, ctx: Ctx): { deps: D
     },
     sessionCostUsd: (id) => ctx.sessions.get(id)?.totalCost,
     stopSession,
+    cleanupWorktree: async (caseName, worktreeName) => {
+      await app.inject({
+        method: 'DELETE',
+        url: `/api/cases/${encodeURIComponent(caseName)}/worktrees/${encodeURIComponent(worktreeName)}?deleteBranch=true`,
+        headers: internalAuthHeaders(),
+      });
+    },
     // Free mode, "No free cloud tiers here", and sensitive data limit what a task in that workspace may run on.
     pickCli: createPickCli(
       () => monitor.readings(),

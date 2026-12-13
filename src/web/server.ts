@@ -90,20 +90,8 @@ import { isOutsideWorktreeRootRefused, loadAttachmentGuardConfig } from '../conf
 import { getCli, enabledClis, listClis } from '../config/cli-registry/registry.js';
 import { isCliEntryInstalled, probeStockCliAvailability } from '../utils/cli-installed-probes.js';
 import { readCustomModelHosts, resolveCustomModelContextLength } from '../custom-model-hosts.js';
-import {
-  isAllowedChoice,
-  noAllowedOptionMessage,
-  noFreeCloudAllowedMessage,
-  sensitiveLaunchRefusal,
-} from '../agents/sensitive-data.js';
-import { chainOf } from '../agents/auto-router.js';
-import {
-  freeChain,
-  freeModeApplies,
-  isFreeCloudChoice,
-  isFreeTierAgent,
-  noFreeOptionMessage,
-} from '../agents/free-mode.js';
+import { sensitiveLaunchRefusal } from '../agents/sensitive-data.js';
+import { freeChain, freeModeApplies, isFreeCloudChoice, isFreeTierAgent } from '../agents/free-mode.js';
 import {
   applyCustomModelInjection,
   customModelConfigDir,
@@ -1737,30 +1725,26 @@ export class WebServer extends EventEmitter {
         threadBudgetReached,
         trackTurn: usage.track,
         start: async (ws, agent, prompt) => {
-          // An agent whose first choice is a custom endpoint (e.g. OpenRouter through opencode) chats on it,
-          // as its task workers do. shortcut: only the first entry; no fallback down the chain for chat.
-          // Free mode (free-mode.ts): a non-lead agent starts on its first $0 entry, or not at all.
-          let first = agent.cliChain?.[0];
-          let model = agent.preferredModel;
-          const freeOnly: boolean = freeModeApplies(ws, agent.id);
-          const limited = freeOnly || ws.sensitive || ws.noFreeCloudTiers;
-          if (limited) {
-            const endpoints = await readCustomModelHosts(getDataDir());
-            const free = freeOnly ? freeChain(agent, ws, endpoints) : undefined;
-            if (free && !free.length) throw new Error(noFreeOptionMessage(agent.name));
-            first = (free ?? chainOf(agent)).find(
-              (c) =>
-                (!ws.sensitive || isAllowedChoice(c, ws, endpoints)) &&
-                (!ws.noFreeCloudTiers || !isFreeCloudChoice(c, endpoints))
-            );
-            if (!first)
-              throw new Error(
-                ws.sensitive ? noAllowedOptionMessage(agent.name, ws) : noFreeCloudAllowedMessage(agent.name, ws)
-              );
-            model = first.model;
-          }
-          const viaEndpoint = first?.endpoint ? first : undefined;
-          const mode = viaEndpoint?.cli ?? (limited ? first!.cli : agent.preferredCli);
+          // Use the same quota-aware auto-router as delegated tasks (bench failover, free-mode, sensitive-data).
+          const syntheticTask = {
+            id: `chat-${ws.id}-${agent.id}`,
+            title: `Chat in ${ws.name}`,
+            brief: '',
+            from: 'human',
+            to: agent.id,
+            caseName: ws.caseName,
+            depth: 0,
+            state: 'queued' as const,
+            attempts: 0,
+            dedupeKey: '',
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+          };
+          const picked = await rt.deps.pickCli(syntheticTask, agent);
+          if ('hold' in picked) throw new Error(picked.hold);
+          const viaEndpoint = picked.endpoint ? picked : undefined;
+          const mode = picked.cli;
+          const model = picked.model;
           const data = await injectJson('/api/quick-start', {
             agentId: agent.id,
             mode,
@@ -3909,6 +3893,9 @@ export class WebServer extends EventEmitter {
     [SseEvent.SessionRespawnBreakerTripped]: { title: 'Session crash loop stopped', urgency: 'critical' },
     [SseEvent.SessionRalphCompletionDetected]: { title: 'Task Complete', urgency: 'warning' },
     [SseEvent.AgentSkillLearned]: { title: 'Agent learned a skill', urgency: 'info' },
+    [SseEvent.ChatMessage]: { title: 'New Workspace Message', urgency: 'info' },
+    [SseEvent.AgentTask]: { title: 'Agent Task Update', urgency: 'warning' },
+    [SseEvent.ApprovalPending]: { title: 'Approval Required', urgency: 'critical' },
   };
 
   /**
@@ -3921,6 +3908,25 @@ export class WebServer extends EventEmitter {
   private async sendPushNotifications(event: string, data: Record<string, unknown>): Promise<void> {
     const template = WebServer.PUSH_EVENT_MAP[event];
     if (!template) return;
+
+    // Filter noisy workspace events: only push high-signal chat replies (DMs / agent replies / broadcasts)
+    // and terminal or review-needed agent tasks.
+    if (event === SseEvent.ChatMessage) {
+      const msg = data.message as
+        | { author?: { kind?: string }; channel?: string; text?: string; deleted?: boolean; editedAt?: number }
+        | undefined;
+      if (!msg || msg.deleted || msg.editedAt) return;
+      const isDm = typeof msg.channel === 'string' && msg.channel.startsWith('dm-');
+      const isBroadcast = typeof msg.text === 'string' && /@(channel|here|all)\b/i.test(msg.text);
+      if (msg.author?.kind === 'human' && !isBroadcast) return;
+      if (!isDm && !isBroadcast && msg.author?.kind !== 'agent') return;
+    } else if (event === SseEvent.AgentTask) {
+      const task = data.task as { state?: string } | undefined;
+      if (!task || !['failed', 'review', 'done'].includes(task.state ?? '')) return;
+    } else if (event === SseEvent.ApprovalPending) {
+      const item = data.item as { kind?: string } | undefined;
+      if (item?.kind === 'idle') return;
+    }
 
     const sessionName = (data.sessionName as string) || '';
     const sessionId = (data.sessionId as string) || '';
@@ -4091,6 +4097,16 @@ export class WebServer extends EventEmitter {
       body += String(data.phrase);
     } else if (event === SseEvent.AgentSkillLearned && data.message) {
       body += String(data.message).slice(0, 200);
+    } else if (event === SseEvent.ChatMessage) {
+      const msg = data.message as { author?: { name?: string }; channel?: string; text?: string } | undefined;
+      const where = msg?.channel?.startsWith('dm-') ? 'DM' : `#${msg?.channel ?? 'chat'}`;
+      body = `${msg?.author?.name ?? 'Agent'} (${where}): ${String(msg?.text ?? '').slice(0, 200)}`;
+    } else if (event === SseEvent.AgentTask) {
+      const task = data.task as { title?: string; state?: string; to?: string; reason?: string } | undefined;
+      body = `[${task?.state ?? 'update'}] ${task?.to ?? 'agent'}: ${task?.title ?? 'task'}${task?.reason ? ` — ${task.reason.slice(0, 120)}` : ''}`;
+    } else if (event === SseEvent.ApprovalPending) {
+      const item = data.item as { sessionName?: string; message?: string; toolSummary?: string } | undefined;
+      body = `${item?.sessionName ?? sessionName}: ${String(item?.toolSummary ?? item?.message ?? 'Waiting for decision').slice(0, 200)}`;
     } else if (event === SseEvent.SessionRespawnBreakerTripped && data.count) {
       body += body ? ' ' : '';
       body += `Stopped after ${Number(data.count)} rapid crashes — restart the session to retry`;
