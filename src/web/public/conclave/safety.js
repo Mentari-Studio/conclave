@@ -213,7 +213,7 @@ export function SafetyNetPage() {
             ? html`<div class="pg-box safety-ok">
                 <strong>All checks passed.</strong> No critical, high, or medium findings detected.
               </div>`
-            : html`<div class="stack">
+            : html`<div class="pg-grid-2 fill-last">
                 ${findings.map(
                   (f) =>
                     html`<div class="pg-box safety-finding" key=${`${f.id}:${f.message}`}>

@@ -2444,6 +2444,7 @@ const PlainThread = ({ children }) => children;
 
 export function SidePanel({ title, sub, onClose, closeRef, wide, onWide, actions, cls = '', children }) {
   if (cls === 'is-live') return html`<aside class="chat-thread is-live" aria-label="Live Room">${children}</aside>`;
+  const useLabeledTools = Boolean(onWide || actions);
   return html`<aside class=${'chat-thread ' + cls} aria-labelledby="side-title">
     <header class="chat-head">
       <h2 id="side-title">${title}</h2>
@@ -2452,17 +2453,31 @@ export function SidePanel({ title, sub, onClose, closeRef, wide, onWide, actions
       ${actions}
       ${onWide &&
       html`<button
-        class="icon-btn thread-width-toggle"
+        type="button"
+        class="head-tool-btn thread-width-toggle"
         onClick=${onWide}
         aria-pressed=${!!wide}
         aria-label=${wide ? 'Back to side panel' : 'Open full width'}
         title=${wide ? 'Back to side panel' : 'Open full width'}
       >
-        ${wide ? '⇥' : '⤢'}
+        <span class="head-tool-icon" aria-hidden="true">${wide ? '⇥' : '⤢'}</span>
+        <span class="head-tool-label">${wide ? 'Side' : 'Full'}</span>
       </button>`}
-      <button class="icon-btn" ref=${closeRef} onClick=${onClose} aria-label=${'Close ' + title} title="Close">
-        ×
-      </button>
+      ${useLabeledTools
+        ? html`<button
+            type="button"
+            class="head-tool-btn"
+            ref=${closeRef}
+            onClick=${onClose}
+            aria-label=${'Close ' + title}
+            title="Close"
+          >
+            <span class="head-tool-icon" aria-hidden="true">×</span>
+            <span class="head-tool-label">Close</span>
+          </button>`
+        : html`<button class="icon-btn" ref=${closeRef} onClick=${onClose} aria-label=${'Close ' + title} title="Close">
+            ×
+          </button>`}
     </header>
     ${children}
   </aside>`;
@@ -4766,10 +4781,11 @@ export function ChatPage({ id, channel, me, shell, view }) {
       <p>This channel is no longer available in this workspace.</p>
       <a class="btn" href=${href('general')} onClick=${go('general')} style="align-self:flex-start">Open #general</a>
     </main>`;
-  const threadControls = () =>
+  const threadControls = (mode = 'inline') =>
     html`${!threadMsgs[0]?.taskId &&
     html`<${DiscussBar}
-      key=${'d-' + thread}
+      key=${`d-${mode}-${thread}`}
+      mode=${mode}
       wsId=${id}
       channel=${channel}
       thread=${thread}
@@ -4783,7 +4799,8 @@ export function ChatPage({ id, channel, me, shell, view }) {
     ${thread &&
     threadMsgs.length > 0 &&
     html`<${ThreadTokenBudget}
-      key=${'tokens-' + thread}
+      key=${`tokens-${mode}-${thread}`}
+      mode=${mode}
       workspace=${id}
       channel=${channel}
       thread=${thread}
@@ -5366,7 +5383,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
                         >
                       </div>`
                   )}
-                <${DecisionGatesBanner} workspaceId=${id} />
+                <${DecisionGatesBanner} workspaceId=${id} compact=${true} />
                 ${CH_VIEWS.has(side?.kind)
                   ? html`<div
                       class="ch-view"
@@ -5655,6 +5672,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
           onClose=${() => setSide(null)}
           wide=${threadWide}
           onWide=${() => setThreadWide(!threadWide)}
+          actions=${!roomSummary && threadControls('header')}
         >
           <${ThreadLayout}
             key=${thread}
@@ -5671,9 +5689,9 @@ export function ChatPage({ id, channel, me, shell, view }) {
             onClose=${() => setSide(null)}
             initialDiscussion=${side.discussion}
             renderThread=${renderThread}
-            threadControls=${threadControls}
+            threadControls=${() => threadControls('inline')}
           >
-            ${roomSummary ? null : renderThread()}
+            ${roomSummary ? null : renderThread({ inlineControls: false })}
           <//>
         <//>`}
         ${side?.kind === 'search' &&

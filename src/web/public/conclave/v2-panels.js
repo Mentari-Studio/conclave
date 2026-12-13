@@ -33,12 +33,87 @@ function useFetch(path, deps = []) {
 // 1. Structured Blocking Decision Gates (Activity & Thread)
 // ─────────────────────────────────────────────────────────────────────────────
 
-export function DecisionGatesBanner({ workspaceId = '' }) {
+function DecisionGatesModal({ items, drafts, setDrafts, action, respond, dismiss, onClose }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    ref.current?.showModal?.();
+  }, []);
+  return html`<dialog
+    class="modal-sheet"
+    ref=${ref}
+    aria-labelledby="decision-modal-title"
+    onClose=${onClose}
+    onCancel=${onClose}
+    onClick=${(e) => {
+      if (e.target === ref.current) onClose();
+    }}
+  >
+    <header class="modal-sheet-head">
+      <h2 id="decision-modal-title">Waiting for your decision (${items.length})</h2>
+      <button type="button" class="icon-btn" onClick=${onClose} aria-label="Close decisions dialog" title="Close">
+        ×
+      </button>
+    </header>
+    <div class="modal-sheet-body">
+      <${ActionStatus} action=${action} />
+      <ul class="list">
+        ${items.map((d) => {
+          const draft = drafts[d.id] ?? '';
+          return html`<li key=${d.id} class="panel stack">
+            <div class="pg-row-between">
+              <strong>${d.agentName}</strong>
+              <span class="meta">${new Date(d.createdAt).toLocaleTimeString()}</span>
+            </div>
+            <p>${d.question}</p>
+            ${Array.isArray(d.options) &&
+            d.options.length > 0 &&
+            html`<div class="pg-actions">
+              ${d.options.map(
+                (opt) =>
+                  html`<button
+                    key=${opt}
+                    type="button"
+                    class="btn small primary"
+                    disabled=${!!action.busy}
+                    onClick=${() => respond(d.id, opt)}
+                  >
+                    ${opt}
+                  </button>`
+              )}
+            </div>`}
+            <form
+              class="pg-actions"
+              onSubmit=${(e) => {
+                e.preventDefault();
+                if (draft.trim()) void respond(d.id, draft.trim());
+              }}
+            >
+              <input
+                class="grow"
+                aria-label="Custom decision answer"
+                placeholder="Or type a custom answer…"
+                value=${draft}
+                onInput=${(e) => setDrafts((p) => ({ ...p, [d.id]: e.currentTarget.value }))}
+              />
+              <button class="btn small primary" disabled=${!!action.busy || !draft.trim()}>Answer</button>
+              <button type="button" class="btn small" disabled=${!!action.busy} onClick=${() => dismiss(d.id)}>
+                Dismiss
+              </button>
+            </form>
+          </li>`;
+        })}
+      </ul>
+    </div>
+  </dialog>`;
+}
+
+export function DecisionGatesBanner({ workspaceId = '', compact = false }) {
   const path = workspaceId
     ? `api/decisions?status=pending&workspaceId=${enc(workspaceId)}`
     : 'api/decisions?status=pending';
   const [data, reload] = useFetch(path, [workspaceId]);
   const [drafts, setDrafts] = useState({});
+  const [modalOpen, setModalOpen] = useState(false);
   const action = usePageAction();
 
   useEffect(() => {
@@ -77,13 +152,32 @@ export function DecisionGatesBanner({ workspaceId = '' }) {
       return 'Decision dismissed.';
     });
 
+  if (compact) {
+    const first = items[0];
+    return html`<div class="decision-strip" role="status" aria-label="Pending agent decisions">
+        <strong>Decision needed (${items.length})</strong>
+        <span class="grow">${first.agentName}: ${first.question}</span>
+        <button type="button" class="btn small primary" onClick=${() => setModalOpen(true)}>Review</button>
+      </div>
+      ${modalOpen &&
+      html`<${DecisionGatesModal}
+        items=${items}
+        drafts=${drafts}
+        setDrafts=${setDrafts}
+        action=${action}
+        respond=${respond}
+        dismiss=${dismiss}
+        onClose=${() => setModalOpen(false)}
+      />`}`;
+  }
+
   return html`<section class="pg-box stack" aria-label="Pending agent decisions">
     <div class="pg-row-between">
       <h2>Waiting for your decision (${items.length})</h2>
       <span class="badge warn">Blocking agent turn</span>
     </div>
     <${ActionStatus} action=${action} />
-    <ul class="list">
+    <ul class="pg-grid-2 fill-last plain">
       ${items.map((d) => {
         const draft = drafts[d.id] ?? '';
         return html`<li key=${d.id} class="panel stack">
@@ -288,18 +382,18 @@ export function CronSettings() {
       <h2 id="cron-new-h">New scheduled automation</h2>
       <p class="hint">Run recurring agent prompts on a cron schedule (local time).</p>
       <form class="stack" onSubmit=${createJob}>
-        <div class="field">
-          <label for="cron-name">Name</label>
-          <input
-            id="cron-name"
-            placeholder="Daily repo health check"
-            value=${name}
-            onInput=${(e) => setName(e.currentTarget.value)}
-            required
-          />
-        </div>
-        <div class="pg-actions">
-          <div class="field grow">
+        <div class="pg-form-grid">
+          <div class="field">
+            <label for="cron-name">Name</label>
+            <input
+              id="cron-name"
+              placeholder="Daily repo health check"
+              value=${name}
+              onInput=${(e) => setName(e.currentTarget.value)}
+              required
+            />
+          </div>
+          <div class="field">
             <label for="cron-expr">Cron schedule (5-field)</label>
             <input
               id="cron-expr"
@@ -327,17 +421,17 @@ export function CronSettings() {
               <option value="opencode">OpenCode</option>
             </select>
           </div>
-        </div>
-        <div class="field">
-          <label for="cron-prompt">Prompt</label>
-          <textarea
-            id="cron-prompt"
-            rows="3"
-            placeholder="Run tests, summarize regressions, and post to #general."
-            value=${prompt}
-            onInput=${(e) => setPrompt(e.currentTarget.value)}
-            required
-          />
+          <div class="field pg-col-full">
+            <label for="cron-prompt">Prompt</label>
+            <textarea
+              id="cron-prompt"
+              rows="3"
+              placeholder="Run tests, summarize regressions, and post to #general."
+              value=${prompt}
+              onInput=${(e) => setPrompt(e.currentTarget.value)}
+              required
+            />
+          </div>
         </div>
         <div class="pg-actions">
           <button class="btn primary" disabled=${!!action.busy}>${action.busy || 'Create automation'}</button>
@@ -356,7 +450,7 @@ export function CronSettings() {
       </div>
       ${jobs.length === 0
         ? html`<p class="pg-none">No scheduled jobs yet.</p>`
-        : html`<ul class="list">
+        : html`<ul class="pg-grid-2 fill-last plain">
             ${jobs.map(
               (j) =>
                 html`<li key=${j.id} class="panel stack">
@@ -410,92 +504,110 @@ export function CronSettings() {
       </ul>
     </section>`}
 
-    <section class="pg-box stack" aria-labelledby="hb-h">
-      <div class="pg-row-between">
-        <h2 id="hb-h">Proactive Heartbeat & PA Briefs</h2>
-        <span class="badge">${hbRes?.lastReport?.status || (hbEnabled ? 'Armed' : 'Off')}</span>
-      </div>
-      <p class="hint">
-        Checks pending Decision Gates, failed tasks, and review items on a quiet interval (stays silent on
-        <code>HEARTBEAT_OK</code>). Also lets you trigger a workspace PA brief on demand.
-      </p>
-      <form class="pg-actions" onSubmit=${saveHeartbeat}>
-        <label class="pg-check">
-          <input type="checkbox" checked=${hbEnabled} onChange=${(e) => setHbEnabled(e.currentTarget.checked)} />
-          <span>Enable Heartbeat</span>
-        </label>
-        <div class="field inline">
-          <label for="hb-mins">Every (min)</label>
-          <input
-            id="hb-mins"
-            type="number"
-            min="5"
-            max="1440"
-            value=${hbMins}
-            onInput=${(e) => setHbMins(e.currentTarget.value)}
-          />
+    <div class="pg-grid-2 fill-last">
+      <section class="pg-box stack" aria-labelledby="hb-h">
+        <div class="pg-row-between">
+          <h2 id="hb-h">Proactive Heartbeat & PA Briefs</h2>
+          <span class="badge">${hbRes?.lastReport?.status || (hbEnabled ? 'Armed' : 'Off')}</span>
         </div>
-        <button class="btn small" disabled=${!!action.busy}>Save</button>
-        <button type="button" class="btn small" disabled=${!!action.busy} onClick=${runHeartbeatNow}>
-          Run Heartbeat now
-        </button>
-        <button type="button" class="btn small" disabled=${!!action.busy} onClick=${runPaBriefNow}>
-          Post PA Brief
-        </button>
-      </form>
-    </section>
+        <p class="hint">
+          Checks pending Decision Gates, failed tasks, and review items on a quiet interval (stays silent on
+          <code>HEARTBEAT_OK</code>). Also lets you trigger a workspace PA brief on demand.
+        </p>
+        <form class="pg-actions" onSubmit=${saveHeartbeat}>
+          <label class="pg-check">
+            <input type="checkbox" checked=${hbEnabled} onChange=${(e) => setHbEnabled(e.currentTarget.checked)} />
+            <span>Enable Heartbeat</span>
+          </label>
+          <div class="field inline">
+            <label for="hb-mins">Every (min)</label>
+            <input
+              id="hb-mins"
+              type="number"
+              min="5"
+              max="1440"
+              value=${hbMins}
+              onInput=${(e) => setHbMins(e.currentTarget.value)}
+            />
+          </div>
+          <button class="btn small" disabled=${!!action.busy}>Save</button>
+          <button type="button" class="btn small" disabled=${!!action.busy} onClick=${runHeartbeatNow}>
+            Run Heartbeat now
+          </button>
+          <button type="button" class="btn small" disabled=${!!action.busy} onClick=${runPaBriefNow}>
+            Post PA Brief
+          </button>
+        </form>
+      </section>
 
-    <section class="pg-box stack" aria-labelledby="hk-h">
-      <h2 id="hk-h">Extensible Lifecycle Hooks (${hooks.length})</h2>
-      <p class="hint">Trigger webhooks or shell commands automatically on task, decision, or session events.</p>
-      <form class="pg-actions" onSubmit=${addHook}>
-        <input
-          aria-label="Hook name"
-          placeholder="Notify CI"
-          value=${hkName}
-          onInput=${(e) => setHkName(e.currentTarget.value)}
-          required
-        />
-        <select aria-label="Hook event" value=${hkEvent} onChange=${(e) => setHkEvent(e.currentTarget.value)}>
-          <option value="task:done">task:done</option>
-          <option value="task:failed">task:failed</option>
-          <option value="task:review">task:review</option>
-          <option value="decision:created">decision:created</option>
-          <option value="session:ended">session:ended</option>
-        </select>
-        <select aria-label="Hook kind" value=${hkKind} onChange=${(e) => setHkKind(e.currentTarget.value)}>
-          <option value="webhook">Webhook URL</option>
-          <option value="command">Shell Command</option>
-        </select>
-        <input
-          class="grow mono"
-          aria-label="Hook target"
-          placeholder=${hkKind === 'webhook'
-            ? 'https://example.com/hook'
-            : 'echo "$CONCLAVE_HOOK_EVENT" >> /tmp/hooks.log'}
-          value=${hkTarget}
-          onInput=${(e) => setHkTarget(e.currentTarget.value)}
-          required
-        />
-        <button class="btn small" disabled=${!!action.busy}>Add hook</button>
-      </form>
-      ${hooks.length > 0 &&
-      html`<ul class="list">
-        ${hooks.map(
-          (h) =>
-            html`<li key=${h.id} class="panel pg-row-between">
-              <span class="grow">
-                <strong>${h.name}</strong> <span class="badge mono">${h.event}</span>
-                <span class="badge">${h.kind}</span>
-                <span class="meta block mono">${h.target}</span>
-              </span>
-              <button type="button" class="btn small" disabled=${!!action.busy} onClick=${() => deleteHook(h.id)}>
-                Delete
-              </button>
-            </li>`
-        )}
-      </ul>`}
-    </section>
+      <section class="pg-box stack" aria-labelledby="hk-h">
+        <h2 id="hk-h">Extensible Lifecycle Hooks (${hooks.length})</h2>
+        <p class="hint">Trigger webhooks or shell commands automatically on task, decision, or session events.</p>
+        <form class="stack" onSubmit=${addHook}>
+          <div class="pg-form-grid">
+            <div class="field">
+              <label for="hk-name">Hook name</label>
+              <input
+                id="hk-name"
+                placeholder="Notify CI"
+                value=${hkName}
+                onInput=${(e) => setHkName(e.currentTarget.value)}
+                required
+              />
+            </div>
+            <div class="field">
+              <label for="hk-event">Event</label>
+              <select id="hk-event" value=${hkEvent} onChange=${(e) => setHkEvent(e.currentTarget.value)}>
+                <option value="task:done">task:done</option>
+                <option value="task:failed">task:failed</option>
+                <option value="task:review">task:review</option>
+                <option value="decision:created">decision:created</option>
+                <option value="session:ended">session:ended</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="hk-kind">Kind</label>
+              <select id="hk-kind" value=${hkKind} onChange=${(e) => setHkKind(e.currentTarget.value)}>
+                <option value="webhook">Webhook URL</option>
+                <option value="command">Shell Command</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="hk-target">Target</label>
+              <input
+                id="hk-target"
+                class="mono"
+                placeholder=${hkKind === 'webhook'
+                  ? 'https://example.com/hook'
+                  : 'echo "$CONCLAVE_HOOK_EVENT" >> /tmp/hooks.log'}
+                value=${hkTarget}
+                onInput=${(e) => setHkTarget(e.currentTarget.value)}
+                required
+              />
+            </div>
+          </div>
+          <div class="pg-actions">
+            <button class="btn small" disabled=${!!action.busy}>Add hook</button>
+          </div>
+        </form>
+        ${hooks.length > 0 &&
+        html`<ul class="list">
+          ${hooks.map(
+            (h) =>
+              html`<li key=${h.id} class="panel pg-row-between">
+                <span class="grow">
+                  <strong>${h.name}</strong> <span class="badge mono">${h.event}</span>
+                  <span class="badge">${h.kind}</span>
+                  <span class="meta block mono">${h.target}</span>
+                </span>
+                <button type="button" class="btn small" disabled=${!!action.busy} onClick=${() => deleteHook(h.id)}>
+                  Delete
+                </button>
+              </li>`
+          )}
+        </ul>`}
+      </section>
+    </div>
   </div>`;
 }
 
@@ -742,465 +854,485 @@ export function ChannelsSettings() {
   return html`<div class="stack">
     <${ActionStatus} action=${action} />
 
-    <section class="pg-box stack" aria-labelledby="ch-tg-h">
-      <div class="pg-row-between">
-        <h2 id="ch-tg-h">Telegram Bot Gateway</h2>
-        <span class=${'badge' + (tg?.status?.polling ? '' : ' warn')}>
-          ${tg?.status?.polling ? 'Connected (polling)' : tg?.config?.enabled ? 'Idle' : 'Off'}
-        </span>
-      </div>
-      <p class="hint">
-        Two-way alerts and replies via Telegram Bot API. Replies answer pending Decision Gates or post to your
-        workspace. Token is encrypted at rest.
-      </p>
-      <form class="stack" onSubmit=${saveTelegram}>
-        <label class="pg-check">
-          <input type="checkbox" checked=${tgEnabled} onChange=${(e) => setTgEnabled(e.currentTarget.checked)} />
-          <span>Enable Telegram gateway</span>
-        </label>
-        <div class="field">
-          <label for="tg-tok">Bot token ${tg?.config?.hasToken ? `(saved: ${tg.config.maskedToken})` : ''}</label>
-          <input
-            id="tg-tok"
-            type="password"
-            placeholder="123456:ABC-DEF… (leave blank to keep current)"
-            value=${tgToken}
-            onInput=${(e) => setTgToken(e.currentTarget.value)}
-          />
+    <div class="pg-grid-2 fill-last">
+      <section class="pg-box stack" aria-labelledby="ch-tg-h">
+        <div class="pg-row-between">
+          <h2 id="ch-tg-h">Telegram Bot Gateway</h2>
+          <span class=${'badge' + (tg?.status?.polling ? '' : ' warn')}>
+            ${tg?.status?.polling ? 'Connected (polling)' : tg?.config?.enabled ? 'Idle' : 'Off'}
+          </span>
         </div>
-        <div class="field">
-          <label for="tg-chats">Allowed chat IDs (comma-separated numeric IDs)</label>
-          <input
-            id="tg-chats"
-            class="mono"
-            placeholder="123456789"
-            value=${tgChats}
-            onInput=${(e) => setTgChats(e.currentTarget.value)}
-          />
-        </div>
-        <div class="pg-actions">
-          <div class="field grow">
-            <label for="tg-ws">Target workspace for replies</label>
-            <select id="tg-ws" value=${tgWs} onChange=${(e) => setTgWs(e.currentTarget.value)}>
-              <option value="">First workspace</option>
-              ${(Array.isArray(wss) ? wss : []).map((w) => html`<option key=${w.id} value=${w.id}>${w.name}</option>`)}
-            </select>
+        <p class="hint">
+          Two-way alerts and replies via Telegram Bot API. Replies answer pending Decision Gates or post to your
+          workspace. Token is encrypted at rest.
+        </p>
+        <form class="stack" onSubmit=${saveTelegram}>
+          <label class="pg-check">
+            <input type="checkbox" checked=${tgEnabled} onChange=${(e) => setTgEnabled(e.currentTarget.checked)} />
+            <span>Enable Telegram gateway</span>
+          </label>
+          <div class="pg-form-grid">
+            <div class="field">
+              <label for="tg-tok">Bot token ${tg?.config?.hasToken ? `(saved: ${tg.config.maskedToken})` : ''}</label>
+              <input
+                id="tg-tok"
+                type="password"
+                placeholder="123456:ABC-DEF… (leave blank to keep)"
+                value=${tgToken}
+                onInput=${(e) => setTgToken(e.currentTarget.value)}
+              />
+            </div>
+            <div class="field">
+              <label for="tg-chats">Allowed chat IDs</label>
+              <input
+                id="tg-chats"
+                class="mono"
+                placeholder="123456789"
+                value=${tgChats}
+                onInput=${(e) => setTgChats(e.currentTarget.value)}
+              />
+            </div>
+            <div class="field">
+              <label for="tg-ws">Target workspace</label>
+              <select id="tg-ws" value=${tgWs} onChange=${(e) => setTgWs(e.currentTarget.value)}>
+                <option value="">First workspace</option>
+                ${(Array.isArray(wss) ? wss : []).map(
+                  (w) => html`<option key=${w.id} value=${w.id}>${w.name}</option>`
+                )}
+              </select>
+            </div>
+            <div class="field">
+              <label for="tg-chan">Channel</label>
+              <input id="tg-chan" value=${tgChan} onInput=${(e) => setTgChan(e.currentTarget.value)} />
+            </div>
+            <div class="field pg-col-full">
+              <label for="tg-scope">Scope</label>
+              <select id="tg-scope" value=${tgScope} onChange=${(e) => setTgScope(e.currentTarget.value)}>
+                <option value="attention">Attention only</option>
+                <option value="all">All events</option>
+              </select>
+            </div>
           </div>
-          <div class="field">
-            <label for="tg-chan">Channel</label>
-            <input id="tg-chan" value=${tgChan} onInput=${(e) => setTgChan(e.currentTarget.value)} />
+          <div class="pg-actions">
+            <button class="btn primary" disabled=${!!action.busy}>Save Telegram</button>
+            <button
+              type="button"
+              class="btn"
+              disabled=${!!action.busy}
+              onClick=${() =>
+                action.run('Sending Telegram test…', async () => {
+                  await actionRequest('api/messaging/telegram/test', { method: 'POST' }, 'Telegram test failed.');
+                  return 'Test message sent to Telegram.';
+                })}
+            >
+              Send test
+            </button>
           </div>
-          <div class="field">
-            <label for="tg-scope">Scope</label>
-            <select id="tg-scope" value=${tgScope} onChange=${(e) => setTgScope(e.currentTarget.value)}>
-              <option value="attention">Attention only</option>
-              <option value="all">All events</option>
-            </select>
-          </div>
-        </div>
-        <div class="pg-actions">
-          <button class="btn primary" disabled=${!!action.busy}>Save Telegram</button>
-          <button
-            type="button"
-            class="btn"
-            disabled=${!!action.busy}
-            onClick=${() =>
-              action.run('Sending Telegram test…', async () => {
-                await actionRequest('api/messaging/telegram/test', { method: 'POST' }, 'Telegram test failed.');
-                return 'Test message sent to Telegram.';
-              })}
-          >
-            Send test
-          </button>
-        </div>
-      </form>
-    </section>
+        </form>
+      </section>
 
-    <section class="pg-box stack" aria-labelledby="ch-dc-h">
-      <div class="pg-row-between">
-        <h2 id="ch-dc-h">Discord Bridge</h2>
-        <span class=${'badge' + (dc?.gateway === 'connected' ? '' : ' warn')}>${dc?.gateway || 'off'}</span>
-      </div>
-      <p class="hint">One Discord thread per active session, with alerts out and allowlisted replies typed back in.</p>
-      <form class="stack" onSubmit=${saveDiscord}>
-        <label class="pg-check">
-          <input type="checkbox" checked=${dcEnabled} onChange=${(e) => setDcEnabled(e.currentTarget.checked)} />
-          <span>Enable Discord bridge</span>
-        </label>
-        <div class="field">
-          <label for="dc-tok">Bot token ${dc?.hasToken ? `(saved: ${dc.tokenMasked})` : ''}</label>
-          <input
-            id="dc-tok"
-            type="password"
-            placeholder="Leave blank to keep saved token"
-            value=${dcToken}
-            onInput=${(e) => setDcToken(e.currentTarget.value)}
-          />
+      <section class="pg-box stack" aria-labelledby="ch-dc-h">
+        <div class="pg-row-between">
+          <h2 id="ch-dc-h">Discord Bridge</h2>
+          <span class=${'badge' + (dc?.gateway === 'connected' ? '' : ' warn')}>${dc?.gateway || 'off'}</span>
         </div>
-        <div class="pg-actions">
-          <div class="field grow">
-            <label for="dc-guild">Server (Guild) ID</label>
-            <input id="dc-guild" class="mono" value=${dcGuild} onInput=${(e) => setDcGuild(e.currentTarget.value)} />
+        <p class="hint">
+          One Discord thread per active session, with alerts out and allowlisted replies typed back in.
+        </p>
+        <form class="stack" onSubmit=${saveDiscord}>
+          <label class="pg-check">
+            <input type="checkbox" checked=${dcEnabled} onChange=${(e) => setDcEnabled(e.currentTarget.checked)} />
+            <span>Enable Discord bridge</span>
+          </label>
+          <div class="pg-form-grid">
+            <div class="field">
+              <label for="dc-tok">Bot token ${dc?.hasToken ? `(saved: ${dc.tokenMasked})` : ''}</label>
+              <input
+                id="dc-tok"
+                type="password"
+                placeholder="Leave blank to keep saved token"
+                value=${dcToken}
+                onInput=${(e) => setDcToken(e.currentTarget.value)}
+              />
+            </div>
+            <div class="field">
+              <label for="dc-users">Allowed Discord user IDs</label>
+              <input id="dc-users" class="mono" value=${dcUsers} onInput=${(e) => setDcUsers(e.currentTarget.value)} />
+            </div>
+            <div class="field">
+              <label for="dc-guild">Server (Guild) ID</label>
+              <input id="dc-guild" class="mono" value=${dcGuild} onInput=${(e) => setDcGuild(e.currentTarget.value)} />
+            </div>
+            <div class="field">
+              <label for="dc-chan">Parent channel ID</label>
+              <input
+                id="dc-chan"
+                class="mono"
+                value=${dcChannel}
+                onInput=${(e) => setDcChannel(e.currentTarget.value)}
+              />
+            </div>
           </div>
-          <div class="field grow">
-            <label for="dc-chan">Parent channel ID</label>
-            <input id="dc-chan" class="mono" value=${dcChannel} onInput=${(e) => setDcChannel(e.currentTarget.value)} />
+          <div class="pg-actions">
+            <button class="btn" disabled=${!!action.busy}>Save Discord</button>
+            <button
+              type="button"
+              class="btn"
+              disabled=${!!action.busy}
+              onClick=${() =>
+                action.run('Sending Discord test…', async () => {
+                  await actionRequest('api/discord/test', { method: 'POST' }, 'Discord test failed.');
+                  return 'Discord test message sent.';
+                })}
+            >
+              Send test
+            </button>
           </div>
-        </div>
-        <div class="field">
-          <label for="dc-users">Allowed Discord user IDs</label>
-          <input id="dc-users" class="mono" value=${dcUsers} onInput=${(e) => setDcUsers(e.currentTarget.value)} />
-        </div>
-        <div class="pg-actions">
-          <button class="btn" disabled=${!!action.busy}>Save Discord</button>
-          <button
-            type="button"
-            class="btn"
-            disabled=${!!action.busy}
-            onClick=${() =>
-              action.run('Sending Discord test…', async () => {
-                await actionRequest('api/discord/test', { method: 'POST' }, 'Discord test failed.');
-                return 'Discord test message sent.';
-              })}
-          >
-            Send test
-          </button>
-        </div>
-      </form>
-    </section>
+        </form>
+      </section>
 
-    <section class="pg-box stack" aria-labelledby="ch-wh-h">
-      <h2 id="ch-wh-h">Webhook Notifier (ntfy / Slack / Generic)</h2>
-      <form class="stack" onSubmit=${saveWebhook}>
-        <label class="pg-check">
-          <input type="checkbox" checked=${whEnabled} onChange=${(e) => setWhEnabled(e.currentTarget.checked)} />
-          <span>Enable outbound webhook</span>
-        </label>
-        <div class="pg-actions">
-          <div class="field grow">
-            <label for="wh-url">Webhook URL</label>
-            <input
-              id="wh-url"
-              type="url"
-              placeholder=${wh?.hasUrl ? wh.urlMasked || 'Saved (leave blank to keep)' : 'https://ntfy.sh/my-topic'}
-              value=${whUrl}
-              onInput=${(e) => setWhUrl(e.currentTarget.value)}
-            />
+      <section class="pg-box stack" aria-labelledby="ch-wh-h">
+        <h2 id="ch-wh-h">Webhook Notifier (ntfy / Slack / Generic)</h2>
+        <form class="stack" onSubmit=${saveWebhook}>
+          <label class="pg-check">
+            <input type="checkbox" checked=${whEnabled} onChange=${(e) => setWhEnabled(e.currentTarget.checked)} />
+            <span>Enable outbound webhook</span>
+          </label>
+          <div class="pg-form-grid">
+            <div class="field">
+              <label for="wh-url">Webhook URL</label>
+              <input
+                id="wh-url"
+                type="url"
+                placeholder=${wh?.hasUrl ? wh.urlMasked || 'Saved (leave blank to keep)' : 'https://ntfy.sh/my-topic'}
+                value=${whUrl}
+                onInput=${(e) => setWhUrl(e.currentTarget.value)}
+              />
+            </div>
+            <div class="field">
+              <label for="wh-fmt">Format</label>
+              <select id="wh-fmt" value=${whFormat} onChange=${(e) => setWhFormat(e.currentTarget.value)}>
+                <option value="generic">Generic JSON</option>
+                <option value="ntfy">ntfy</option>
+                <option value="slack">Slack</option>
+                <option value="discord">Discord Webhook</option>
+              </select>
+            </div>
           </div>
-          <div class="field">
-            <label for="wh-fmt">Format</label>
-            <select id="wh-fmt" value=${whFormat} onChange=${(e) => setWhFormat(e.currentTarget.value)}>
-              <option value="generic">Generic JSON</option>
-              <option value="ntfy">ntfy</option>
-              <option value="slack">Slack</option>
-              <option value="discord">Discord Webhook</option>
-            </select>
+          <div class="pg-actions">
+            <button class="btn" disabled=${!!action.busy}>Save webhook</button>
+            <button
+              type="button"
+              class="btn"
+              disabled=${!!action.busy}
+              onClick=${() =>
+                action.run('Sending webhook test…', async () => {
+                  await actionRequest('api/webhook/test', { method: 'POST' }, 'Webhook test failed.');
+                  return 'Webhook test sent.';
+                })}
+            >
+              Send test
+            </button>
           </div>
-        </div>
-        <div class="pg-actions">
-          <button class="btn" disabled=${!!action.busy}>Save webhook</button>
-          <button
-            type="button"
-            class="btn"
-            disabled=${!!action.busy}
-            onClick=${() =>
-              action.run('Sending webhook test…', async () => {
-                await actionRequest('api/webhook/test', { method: 'POST' }, 'Webhook test failed.');
-                return 'Webhook test sent.';
-              })}
-          >
-            Send test
-          </button>
-        </div>
-      </form>
-    </section>
+        </form>
+      </section>
 
-    <section class="pg-box stack" aria-labelledby="ch-sl-h">
-      <div class="pg-row-between">
-        <h2 id="ch-sl-h">Slack Bot Gateway</h2>
-        <span class=${'badge' + (sl?.status?.connected ? '' : ' warn')}>
-          ${sl?.status?.connected ? 'Connected' : sl?.config?.enabled ? 'Idle' : 'Off'}
-        </span>
-      </div>
-      <p class="hint">
-        Two-way alerts and inbound Events API replies (<code>/api/webhooks/slack</code>) using a Bot OAuth token and
-        Signing Secret (encrypted at rest).
-      </p>
-      <form class="stack" onSubmit=${saveSlack}>
-        <label class="pg-check">
-          <input type="checkbox" checked=${slEnabled} onChange=${(e) => setSlEnabled(e.currentTarget.checked)} />
-          <span>Enable Slack gateway</span>
-        </label>
-        <div class="pg-form-grid">
-          <div class="field">
-            <label for="sl-tok">Bot Token (xoxb-…)</label>
-            <input
-              id="sl-tok"
-              type="password"
-              placeholder=${sl?.config?.hasToken ? 'Saved (leave blank to keep)' : 'xoxb-…'}
-              value=${slToken}
-              onInput=${(e) => setSlToken(e.currentTarget.value)}
-            />
+      <section class="pg-box stack" aria-labelledby="ch-sl-h">
+        <div class="pg-row-between">
+          <h2 id="ch-sl-h">Slack Bot Gateway</h2>
+          <span class=${'badge' + (sl?.status?.connected ? '' : ' warn')}>
+            ${sl?.status?.connected ? 'Connected' : sl?.config?.enabled ? 'Idle' : 'Off'}
+          </span>
+        </div>
+        <p class="hint">
+          Two-way alerts and inbound Events API replies (<code>/api/webhooks/slack</code>) using a Bot OAuth token and
+          Signing Secret (encrypted at rest).
+        </p>
+        <form class="stack" onSubmit=${saveSlack}>
+          <label class="pg-check">
+            <input type="checkbox" checked=${slEnabled} onChange=${(e) => setSlEnabled(e.currentTarget.checked)} />
+            <span>Enable Slack gateway</span>
+          </label>
+          <div class="pg-form-grid">
+            <div class="field">
+              <label for="sl-tok">Bot Token (xoxb-…)</label>
+              <input
+                id="sl-tok"
+                type="password"
+                placeholder=${sl?.config?.hasToken ? 'Saved (leave blank to keep)' : 'xoxb-…'}
+                value=${slToken}
+                onInput=${(e) => setSlToken(e.currentTarget.value)}
+              />
+            </div>
+            <div class="field">
+              <label for="sl-sec">Signing Secret (Events API HMAC)</label>
+              <input
+                id="sl-sec"
+                type="password"
+                placeholder=${sl?.config?.hasSigningSecret ? 'Saved (leave blank to keep)' : 'Slack Signing Secret'}
+                value=${slSecret}
+                onInput=${(e) => setSlSecret(e.currentTarget.value)}
+              />
+            </div>
+            <div class="field">
+              <label for="sl-ch">Slack Channel ID</label>
+              <input
+                id="sl-ch"
+                class="mono"
+                placeholder="C0123456789"
+                value=${slChannel}
+                onInput=${(e) => setSlChannel(e.currentTarget.value)}
+              />
+            </div>
+            <div class="field">
+              <label for="sl-sc">Alert scope</label>
+              <select id="sl-sc" value=${slScope} onChange=${(e) => setSlScope(e.currentTarget.value)}>
+                <option value="attention">Attention & approvals</option>
+                <option value="all">All events</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="sl-ws">Target Workspace (inbound)</label>
+              <select id="sl-ws" value=${slWs} onChange=${(e) => setSlWs(e.currentTarget.value)}>
+                <option value="">None (outbound only)</option>
+                ${(Array.isArray(wss) ? wss : []).map(
+                  (w) => html`<option key=${w.id} value=${w.id}>${w.name}</option>`
+                )}
+              </select>
+            </div>
+            <div class="field">
+              <label for="sl-wsch">Workspace Channel</label>
+              <input id="sl-wsch" class="mono" value=${slWsChan} onInput=${(e) => setSlWsChan(e.currentTarget.value)} />
+            </div>
+          </div>
+          <div class="pg-actions">
+            <button class="btn" disabled=${!!action.busy}>Save Slack</button>
+            <button
+              type="button"
+              class="btn"
+              disabled=${!!action.busy}
+              onClick=${() =>
+                action.run('Sending Slack test…', async () => {
+                  await actionRequest('api/messaging/slack/test', { method: 'POST' }, 'Slack test failed.');
+                  return 'Slack test message sent.';
+                })}
+            >
+              Send test
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section class="pg-box stack" aria-labelledby="ch-wa-h">
+        <div class="pg-row-between">
+          <h2 id="ch-wa-h">WhatsApp Business Cloud API</h2>
+          <span class=${'badge' + (wa?.status?.connected ? '' : ' warn')}>
+            ${wa?.status?.connected ? 'Connected' : wa?.config?.enabled ? 'Idle' : 'Off'}
+          </span>
+        </div>
+        <p class="hint">
+          Two-way alerts and DM pairing via Meta Graph API webhook (<code>/api/webhooks/whatsapp</code>). Unknown
+          senders receive a 6-digit pairing code to approve here.
+        </p>
+        <form class="stack" onSubmit=${saveWhatsApp}>
+          <label class="pg-check">
+            <input type="checkbox" checked=${waEnabled} onChange=${(e) => setWaEnabled(e.currentTarget.checked)} />
+            <span>Enable WhatsApp Cloud gateway</span>
+          </label>
+          <div class="pg-form-grid">
+            <div class="field">
+              <label for="wa-tok">Access Token</label>
+              <input
+                id="wa-tok"
+                type="password"
+                placeholder=${wa?.config?.hasAccessToken ? 'Saved (leave blank to keep)' : 'EAAG…'}
+                value=${waToken}
+                onInput=${(e) => setWaToken(e.currentTarget.value)}
+              />
+            </div>
+            <div class="field">
+              <label for="wa-sec">App Secret (HMAC verification)</label>
+              <input
+                id="wa-sec"
+                type="password"
+                placeholder=${wa?.config?.hasAppSecret ? 'Saved (leave blank to keep)' : 'Meta App Secret'}
+                value=${waAppSecret}
+                onInput=${(e) => setWaAppSecret(e.currentTarget.value)}
+              />
+            </div>
+            <div class="field">
+              <label for="wa-pid">Phone Number ID</label>
+              <input
+                id="wa-pid"
+                class="mono"
+                value=${waPhoneId}
+                onInput=${(e) => setWaPhoneId(e.currentTarget.value)}
+              />
+            </div>
+            <div class="field">
+              <label for="wa-vt">Verify Token</label>
+              <input id="wa-vt" class="mono" value=${waVerify} onInput=${(e) => setWaVerify(e.currentTarget.value)} />
+            </div>
+            <div class="field">
+              <label for="wa-ws">Target Workspace ID (inbound DMs)</label>
+              <input
+                id="wa-ws"
+                class="mono"
+                placeholder="e.g. demo-app"
+                value=${waWorkspaceId}
+                onInput=${(e) => setWaWorkspaceId(e.currentTarget.value)}
+              />
+            </div>
+            <div class="field">
+              <label for="wa-ch">Target Channel</label>
+              <input
+                id="wa-ch"
+                class="mono"
+                placeholder="general"
+                value=${waChannel}
+                onInput=${(e) => setWaChannel(e.currentTarget.value)}
+              />
+            </div>
           </div>
           <div class="field">
-            <label for="sl-sec">Signing Secret (Events API HMAC)</label>
+            <label for="wa-nums">Allowed E.164 phone numbers (comma-separated, digits only)</label>
             <input
-              id="sl-sec"
-              type="password"
-              placeholder=${sl?.config?.hasSigningSecret ? 'Saved (leave blank to keep)' : 'Slack Signing Secret'}
-              value=${slSecret}
-              onInput=${(e) => setSlSecret(e.currentTarget.value)}
-            />
-          </div>
-          <div class="field">
-            <label for="sl-ch">Slack Channel ID</label>
-            <input
-              id="sl-ch"
+              id="wa-nums"
               class="mono"
-              placeholder="C0123456789"
-              value=${slChannel}
-              onInput=${(e) => setSlChannel(e.currentTarget.value)}
+              placeholder="14155550199, 628123456789"
+              value=${waNumbers}
+              onInput=${(e) => setWaNumbers(e.currentTarget.value)}
             />
           </div>
-          <div class="field">
-            <label for="sl-sc">Alert scope</label>
-            <select id="sl-sc" value=${slScope} onChange=${(e) => setSlScope(e.currentTarget.value)}>
-              <option value="attention">Attention & approvals</option>
-              <option value="all">All events</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="sl-ws">Target Workspace (inbound)</label>
-            <select id="sl-ws" value=${slWs} onChange=${(e) => setSlWs(e.currentTarget.value)}>
-              <option value="">None (outbound only)</option>
-              ${(Array.isArray(wss) ? wss : []).map((w) => html`<option key=${w.id} value=${w.id}>${w.name}</option>`)}
-            </select>
-          </div>
-          <div class="field">
-            <label for="sl-wsch">Workspace Channel</label>
-            <input id="sl-wsch" class="mono" value=${slWsChan} onInput=${(e) => setSlWsChan(e.currentTarget.value)} />
-          </div>
-        </div>
-        <div class="pg-actions">
-          <button class="btn" disabled=${!!action.busy}>Save Slack</button>
-          <button
-            type="button"
-            class="btn"
-            disabled=${!!action.busy}
-            onClick=${() =>
-              action.run('Sending Slack test…', async () => {
-                await actionRequest('api/messaging/slack/test', { method: 'POST' }, 'Slack test failed.');
-                return 'Slack test message sent.';
-              })}
-          >
-            Send test
-          </button>
-        </div>
-      </form>
-    </section>
-
-    <section class="pg-box stack" aria-labelledby="ch-wa-h">
-      <div class="pg-row-between">
-        <h2 id="ch-wa-h">WhatsApp Business Cloud API</h2>
-        <span class=${'badge' + (wa?.status?.connected ? '' : ' warn')}>
-          ${wa?.status?.connected ? 'Connected' : wa?.config?.enabled ? 'Idle' : 'Off'}
-        </span>
-      </div>
-      <p class="hint">
-        Two-way alerts and DM pairing via Meta Graph API webhook (<code>/api/webhooks/whatsapp</code>). Unknown senders
-        receive a 6-digit pairing code to approve here.
-      </p>
-      <form class="stack" onSubmit=${saveWhatsApp}>
-        <label class="pg-check">
-          <input type="checkbox" checked=${waEnabled} onChange=${(e) => setWaEnabled(e.currentTarget.checked)} />
-          <span>Enable WhatsApp Cloud gateway</span>
-        </label>
-        <div class="pg-form-grid">
-          <div class="field">
-            <label for="wa-tok">Access Token</label>
+          ${Array.isArray(wa?.config?.pendingPairings) &&
+          wa.config.pendingPairings.length > 0 &&
+          html`<div class="pg-actions">
+            <span class="meta">Pending pairings:</span>
+            ${wa.config.pendingPairings.map(
+              (p) =>
+                html`<button
+                  type="button"
+                  key=${p.code}
+                  class="chip"
+                  disabled=${!!action.busy}
+                  onClick=${() => approveWaPair(p.code)}
+                >
+                  Approve ${p.from} (${p.code})
+                </button>`
+            )}
+          </div>`}
+          <div class="pg-actions">
+            <button class="btn" disabled=${!!action.busy}>Save WhatsApp</button>
+            <button
+              type="button"
+              class="btn"
+              disabled=${!!action.busy}
+              onClick=${() =>
+                action.run('Sending WhatsApp test…', async () => {
+                  await actionRequest('api/messaging/whatsapp/test', { method: 'POST' }, 'WhatsApp test failed.');
+                  return 'WhatsApp test message sent.';
+                })}
+            >
+              Send test
+            </button>
             <input
-              id="wa-tok"
-              type="password"
-              placeholder=${wa?.config?.hasAccessToken ? 'Saved (leave blank to keep)' : 'EAAG…'}
-              value=${waToken}
-              onInput=${(e) => setWaToken(e.currentTarget.value)}
-            />
-          </div>
-          <div class="field">
-            <label for="wa-sec">App Secret (HMAC verification)</label>
-            <input
-              id="wa-sec"
-              type="password"
-              placeholder=${wa?.config?.hasAppSecret ? 'Saved (leave blank to keep)' : 'Meta App Secret'}
-              value=${waAppSecret}
-              onInput=${(e) => setWaAppSecret(e.currentTarget.value)}
-            />
-          </div>
-          <div class="field">
-            <label for="wa-pid">Phone Number ID</label>
-            <input id="wa-pid" class="mono" value=${waPhoneId} onInput=${(e) => setWaPhoneId(e.currentTarget.value)} />
-          </div>
-          <div class="field">
-            <label for="wa-vt">Verify Token</label>
-            <input id="wa-vt" class="mono" value=${waVerify} onInput=${(e) => setWaVerify(e.currentTarget.value)} />
-          </div>
-          <div class="field">
-            <label for="wa-ws">Target Workspace ID (inbound DMs)</label>
-            <input
-              id="wa-ws"
+              aria-label="Approve 6-digit DM pairing code"
               class="mono"
-              placeholder="e.g. demo-app"
-              value=${waWorkspaceId}
-              onInput=${(e) => setWaWorkspaceId(e.currentTarget.value)}
+              placeholder="6-digit pair code"
+              value=${waPairCode}
+              onInput=${(e) => setWaPairCode(e.currentTarget.value)}
             />
+            <button
+              type="button"
+              class="btn small"
+              disabled=${!!action.busy || !waPairCode.trim()}
+              onClick=${() => approveWaPair(waPairCode.trim())}
+            >
+              Approve code
+            </button>
           </div>
-          <div class="field">
-            <label for="wa-ch">Target Channel</label>
-            <input
-              id="wa-ch"
-              class="mono"
-              placeholder="general"
-              value=${waChannel}
-              onInput=${(e) => setWaChannel(e.currentTarget.value)}
-            />
-          </div>
-        </div>
-        <div class="field">
-          <label for="wa-nums">Allowed E.164 phone numbers (comma-separated, digits only)</label>
-          <input
-            id="wa-nums"
-            class="mono"
-            placeholder="14155550199, 628123456789"
-            value=${waNumbers}
-            onInput=${(e) => setWaNumbers(e.currentTarget.value)}
-          />
-        </div>
-        ${Array.isArray(wa?.config?.pendingPairings) &&
-        wa.config.pendingPairings.length > 0 &&
-        html`<div class="pg-actions">
-          <span class="meta">Pending pairings:</span>
-          ${wa.config.pendingPairings.map(
-            (p) =>
-              html`<button
-                type="button"
-                key=${p.code}
-                class="chip"
-                disabled=${!!action.busy}
-                onClick=${() => approveWaPair(p.code)}
-              >
-                Approve ${p.from} (${p.code})
-              </button>`
-          )}
-        </div>`}
-        <div class="pg-actions">
-          <button class="btn" disabled=${!!action.busy}>Save WhatsApp</button>
-          <button
-            type="button"
-            class="btn"
-            disabled=${!!action.busy}
-            onClick=${() =>
-              action.run('Sending WhatsApp test…', async () => {
-                await actionRequest('api/messaging/whatsapp/test', { method: 'POST' }, 'WhatsApp test failed.');
-                return 'WhatsApp test message sent.';
-              })}
-          >
-            Send test
-          </button>
-          <input
-            aria-label="Approve 6-digit DM pairing code"
-            class="mono"
-            placeholder="6-digit pair code"
-            value=${waPairCode}
-            onInput=${(e) => setWaPairCode(e.currentTarget.value)}
-          />
-          <button
-            type="button"
-            class="btn small"
-            disabled=${!!action.busy || !waPairCode.trim()}
-            onClick=${() => approveWaPair(waPairCode.trim())}
-          >
-            Approve code
-          </button>
-        </div>
-      </form>
-    </section>
+        </form>
+      </section>
 
-    <section class="pg-box stack" aria-labelledby="ch-mx-h">
-      <div class="pg-row-between">
-        <h2 id="ch-mx-h">Matrix Bridge</h2>
-        <span class=${'badge' + (mx?.status?.connected ? '' : ' warn')}>
-          ${mx?.status?.connected ? 'Connected' : mx?.config?.enabled ? 'Idle' : 'Off'}
-        </span>
-      </div>
-      <p class="hint">
-        Two-way Matrix rooms via Client-Server API (<code>/sync</code> polling for inbound replies when Target Workspace
-        is set).
-      </p>
-      <form class="stack" onSubmit=${saveMatrix}>
-        <label class="pg-check">
-          <input type="checkbox" checked=${mxEnabled} onChange=${(e) => setMxEnabled(e.currentTarget.checked)} />
-          <span>Enable Matrix bridge</span>
-        </label>
-        <div class="pg-form-grid">
+      <section class="pg-box stack" aria-labelledby="ch-mx-h">
+        <div class="pg-row-between">
+          <h2 id="ch-mx-h">Matrix Bridge</h2>
+          <span class=${'badge' + (mx?.status?.connected ? '' : ' warn')}>
+            ${mx?.status?.connected ? 'Connected' : mx?.config?.enabled ? 'Idle' : 'Off'}
+          </span>
+        </div>
+        <p class="hint">
+          Two-way Matrix rooms via Client-Server API (<code>/sync</code> polling for inbound replies when Target
+          Workspace is set).
+        </p>
+        <form class="stack" onSubmit=${saveMatrix}>
+          <label class="pg-check">
+            <input type="checkbox" checked=${mxEnabled} onChange=${(e) => setMxEnabled(e.currentTarget.checked)} />
+            <span>Enable Matrix bridge</span>
+          </label>
+          <div class="pg-form-grid">
+            <div class="field">
+              <label for="mx-url">Homeserver URL</label>
+              <input
+                id="mx-url"
+                type="url"
+                placeholder="https://matrix.org"
+                value=${mxUrl}
+                onInput=${(e) => setMxUrl(e.currentTarget.value)}
+              />
+            </div>
+            <div class="field">
+              <label for="mx-tok">Access Token</label>
+              <input
+                id="mx-tok"
+                type="password"
+                placeholder=${mx?.config?.hasAccessToken ? 'Saved (leave blank to keep)' : 'syt_…'}
+                value=${mxToken}
+                onInput=${(e) => setMxToken(e.currentTarget.value)}
+              />
+            </div>
+            <div class="field">
+              <label for="mx-ws">Target Workspace (inbound /sync)</label>
+              <select id="mx-ws" value=${mxWs} onChange=${(e) => setMxWs(e.currentTarget.value)}>
+                <option value="">None (outbound only)</option>
+                ${(Array.isArray(wss) ? wss : []).map(
+                  (w) => html`<option key=${w.id} value=${w.id}>${w.name}</option>`
+                )}
+              </select>
+            </div>
+            <div class="field">
+              <label for="mx-ch">Workspace Channel</label>
+              <input id="mx-ch" class="mono" value=${mxChan} onInput=${(e) => setMxChan(e.currentTarget.value)} />
+            </div>
+          </div>
           <div class="field">
-            <label for="mx-url">Homeserver URL</label>
+            <label for="mx-rooms">Room IDs (comma-separated)</label>
             <input
-              id="mx-url"
-              type="url"
-              placeholder="https://matrix.org"
-              value=${mxUrl}
-              onInput=${(e) => setMxUrl(e.currentTarget.value)}
+              id="mx-rooms"
+              class="mono"
+              placeholder="!roomid:matrix.org"
+              value=${mxRooms}
+              onInput=${(e) => setMxRooms(e.currentTarget.value)}
             />
           </div>
-          <div class="field">
-            <label for="mx-tok">Access Token</label>
-            <input
-              id="mx-tok"
-              type="password"
-              placeholder=${mx?.config?.hasAccessToken ? 'Saved (leave blank to keep)' : 'syt_…'}
-              value=${mxToken}
-              onInput=${(e) => setMxToken(e.currentTarget.value)}
-            />
+          <div class="pg-actions">
+            <button class="btn" disabled=${!!action.busy}>Save Matrix</button>
+            <button
+              type="button"
+              class="btn"
+              disabled=${!!action.busy}
+              onClick=${() =>
+                action.run('Sending Matrix test…', async () => {
+                  await actionRequest('api/messaging/matrix/test', { method: 'POST' }, 'Matrix test failed.');
+                  return 'Matrix test message sent.';
+                })}
+            >
+              Send test
+            </button>
           </div>
-          <div class="field">
-            <label for="mx-ws">Target Workspace (inbound /sync)</label>
-            <select id="mx-ws" value=${mxWs} onChange=${(e) => setMxWs(e.currentTarget.value)}>
-              <option value="">None (outbound only)</option>
-              ${(Array.isArray(wss) ? wss : []).map((w) => html`<option key=${w.id} value=${w.id}>${w.name}</option>`)}
-            </select>
-          </div>
-          <div class="field">
-            <label for="mx-ch">Workspace Channel</label>
-            <input id="mx-ch" class="mono" value=${mxChan} onInput=${(e) => setMxChan(e.currentTarget.value)} />
-          </div>
-        </div>
-        <div class="field">
-          <label for="mx-rooms">Room IDs (comma-separated)</label>
-          <input
-            id="mx-rooms"
-            class="mono"
-            placeholder="!roomid:matrix.org"
-            value=${mxRooms}
-            onInput=${(e) => setMxRooms(e.currentTarget.value)}
-          />
-        </div>
-        <div class="pg-actions">
-          <button class="btn" disabled=${!!action.busy}>Save Matrix</button>
-          <button
-            type="button"
-            class="btn"
-            disabled=${!!action.busy}
-            onClick=${() =>
-              action.run('Sending Matrix test…', async () => {
-                await actionRequest('api/messaging/matrix/test', { method: 'POST' }, 'Matrix test failed.');
-                return 'Matrix test message sent.';
-              })}
-          >
-            Send test
-          </button>
-        </div>
-      </form>
-    </section>
+        </form>
+      </section>
+    </div>
   </div>`;
 }
 
@@ -1274,7 +1406,7 @@ export function McpIntegrationsSettings() {
         page.
       </p>
       <form class="stack" onSubmit=${addRemote}>
-        <div class="pg-actions">
+        <div class="pg-form-grid">
           <div class="field">
             <label for="mcp-name">Server name</label>
             <input
@@ -1292,7 +1424,7 @@ export function McpIntegrationsSettings() {
               <option value="sse">SSE</option>
             </select>
           </div>
-          <div class="field grow">
+          <div class="field">
             <label for="mcp-url">HTTPS URL</label>
             <input
               id="mcp-url"
@@ -1303,16 +1435,16 @@ export function McpIntegrationsSettings() {
               required
             />
           </div>
-        </div>
-        <div class="field">
-          <label for="mcp-hdr">Authorization header (optional, encrypted at rest)</label>
-          <input
-            id="mcp-hdr"
-            type="password"
-            placeholder="Bearer …"
-            value=${authHeader}
-            onInput=${(e) => setAuthHeader(e.currentTarget.value)}
-          />
+          <div class="field">
+            <label for="mcp-hdr">Authorization header (optional, encrypted)</label>
+            <input
+              id="mcp-hdr"
+              type="password"
+              placeholder="Bearer …"
+              value=${authHeader}
+              onInput=${(e) => setAuthHeader(e.currentTarget.value)}
+            />
+          </div>
         </div>
         <div class="pg-actions">
           <button class="btn primary" disabled=${!!action.busy}>Add MCP server</button>
@@ -1341,46 +1473,48 @@ export function McpIntegrationsSettings() {
       </ul>`}
     </section>
 
-    <section class="pg-box stack" aria-labelledby="mcp-sync-h">
-      <div class="pg-row-between">
-        <h2 id="mcp-sync-h">Cross-CLI MCP Sync</h2>
-        <button type="button" class="btn small" disabled=${!!action.busy || !syncEnabled} onClick=${applySync}>
-          Sync installed CLIs
-        </button>
-      </div>
-      <label class="pg-check">
-        <input
-          type="checkbox"
-          checked=${syncEnabled}
-          disabled=${!!action.busy}
-          onChange=${(e) => toggleSyncEnabled(e.currentTarget.checked)}
-        />
-        <span>Allow Conclave to update other CLIs' user MCP config files</span>
-      </label>
-      <p class="hint">
-        Keeps MCP tool servers mirrored across Claude Code, Codex, Gemini CLI, OpenCode, and Copilot CLI.
-      </p>
-      ${syncPreview &&
-      html`<p class="meta">
-        Detected CLIs: ${(syncPreview.targets ?? []).map((t) => `${t.label || t.id}`).join(', ') || 'none'}
-      </p>`}
-    </section>
+    <div class="pg-grid-2 fill-last">
+      <section class="pg-box stack" aria-labelledby="mcp-sync-h">
+        <div class="pg-row-between">
+          <h2 id="mcp-sync-h">Cross-CLI MCP Sync</h2>
+          <button type="button" class="btn small" disabled=${!!action.busy || !syncEnabled} onClick=${applySync}>
+            Sync installed CLIs
+          </button>
+        </div>
+        <label class="pg-check">
+          <input
+            type="checkbox"
+            checked=${syncEnabled}
+            disabled=${!!action.busy}
+            onChange=${(e) => toggleSyncEnabled(e.currentTarget.checked)}
+          />
+          <span>Allow Conclave to update other CLIs' user MCP config files</span>
+        </label>
+        <p class="hint">
+          Keeps MCP tool servers mirrored across Claude Code, Codex, Gemini CLI, OpenCode, and Copilot CLI.
+        </p>
+        ${syncPreview &&
+        html`<p class="meta">
+          Detected CLIs: ${(syncPreview.targets ?? []).map((t) => `${t.label || t.id}`).join(', ') || 'none'}
+        </p>`}
+      </section>
 
-    <section class="pg-box stack" aria-labelledby="mcp-ext-h">
-      <h2 id="mcp-ext-h">Connect External Clients & IDEs (HTTP MCP + ACP)</h2>
-      <p class="hint">
-        Use Conclave as a remote MCP server (Cursor, Claude Desktop) or connect VS Code / Zed / JetBrains via ACP.
-      </p>
-      ${mcpInfo &&
-      html`<dl class="pg-dl">
-        <dt>Remote HTTP MCP endpoint</dt>
-        <dd class="mono">${mcpInfo.endpoint}</dd>
-        <dt>Stdio MCP command</dt>
-        <dd class="mono">${mcpInfo.stdioCommand}</dd>
-        <dt>IDE ACP server command</dt>
-        <dd class="mono">${mcpInfo.acpCommand}</dd>
-      </dl>`}
-    </section>
+      <section class="pg-box stack" aria-labelledby="mcp-ext-h">
+        <h2 id="mcp-ext-h">Connect External Clients & IDEs (HTTP MCP + ACP)</h2>
+        <p class="hint">
+          Use Conclave as a remote MCP server (Cursor, Claude Desktop) or connect VS Code / Zed / JetBrains via ACP.
+        </p>
+        ${mcpInfo &&
+        html`<dl class="pg-dl">
+          <dt>Remote HTTP MCP endpoint</dt>
+          <dd class="mono">${mcpInfo.endpoint}</dd>
+          <dt>Stdio MCP command</dt>
+          <dd class="mono">${mcpInfo.stdioCommand}</dd>
+          <dt>IDE ACP server command</dt>
+          <dd class="mono">${mcpInfo.acpCommand}</dd>
+        </dl>`}
+      </section>
+    </div>
 
     <${LocalPluginsPanel} />
   </div>`;
@@ -3309,36 +3443,52 @@ export function AdminUsersSettings() {
     <${LoadStatus} error=${err} />
     <section class="pg-box stack" aria-labelledby="adm-u-new">
       <h2 id="adm-u-new">Add User Account</h2>
-      <form class="pg-actions" onSubmit=${createUser}>
-        <input
-          aria-label="Username"
-          placeholder="username"
-          value=${username}
-          onInput=${(e) => setUsername(e.currentTarget.value)}
-          required
-        />
-        <input
-          type="password"
-          aria-label="Password (optional — generates one-time password if blank)"
-          placeholder="Password (optional)"
-          value=${password}
-          onInput=${(e) => setPassword(e.currentTarget.value)}
-        />
-        <select aria-label="Role" value=${role} onChange=${(e) => setRole(e.currentTarget.value)}>
-          <option value="user">User</option>
-          <option value="admin">Admin</option>
-          <option value="viewer">Viewer</option>
-        </select>
-        <input
-          type="number"
-          min="0"
-          step="1"
-          aria-label="Monthly spend cap USD"
-          placeholder="Spend cap $"
-          value=${spendCap}
-          onInput=${(e) => setSpendCap(e.currentTarget.value)}
-        />
-        <button class="btn small primary" disabled=${!!action.busy}>Add user</button>
+      <form class="stack" onSubmit=${createUser}>
+        <div class="pg-form-grid">
+          <div class="field">
+            <label for="adm-u-name">Username</label>
+            <input
+              id="adm-u-name"
+              placeholder="username"
+              value=${username}
+              onInput=${(e) => setUsername(e.currentTarget.value)}
+              required
+            />
+          </div>
+          <div class="field">
+            <label for="adm-u-pass">Password (optional)</label>
+            <input
+              id="adm-u-pass"
+              type="password"
+              placeholder="Generates one-time password if blank"
+              value=${password}
+              onInput=${(e) => setPassword(e.currentTarget.value)}
+            />
+          </div>
+          <div class="field">
+            <label for="adm-u-role">Role</label>
+            <select id="adm-u-role" value=${role} onChange=${(e) => setRole(e.currentTarget.value)}>
+              <option value="user">User</option>
+              <option value="admin">Admin</option>
+              <option value="viewer">Viewer</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="adm-u-cap">Monthly spend cap (USD)</label>
+            <input
+              id="adm-u-cap"
+              type="number"
+              min="0"
+              step="1"
+              placeholder="No cap"
+              value=${spendCap}
+              onInput=${(e) => setSpendCap(e.currentTarget.value)}
+            />
+          </div>
+        </div>
+        <div class="pg-actions">
+          <button class="btn small primary" disabled=${!!action.busy}>Add user</button>
+        </div>
       </form>
     </section>
 

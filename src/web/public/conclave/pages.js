@@ -328,7 +328,7 @@ export function ActivityPage() {
     ${appr &&
     !appr.error &&
     (items.length
-      ? html`<ul class="pg-cards">
+      ? html`<ul class="pg-cards grid">
           ${items.map((a) => html`<${ApprovalCard} key=${a.id} a=${a} onDone=${reloadAppr} />`)}
         </ul>`
       : due.length || later.length || feed.length
@@ -724,7 +724,17 @@ export function TaskBoardPage() {
     html`<section class="pg-box stack" aria-label="Create delegated task">
       <h2>Create Task & DAG Dependencies</h2>
       <form class="stack" onSubmit=${createNewTask}>
-        <div class="pg-actions">
+        <div class="pg-form-grid">
+          <div class="field pg-col-full">
+            <label for="nt-title">Title</label>
+            <input
+              id="nt-title"
+              placeholder="Implement OAuth refresh flow"
+              value=${title}
+              onInput=${(e) => setTitle(e.currentTarget.value)}
+              required
+            />
+          </div>
           <div class="field">
             <label for="nt-to">Assign to agent</label>
             <select id="nt-to" value=${toAgent || agentList[0]?.id || ''} onChange=${(e) => setToAgent(e.target.value)}>
@@ -750,31 +760,21 @@ export function TaskBoardPage() {
               onInput=${(e) => setDeadlineMin(e.currentTarget.value)}
             />
           </div>
-          <label class="pg-check">
+          <label class="pg-check" style="align-self:end;padding-bottom:8px">
             <input type="checkbox" checked=${useWorktree} onChange=${(e) => setUseWorktree(e.currentTarget.checked)} />
             <span>Isolated git worktree</span>
           </label>
-        </div>
-        <div class="field">
-          <label for="nt-title">Title</label>
-          <input
-            id="nt-title"
-            placeholder="Implement OAuth refresh flow"
-            value=${title}
-            onInput=${(e) => setTitle(e.currentTarget.value)}
-            required
-          />
-        </div>
-        <div class="field">
-          <label for="nt-brief">Brief</label>
-          <textarea
-            id="nt-brief"
-            rows="3"
-            placeholder="Describe acceptance criteria, files to touch, and verification expected…"
-            value=${brief}
-            onInput=${(e) => setBrief(e.currentTarget.value)}
-            required
-          />
+          <div class="field pg-col-full">
+            <label for="nt-brief">Brief</label>
+            <textarea
+              id="nt-brief"
+              rows="3"
+              placeholder="Describe acceptance criteria, files to touch, and verification expected…"
+              value=${brief}
+              onInput=${(e) => setBrief(e.currentTarget.value)}
+              required
+            />
+          </div>
         </div>
         ${openTasks.length > 0 &&
         html`<div class="stack">
@@ -941,60 +941,62 @@ function NewAgent({ onDone, canCancel = true }) {
       navigate('/agents/' + enc(r.json.data.id));
     });
   };
-  return html`<form class="pg-box" onSubmit=${create}>
-    <div class="field">
-      <label for="na-n">Name</label
-      ><input
-        id="na-n"
-        required
-        maxlength="40"
-        value=${f.name}
-        onInput=${(e) => setF({ ...f, name: e.target.value })}
-      />
+  return html`<form class="pg-box stack" onSubmit=${create}>
+    <div class="pg-form-grid">
+      <div class="field">
+        <label for="na-n">Name</label
+        ><input
+          id="na-n"
+          required
+          maxlength="40"
+          value=${f.name}
+          onInput=${(e) => setF({ ...f, name: e.target.value })}
+        />
+      </div>
+      <div class="field">
+        <label for="na-p">Role</label>
+        <select id="na-p" value=${f.roleId} onChange=${(e) => setF({ ...f, roleId: e.target.value })}>
+          <option value="">My own (no starter skills)</option>
+          <${RoleOptions} cat=${cat} />
+        </select>
+        ${f.roleId && html`<p class="hint">${cat.roles.find((r) => r.id === f.roleId)?.does}</p>`}
+      </div>
+      <div class="field pg-col-full">
+        <label for="na-r">${f.roleId ? 'Role text (optional)' : 'Role text'}</label
+        ><input
+          id="na-r"
+          maxlength="200"
+          placeholder=${f.roleId ? 'Empty: the text of the role above' : 'Developer: writes and tests code'}
+          value=${f.role}
+          onInput=${(e) => setF({ ...f, role: e.target.value })}
+        />
+      </div>
+      ${(tiers.free.length > 0 || tiers.local.length > 0) &&
+      html`<div class="field">
+        <label for="na-tier">Tier</label>
+        <select id="na-tier" value=${tier} disabled=${!!action.busy} onChange=${(e) => setTier(e.currentTarget.value)}>
+          ${TIERS.filter(([id]) => id === 'subscription' || tiers[id].length).map(
+            ([id, label]) => html`<option key=${id} value=${id}>${label}</option>`
+          )}
+        </select>
+        ${tier === 'free' &&
+        html`<p class="hint">Free-tier agents are workers only and never run in sensitive workspaces.</p>`}
+      </div>`}
+      ${tier === 'subscription' &&
+      html`<div class="field">
+        <label for="na-c">AI Engine</label>
+        <select
+          id="na-c"
+          disabled=${tier !== 'subscription' || !!action.busy}
+          value=${preferred}
+          onChange=${(e) => setF({ ...f, preferredCli: e.target.value })}
+        >
+          ${(list.length ? list : [{ id: 'claude', name: 'Claude Code' }]).map(
+            (c) => html`<option key=${c.id} value=${c.id}>${c.name ?? c.label ?? c.id}</option>`
+          )}
+        </select>
+      </div>`}
     </div>
-    <div class="field">
-      <label for="na-p">Role</label>
-      <select id="na-p" value=${f.roleId} onChange=${(e) => setF({ ...f, roleId: e.target.value })}>
-        <option value="">My own (no starter skills)</option>
-        <${RoleOptions} cat=${cat} />
-      </select>
-      ${f.roleId && html`<p class="hint">${cat.roles.find((r) => r.id === f.roleId)?.does}</p>`}
-    </div>
-    <div class="field">
-      <label for="na-r">${f.roleId ? 'Role text (optional)' : 'Role text'}</label
-      ><input
-        id="na-r"
-        maxlength="200"
-        placeholder=${f.roleId ? 'Empty: the text of the role above' : 'Developer: writes and tests code'}
-        value=${f.role}
-        onInput=${(e) => setF({ ...f, role: e.target.value })}
-      />
-    </div>
-    ${(tiers.free.length > 0 || tiers.local.length > 0) &&
-    html`<div class="field">
-      <label for="na-tier">Tier</label>
-      <select id="na-tier" value=${tier} disabled=${!!action.busy} onChange=${(e) => setTier(e.currentTarget.value)}>
-        ${TIERS.filter(([id]) => id === 'subscription' || tiers[id].length).map(
-          ([id, label]) => html`<option key=${id} value=${id}>${label}</option>`
-        )}
-      </select>
-      ${tier === 'free' &&
-      html`<p class="hint">Free-tier agents are workers only and never run in sensitive workspaces.</p>`}
-    </div>`}
-    ${tier === 'subscription' &&
-    html`<div class="field">
-      <label for="na-c">AI Engine</label>
-      <select
-        id="na-c"
-        disabled=${tier !== 'subscription' || !!action.busy}
-        value=${preferred}
-        onChange=${(e) => setF({ ...f, preferredCli: e.target.value })}
-      >
-        ${(list.length ? list : [{ id: 'claude', name: 'Claude Code' }]).map(
-          (c) => html`<option key=${c.id} value=${c.id}>${c.name ?? c.label ?? c.id}</option>`
-        )}
-      </select>
-    </div>`}
     <div class="pg-actions">
       <button class="btn primary small" disabled=${!!action.busy}>${action.busy || 'Create'}</button>
       ${canCancel && html`<button type="button" class="btn small" onClick=${onDone}>Cancel</button>`}
@@ -1130,8 +1132,10 @@ function AgentProfile({ a, onSaved }) {
         <dd>${a.tier || '—'}</dd>
       </dl>
     </section>
-    <${RolePack} a=${a} onSaved=${onSaved} />
-    <${AssistantSwitch} a=${a} onSaved=${onSaved} />`;
+    <div class="pg-grid-2 fill-last">
+      <${RolePack} a=${a} onSaved=${onSaved} />
+      <${AssistantSwitch} a=${a} onSaved=${onSaved} />
+    </div>`;
 }
 
 /** Personal assistant: what the agent may read beyond its own workspace. The user's grant, off by default. */
@@ -2027,24 +2031,26 @@ function ImportSkillLink({ agents, action, onDone, onClose }) {
     }}
   >
     <h2>Import from Skills.sh</h2>
-    <label class="field">
-      <span>Skill link</span>
-      <input
-        type="url"
-        required
-        maxlength="250"
-        placeholder="https://skills.sh/owner/repo/skill"
-        value=${url}
-        onInput=${(event) => setUrl(event.currentTarget.value)}
-      />
-    </label>
-    <label class="field">
-      <span>Save to</span>
-      <select value=${destination} onChange=${(event) => setDestination(event.currentTarget.value)}>
-        ${agents.map((a) => html`<option key=${a.id} value=${a.id}>${a.name}</option>`)}
-        <option value="">Shared Library</option>
-      </select>
-    </label>
+    <div class="pg-form-grid">
+      <label class="field">
+        <span>Skill link</span>
+        <input
+          type="url"
+          required
+          maxlength="250"
+          placeholder="https://skills.sh/owner/repo/skill"
+          value=${url}
+          onInput=${(event) => setUrl(event.currentTarget.value)}
+        />
+      </label>
+      <label class="field">
+        <span>Save to</span>
+        <select value=${destination} onChange=${(event) => setDestination(event.currentTarget.value)}>
+          ${agents.map((a) => html`<option key=${a.id} value=${a.id}>${a.name}</option>`)}
+          <option value="">Shared Library</option>
+        </select>
+      </label>
+    </div>
     <div class="pg-actions">
       <button class="btn primary small" disabled=${!agent || !url.trim() || !!action.busy}>Import draft</button>
       <button type="button" class="btn small" disabled=${!!action.busy} onClick=${onClose}>Close</button>
@@ -3730,20 +3736,11 @@ function MailServerSettings() {
     </p>
     <form class="panel stack" onSubmit=${save}>
       <h2>Email server (SMTP)</h2>
-      ${field(
-        'smtp-host',
-        'Server',
-        html`<input id="smtp-host" placeholder="smtp.example.com" value=${cur.host} onInput=${set('host')} />`
-      )}
-      <div class="row-btns start">
+      <div class="pg-form-grid">
         ${field(
-          'smtp-sec',
-          'Security',
-          html`<select id="smtp-sec" value=${cur.security} onChange=${set('security')}>
-            <option value="starttls">STARTTLS (usually port 587)</option>
-            <option value="tls">TLS (usually port 465)</option>
-            <option value="none">None (only for a server on this machine)</option>
-          </select>`
+          'smtp-host',
+          'Server',
+          html`<input id="smtp-host" placeholder="smtp.example.com" value=${cur.host} onInput=${set('host')} />`
         )}
         ${field(
           'smtp-port',
@@ -3757,43 +3754,51 @@ function MailServerSettings() {
             onInput=${set('port', true)}
           />`
         )}
+        ${field(
+          'smtp-sec',
+          'Security',
+          html`<select id="smtp-sec" value=${cur.security} onChange=${set('security')}>
+            <option value="starttls">STARTTLS (usually port 587)</option>
+            <option value="tls">TLS (usually port 465)</option>
+            <option value="none">None (only for a server on this machine)</option>
+          </select>`
+        )}
+        ${field(
+          'smtp-from',
+          'Send from',
+          html`<input
+            id="smtp-from"
+            type="email"
+            placeholder="conclave@example.com"
+            value=${cur.from}
+            onInput=${set('from')}
+          />`
+        )}
+        ${field(
+          'smtp-user',
+          'Username',
+          html`<input id="smtp-user" autocomplete="off" value=${cur.username} onInput=${set('username')} />`,
+          'Leave empty if the server needs no login.'
+        )}
+        ${field(
+          'smtp-pass',
+          'Password',
+          html`<input
+            id="smtp-pass"
+            type="password"
+            autocomplete="new-password"
+            placeholder=${cur.hasPassword ? 'Saved (type to replace)' : ''}
+            value=${cur.password}
+            onInput=${set('password')}
+          />`,
+          'Stored encrypted. Only sent over TLS or STARTTLS.'
+        )}
+        <div class="field pg-col-full">
+          <label for="smtp-site">Conclave address</label>
+          <input id="smtp-site" type="url" value=${cur.siteUrl} onInput=${set('siteUrl')} />
+          <p class="hint">Links in emails open this address.</p>
+        </div>
       </div>
-      ${field(
-        'smtp-user',
-        'Username',
-        html`<input id="smtp-user" autocomplete="off" value=${cur.username} onInput=${set('username')} />`,
-        'Leave empty if the server needs no login.'
-      )}
-      ${field(
-        'smtp-pass',
-        'Password',
-        html`<input
-          id="smtp-pass"
-          type="password"
-          autocomplete="new-password"
-          placeholder=${cur.hasPassword ? 'Saved (type to replace)' : ''}
-          value=${cur.password}
-          onInput=${set('password')}
-        />`,
-        'Stored encrypted. Only sent over TLS or STARTTLS.'
-      )}
-      ${field(
-        'smtp-from',
-        'Send from',
-        html`<input
-          id="smtp-from"
-          type="email"
-          placeholder="conclave@example.com"
-          value=${cur.from}
-          onInput=${set('from')}
-        />`
-      )}
-      ${field(
-        'smtp-site',
-        'Conclave address',
-        html`<input id="smtp-site" type="url" value=${cur.siteUrl} onInput=${set('siteUrl')} />`,
-        'Links in emails open this address.'
-      )}
       <div class="pg-actions">
         <button class="btn primary" disabled=${!!action.busy || !cur.host.trim() || !cur.from.trim()}>Save</button>
         <button type="button" class="btn" disabled=${!!action.busy || !d} onClick=${test}>Send a test email</button>
@@ -4197,7 +4202,13 @@ export function SettingsPage({ me, multiUser }) {
       ${tab === 'Your profile' && html`<${ProfileStep} me=${me} onSaved=${() => {}} />`}
       ${tab === 'AI Engines' && html`<${AgentsStep} />`}
       ${tab === 'Models' &&
-      html`<div class="stack"><${ModelsStep} /><${EmbeddingSettingsPanel} /><${LocalModelAdvisorPanel} /></div>`}
+      html`<div class="stack">
+        <${ModelsStep} />
+        <div class="pg-grid-2 fill-last">
+          <${EmbeddingSettingsPanel} />
+          <${LocalModelAdvisorPanel} />
+        </div>
+      </div>`}
       ${tab === 'MCP & IDEs' && html`<${McpIntegrationsSettings} />`}
       ${tab === 'Automations' && html`<${CronSettings} />`} ${tab === 'Channels' && html`<${ChannelsSettings} />`}
       ${tab === 'Computers' && html`<${ComputersStep} />`} ${tab === 'Remote access' && html`<${RemoteAccess} />`}

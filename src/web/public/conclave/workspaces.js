@@ -229,9 +229,39 @@ function NewWorkspace({ agents, cases, org, endpoints, onCancel }) {
 
   return html`<form class="panel stack" onSubmit=${submit} aria-labelledby="nw-h">
     <h2 id="nw-h">New workspace</h2>
-    <div class="field">
-      <label for="nw-name">Name</label>
-      <input id="nw-name" value=${f.name} onInput=${set('name')} maxlength="60" required placeholder="e.g. Shop app" />
+    <div class="pg-form-grid">
+      <div class="field">
+        <label for="nw-name">Name</label>
+        <input
+          id="nw-name"
+          value=${f.name}
+          onInput=${set('name')}
+          maxlength="60"
+          required
+          placeholder="e.g. Shop app"
+        />
+      </div>
+      <div class="field">
+        <label for="nw-lead">Workspace lead</label>
+        <select
+          id="nw-lead"
+          value=${f.lead}
+          onChange=${(e) => {
+            const lead = e.currentTarget.value;
+            setF({ ...f, lead, picked: lead ? [...new Set([lead, ...f.picked])] : f.picked });
+          }}
+          aria-describedby="nw-lead-hint"
+        >
+          <option value="">No lead yet</option>
+          ${agents.map((a) => {
+            const free = isFreeTierAgent(a, endpoints);
+            return html`<option value=${a.id} disabled=${free}>
+              ${a.name}${free ? ' (free tier — worker only)' : ''}
+            </option>`;
+          })}
+        </select>
+        <span id="nw-lead-hint" class="hint">The lead reports to you, runs meetings and hands work to the others.</span>
+      </div>
     </div>
     <${LogoPicker}
       ws=${{ name: f.name, logo }}
@@ -296,27 +326,6 @@ function NewWorkspace({ agents, cases, org, endpoints, onCancel }) {
           )}
         </div>`}`}
     </fieldset>
-    <div class="field">
-      <label for="nw-lead">Workspace lead</label>
-      <select
-        id="nw-lead"
-        value=${f.lead}
-        onChange=${(e) => {
-          const lead = e.currentTarget.value;
-          setF({ ...f, lead, picked: lead ? [...new Set([lead, ...f.picked])] : f.picked });
-        }}
-        aria-describedby="nw-lead-hint"
-      >
-        <option value="">No lead yet</option>
-        ${agents.map((a) => {
-          const free = isFreeTierAgent(a, endpoints);
-          return html`<option value=${a.id} disabled=${free}>
-            ${a.name}${free ? ' (free tier — worker only)' : ''}
-          </option>`;
-        })}
-      </select>
-      <span id="nw-lead-hint" class="hint">The lead reports to you, runs meetings and hands work to the others.</span>
-    </div>
     <${AgentPicker}
       agents=${agents}
       picked=${f.picked}

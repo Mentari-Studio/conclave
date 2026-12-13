@@ -15,7 +15,8 @@ main.page {
   margin-inline: auto;
 }
 main.page.wide,
-.pg-agents .pg-main {
+.pg-agents .pg-main,
+.pg-settings:has(.pg-grid-2, .pg-grid-3, .pg-grid-4) {
   --page-width: var(--ui-page-width-wide);
 }
 .pg-main {
@@ -349,6 +350,198 @@ main.page h2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--ui-space-3);
+  align-items: start;
+}
+.pg-form-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--ui-space-3);
+  align-items: start;
+}
+.pg-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ui-space-4);
+  align-items: stretch;
+}
+.pg-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--ui-space-4);
+  align-items: stretch;
+}
+.pg-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--ui-space-3);
+  align-items: stretch;
+}
+.pg-grid-2 > *,
+.pg-grid-3 > *,
+.pg-grid-4 > * {
+  min-width: 0;
+}
+.pg-grid-2 > .pg-box,
+.pg-grid-3 > .pg-box,
+.pg-grid-4 > .pg-box,
+.pg-grid-2 > form.pg-box,
+.pg-grid-3 > form.pg-box {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.pg-grid-2.fill-last > :last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+.pg-col-full {
+  grid-column: 1 / -1;
+}
+
+/* Compact icon + tiny label header button for fixed-height panes (Thread Discuss, Tokens, Full, Close). */
+.head-tool-btn {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 44px;
+  height: 42px;
+  padding: 3px 7px;
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-md);
+  background: transparent;
+  color: var(--ui-text-2);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+.head-tool-btn:hover {
+  background: var(--ui-surface-2);
+  border-color: var(--ui-border);
+  color: var(--ui-text);
+}
+.head-tool-btn:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 1px;
+}
+.head-tool-btn.is-active,
+.head-tool-btn[aria-pressed='true'] {
+  background: var(--ui-accent-soft);
+  border-color: var(--ui-accent);
+  color: var(--ui-accent);
+}
+.head-tool-btn.is-live {
+  background: var(--ui-info-bg);
+  border-color: var(--ui-cobalt);
+  color: var(--ui-info-text);
+}
+.head-tool-btn.is-warn {
+  background: var(--ui-warn-bg);
+  border-color: var(--ui-warn-border);
+  color: var(--ui-warn-text);
+}
+.head-tool-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 16px;
+  font-size: 15px;
+  line-height: 1;
+}
+.head-tool-label {
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.05;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.head-tool-dot {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--ui-radius-pill);
+  background: var(--ui-online);
+  box-shadow: 0 0 0 2px var(--ui-surface);
+}
+.head-tool-btn.is-warn .head-tool-dot {
+  background: var(--ui-error);
+}
+
+/* Centered modal sheet for secondary pane tools (Discuss, Token Budget, Pending Decisions). */
+dialog.modal-sheet {
+  width: min(560px, 94vw);
+  max-height: min(86vh, 760px);
+  overflow-y: auto;
+  padding: var(--ui-space-5);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-xl);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  box-shadow: var(--ui-shadow-pop);
+}
+dialog.modal-sheet::backdrop {
+  background: color-mix(in srgb, var(--ui-text) 38%, transparent);
+}
+.modal-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-3);
+  margin-bottom: var(--ui-space-3);
+  padding-bottom: var(--ui-space-2);
+  border-bottom: 1px solid var(--ui-border);
+}
+.modal-sheet-head h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.modal-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-3);
+}
+.token-meter {
+  width: 100%;
+  height: 8px;
+  border-radius: var(--ui-radius-pill);
+  background: var(--ui-surface-3);
+  overflow: hidden;
+}
+.token-meter-fill {
+  height: 100%;
+  border-radius: var(--ui-radius-pill);
+  background: var(--ui-accent);
+  transition: width 160ms ease;
+}
+.token-meter-fill.is-warn {
+  background: var(--ui-error);
+}
+
+/* Compact single-line alert strip for Channel Decision Gates (opens modal on click). */
+.decision-strip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  padding: 6px var(--ui-space-4);
+  border-bottom: 1px solid var(--ui-warn-border);
+  background: var(--ui-warn-bg);
+  color: var(--ui-warn-text);
+  font-size: 13px;
+}
+.decision-strip .grow {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .pg-check-label {
   display: inline-flex;
@@ -401,9 +594,41 @@ main.page h2 {
   background: var(--ui-white);
 }
 
+@media (max-width: 1179px) {
+  .pg-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1099px) {
+  .pg-grid-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 959px) {
+  .pg-grid-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 899px) {
+  .pg-form-grid-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 639px) {
+  .pg-form-grid,
+  .pg-form-grid-3,
+  .pg-grid-3,
+  .pg-grid-4 {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 768px) {
-  .v2-editor-shell,
-  .pg-form-grid {
+  .v2-editor-shell {
     grid-template-columns: 1fr;
   }
   .v2-editor-tree {
