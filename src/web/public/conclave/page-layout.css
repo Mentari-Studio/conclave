@@ -2,14 +2,15 @@
 main.page,
 .pg-main {
   --page-width: var(--ui-page-width);
-  --page-gutter: var(--ui-space-5);
+  --page-gutter: clamp(20px, 3vw, 40px);
   min-width: 0;
-  padding: var(--ui-space-6) var(--page-gutter) clamp(64px, 10vh, 96px);
+  padding: var(--ui-space-6) var(--page-gutter) clamp(72px, 10vh, 104px);
   display: flex;
   flex-direction: column;
   gap: var(--ui-space-5);
 }
 main.page {
+  flex: 0 0 auto;
   width: 100%;
   max-width: var(--page-width);
   margin-inline: auto;
@@ -665,40 +666,49 @@ main.page h2 {
 }
 .chain-row {
   display: grid;
-  grid-template-columns: auto minmax(150px, 1.1fr) minmax(130px, 1fr) auto auto;
+  grid-template-columns: auto minmax(0, 1.15fr) minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--ui-space-2);
-  padding: 8px 10px;
+  padding: 10px 12px;
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-md);
   background: var(--ui-surface-2);
 }
+.chain-row-model {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.pg-box .chain-row select,
+.pg-box .chain-row input,
 .chain-row select,
 .chain-row input {
   width: 100%;
   min-width: 0;
-  height: var(--ui-control-h-sm);
-  min-height: var(--ui-control-h-sm);
-  padding: 0 10px;
+  height: var(--ui-control-h);
+  min-height: var(--ui-control-h);
+  padding: 0 var(--ui-space-3);
   border: 1px solid var(--ui-border-strong);
   border-radius: var(--ui-radius-sm);
   background: var(--ui-surface);
   color: var(--ui-text);
   font: inherit;
-  font-size: 13px;
+  font-size: 13.5px;
+  line-height: 1.25;
   box-sizing: border-box;
 }
 .chain-step-num {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 28px;
-  height: 24px;
-  padding: 0 6px;
+  min-width: 30px;
+  height: 26px;
+  padding: 0 7px;
   border-radius: var(--ui-radius-pill);
   background: var(--ui-surface-3);
   color: var(--ui-text-2);
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 700;
 }
 .chain-step-num.primary {
@@ -711,14 +721,15 @@ main.page h2 {
   gap: 4px;
 }
 .chain-row-btns .btn {
-  min-width: 28px;
-  padding: 0 6px;
+  min-width: 30px;
+  height: var(--ui-control-h);
+  padding: 0 8px;
 }
 @media (max-width: 720px) {
   .chain-row {
-    grid-template-columns: auto 1fr auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
   }
-  .chain-row input {
+  .chain-row-model {
     grid-column: 1 / -1;
   }
 }
@@ -983,6 +994,8 @@ dialog.swal-modal::backdrop {
 .license-pill {
   display: inline-flex;
   align-items: center;
+  align-self: flex-start;
+  width: fit-content;
   gap: 6px;
   padding: 4px 12px;
   border-radius: var(--ui-radius-pill);
@@ -1046,6 +1059,60 @@ dialog.swal-modal::backdrop {
 .license-tier > .pg-actions:last-child {
   margin-top: auto;
   padding-top: var(--ui-space-2);
+}
+.license-compare-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-surface);
+}
+.license-compare {
+  width: 100%;
+  min-width: 620px;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.license-compare th,
+.license-compare td {
+  padding: 11px 14px;
+  text-align: left;
+  border-bottom: 1px solid var(--ui-border);
+  vertical-align: top;
+}
+.license-compare tbody tr:last-child th,
+.license-compare tbody tr:last-child td {
+  border-bottom: 0;
+}
+.license-compare thead th {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ui-text);
+  background: var(--ui-surface-2);
+  white-space: nowrap;
+}
+.license-compare tbody th {
+  font-weight: 600;
+  color: var(--ui-text);
+  width: 31%;
+}
+.license-compare td {
+  color: var(--ui-text-2);
+}
+.license-compare .col-featured {
+  background: color-mix(in srgb, var(--ui-accent-soft) 48%, var(--ui-surface));
+  color: var(--ui-text);
+}
+.license-compare thead th.col-featured {
+  background: color-mix(in srgb, var(--ui-accent-soft) 80%, var(--ui-surface-2));
+  color: var(--ui-accent-text);
+}
+.license-check {
+  color: var(--ui-accent);
+  font-weight: 700;
+}
+.license-dash {
+  color: var(--ui-text-3);
 }
 
 @media (max-width: 768px) {

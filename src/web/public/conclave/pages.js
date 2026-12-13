@@ -1314,10 +1314,104 @@ function cleanChainEntries(items) {
     .slice(0, 12);
 }
 
-function FallbackChainEditor({ chain, onChange, clis, endpoints, usage, disabled }) {
+const CUSTOM_MODEL_SENTINEL = '__custom__';
+
+const CLI_KNOWN_MODELS = {
+  claude: [
+    { value: 'sonnet', label: 'Claude Sonnet (latest)' },
+    { value: 'opus', label: 'Claude Opus (latest)' },
+    { value: 'haiku', label: 'Claude Haiku (fast)' },
+    { value: 'claude-opus-4-6', label: 'claude-opus-4-6' },
+    { value: 'claude-sonnet-4-6', label: 'claude-sonnet-4-6' },
+    { value: 'claude-haiku-4-5', label: 'claude-haiku-4-5' },
+  ],
+  codex: [
+    { value: 'gpt-5.4', label: 'gpt-5.4' },
+    { value: 'gpt-5.3-codex', label: 'gpt-5.3-codex' },
+    { value: 'gpt-5.2-codex', label: 'gpt-5.2-codex' },
+    { value: 'o4-mini', label: 'o4-mini' },
+    { value: 'o3', label: 'o3' },
+  ],
+  gemini: [
+    { value: 'gemini-2.5-pro', label: 'gemini-2.5-pro' },
+    { value: 'gemini-2.5-flash', label: 'gemini-2.5-flash' },
+    { value: 'gemini-3.1-pro', label: 'gemini-3.1-pro' },
+  ],
+  antigravity: [
+    { value: 'gemini-3.1-pro-high', label: 'Gemini 3.1 Pro (High)' },
+    { value: 'gemini-3.1-pro-low', label: 'Gemini 3.1 Pro (Low)' },
+    { value: 'gemini-3-flash', label: 'Gemini 3 Flash' },
+    { value: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6 (Thinking)' },
+    { value: 'claude-opus-4-6', label: 'Claude Opus 4.6 (Thinking)' },
+    { value: 'gpt-oss-120b', label: 'GPT-OSS 120B (Medium)' },
+  ],
+  opencode: [
+    { value: 'anthropic/claude-sonnet-4-6', label: 'anthropic/claude-sonnet-4-6' },
+    { value: 'anthropic/claude-opus-4-6', label: 'anthropic/claude-opus-4-6' },
+    { value: 'openai/gpt-5.4', label: 'openai/gpt-5.4' },
+    { value: 'google/gemini-2.5-pro', label: 'google/gemini-2.5-pro' },
+    { value: 'deepseek/deepseek-reasoner', label: 'deepseek/deepseek-reasoner' },
+  ],
+  deepseek: [
+    { value: 'deepseek-chat', label: 'DeepSeek Chat (V3)' },
+    { value: 'deepseek-reasoner', label: 'DeepSeek Reasoner (R1)' },
+  ],
+  grok: [
+    { value: 'grok-4', label: 'Grok 4' },
+    { value: 'grok-3', label: 'Grok 3' },
+    { value: 'grok-3-mini', label: 'Grok 3 Mini' },
+  ],
+  copilot: [
+    { value: 'claude-sonnet-4.6', label: 'Claude Sonnet 4.6' },
+    { value: 'gpt-5.4', label: 'GPT-5.4' },
+    { value: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' },
+  ],
+  'qwen-code': [
+    { value: 'qwen3-coder-plus', label: 'qwen3-coder-plus' },
+    { value: 'qwen3-coder-flash', label: 'qwen3-coder-flash' },
+  ],
+  kimi: [
+    { value: 'kimi-k2.5', label: 'kimi-k2.5' },
+    { value: 'kimi-k2-thinking', label: 'kimi-k2-thinking' },
+  ],
+};
+
+const GENERIC_CLI_MODELS = [
+  { value: 'claude-sonnet-4-6', label: 'claude-sonnet-4-6' },
+  { value: 'claude-opus-4-6', label: 'claude-opus-4-6' },
+  { value: 'gpt-5.4', label: 'gpt-5.4' },
+  { value: 'gemini-2.5-pro', label: 'gemini-2.5-pro' },
+  { value: 'deepseek-reasoner', label: 'deepseek-reasoner' },
+];
+
+function modelsForEntry(entry, epList) {
+  const seen = new Set();
+  const out = [];
+  const push = (value, label) => {
+    const v = String(value || '').trim();
+    if (!v || seen.has(v)) return;
+    seen.add(v);
+    out.push({ value: v, label: label || v });
+  };
+  if (entry.endpoint) {
+    const ep = epList.find((x) => x.id === entry.endpoint);
+    for (const m of ep?.models ?? []) push(m, m);
+    return out;
+  }
+  const curated = CLI_KNOWN_MODELS[entry.cli] ?? GENERIC_CLI_MODELS;
+  for (const m of curated) push(m.value, m.label);
+  if (entry.cli === 'opencode') {
+    for (const ep of epList) {
+      for (const m of ep.models ?? []) push(m, `${m} (${ep.label || ep.id})`);
+    }
+  }
+  return out;
+}
+
+function FallbackChainEditor({ chain, onChange, clis, endpoints, disabled, hideAddButton = false }) {
   const cliList = (Array.isArray(clis) ? clis : []).filter((c) => c.kind === 'agent');
   const epList = Array.isArray(endpoints) ? endpoints : [];
-  const uList = Array.isArray(usage) ? usage : [];
+  const [customRows, setCustomRows] = useState({});
 
   const cliOptions = cliList.length
     ? cliList
@@ -1335,6 +1429,7 @@ function FallbackChainEditor({ chain, onChange, clis, endpoints, usage, disabled
     const target = idx + dir;
     if (target < 0 || target >= next.length) return;
     [next[idx], next[target]] = [next[target], next[idx]];
+    setCustomRows({});
     onChange(next);
   };
 
@@ -1344,6 +1439,7 @@ function FallbackChainEditor({ chain, onChange, clis, endpoints, usage, disabled
   };
 
   const remove = (idx) => {
+    setCustomRows({});
     onChange(chain.filter((_, i) => i !== idx));
   };
 
@@ -1365,24 +1461,16 @@ function FallbackChainEditor({ chain, onChange, clis, endpoints, usage, disabled
     onChange([...chain, { cli: cliOptions[0]?.id || 'claude' }]);
   };
 
-  const usageFor = (c) => {
-    const src = c.endpoint || c.cli;
-    return uList.find((x) => x.source === src || x.source.startsWith(src + ':'));
-  };
-
   return html`<div class="stack">
     <ol class="chain-list">
       ${chain.map((c, i) => {
         const val = engineValue(c);
-        const r = usageFor(c);
-        const pct = r?.remainingPct === undefined ? null : Math.round(r.remainingPct);
-        const benched = r?.benchedUntil && r.benchedUntil > Date.now();
-        const winSummary =
-          r?.windows?.length > 1
-            ? r.windows
-                .map((w) => `${w.group ? `${w.group} ` : ''}${w.label}: ${Math.round(w.remainingPct)}%`)
-                .join(' · ')
-            : undefined;
+        const models = modelsForEntry(c, epList);
+        const curModel = (c.model || '').trim();
+        const isKnown = !curModel || models.some((m) => m.value === curModel);
+        const useCustom = Boolean(customRows[i]) || !isKnown;
+        const selectVal = useCustom ? CUSTOM_MODEL_SENTINEL : curModel;
+
         return html`<li key=${`${i}-${val}`} class="chain-row">
           <span
             class=${'chain-step-num' + (i === 0 ? ' primary' : '')}
@@ -1397,6 +1485,7 @@ function FallbackChainEditor({ chain, onChange, clis, endpoints, usage, disabled
             onChange=${(e) => {
               const parsed = parseEngineValue(e.currentTarget.value);
               const ep = parsed.endpoint ? epList.find((x) => x.id === parsed.endpoint) : null;
+              setCustomRows((prev) => ({ ...prev, [i]: false }));
               update(i, { cli: parsed.cli, endpoint: parsed.endpoint, model: ep?.models?.[0] || '' });
             }}
           >
@@ -1418,19 +1507,34 @@ function FallbackChainEditor({ chain, onChange, clis, endpoints, usage, disabled
               )}
             </optgroup>`}
           </select>
-          <input
-            aria-label=${`Priority #${i + 1} model (optional)`}
-            placeholder="Model (optional, e.g. sonnet)"
-            disabled=${disabled}
-            value=${c.model || ''}
-            onInput=${(e) => update(i, { model: e.currentTarget.value })}
-          />
-          <span
-            class=${'badge' + (benched || (pct !== null && pct < 20) ? ' warn' : '')}
-            title=${winSummary || (benched ? 'Benched until reset' : 'Remaining plan quota')}
-          >
-            ${benched ? 'Benched' : pct === null ? '—' : `${pct}% left`}
-          </span>
+          <div class="chain-row-model">
+            <select
+              aria-label=${`Priority #${i + 1} model`}
+              disabled=${disabled}
+              value=${selectVal}
+              onChange=${(e) => {
+                const picked = e.currentTarget.value;
+                if (picked === CUSTOM_MODEL_SENTINEL) {
+                  setCustomRows((prev) => ({ ...prev, [i]: true }));
+                } else {
+                  setCustomRows((prev) => ({ ...prev, [i]: false }));
+                  update(i, { model: picked });
+                }
+              }}
+            >
+              <option value="">Default model</option>
+              ${models.map((m) => html`<option key=${m.value} value=${m.value}>${m.label}</option>`)}
+              <option value=${CUSTOM_MODEL_SENTINEL}>Custom model…</option>
+            </select>
+            ${useCustom &&
+            html`<input
+              aria-label=${`Priority #${i + 1} custom model ID`}
+              placeholder="Enter custom model ID…"
+              disabled=${disabled}
+              value=${c.model || ''}
+              onInput=${(e) => update(i, { model: e.currentTarget.value })}
+            />`}
+          </div>
           <div class="chain-row-btns">
             <button
               type="button"
@@ -1466,11 +1570,12 @@ function FallbackChainEditor({ chain, onChange, clis, endpoints, usage, disabled
         </li>`;
       })}
     </ol>
-    <div class="pg-actions">
+    ${!hideAddButton &&
+    html`<div class="pg-actions">
       <button type="button" class="btn small" disabled=${disabled || chain.length >= 12} onClick=${addNext}>
         + Add fallback engine
       </button>
-    </div>
+    </div>`}
   </div>`;
 }
 
@@ -1597,7 +1702,6 @@ function CliChain({ a, onSaved }) {
             onChange=${setDraft}
             clis=${clis}
             endpoints=${endpoints}
-            usage=${usage}
             disabled=${!!action.busy}
           />
           <div class="pg-actions">
@@ -2990,7 +3094,7 @@ function QuotaFloors({ usage }) {
 }
 
 /** Global fallback priority chain: #1 -> #2 -> #3 whenever usage runs dry. */
-function GlobalPriorityCard({ usage, agents }) {
+function GlobalPriorityCard({ agents }) {
   const [quota, reloadQuota] = useApi('api/agents/quota');
   const [clis] = useApi('api/clis');
   const [endpoints] = useApi('api/model-endpoints');
@@ -3058,7 +3162,6 @@ function GlobalPriorityCard({ usage, agents }) {
       onChange=${setDraft}
       clis=${clis}
       endpoints=${endpoints}
-      usage=${usage}
       disabled=${!!action.busy}
     />
     <div class="pg-actions">
@@ -3174,9 +3277,9 @@ export function UsagePage() {
         ? html`<ul class="pg-grid-2 fill-last plain">
             ${usage.map((u) => html`<${LimitCard} key=${u.source} u=${u} />`)}
           </ul>`
-        : html`<p class="hint">No plan readings yet.</p>`)}
+        : html`<p class="pg-none">No plan readings yet. Click Read again after signing in to a coding CLI.</p>`)}
     </section>
-    <${GlobalPriorityCard} usage=${Array.isArray(usage) ? usage : []} agents=${agents} />
+    <${GlobalPriorityCard} agents=${agents} />
     <div class="pg-cols">
       <section class="pg-sec" aria-labelledby="us-tok">
         <h2 id="us-tok">Tokens this week, by agent</h2>
@@ -4762,6 +4865,29 @@ function AnnouncementSettings({ me }) {
   </form>`;
 }
 
+const LICENSE_COMPARISON_ROWS = [
+  [
+    'Hosting & Availability',
+    'Self-hosted on your PC',
+    'Self-hosted (VPS / Proxmox / server)',
+    'Managed 24/7 Cloud Hub',
+  ],
+  ['Runs while your PC is off', 'No (sleeps with PC)', 'Depends on your server', 'Yes · 24/7 Always On'],
+  ['Users & RBAC', '1 owner', '25–50 team seats · RBAC', 'Team seats · RBAC'],
+  ['Coding CLIs, Worktrees, MCP & 3D Avatars', '✓ Unlimited', '✓ Unlimited', '✓ Unlimited'],
+  ['SSO / OAuth2 & Audit Log Export', '—', '✓ Google, GitHub, OIDC + JSONL', '✓ Included'],
+  ['Encrypted S3 / R2 Backups & Push Relay', '—', '✓ S3/R2 + Zero-VPN Relay + FCM', '✓ Auto daily snapshots + Relay'],
+  ['Shared Team Skills, Policy Hooks & PA Briefs', '—', '✓ Included', '✓ Included'],
+  ['Teams / Google Chat Bridges & Sandboxes', '—', '✓ Included', '✓ Included'],
+  ['Conclave Credits Unified Gateway', 'Optional', 'Optional', '✓ Built-in billing'],
+];
+
+function renderCompareCell(val) {
+  if (val === '—') return html`<span class="license-dash">—</span>`;
+  if (val.startsWith('✓ ')) return html`<span class="license-check">✓</span> ${val.slice(2)}`;
+  return val;
+}
+
 function LicenseSettings() {
   return html`<div class="stack">
     <section class="license-hero" aria-labelledby="lic-h">
@@ -4789,12 +4915,12 @@ function LicenseSettings() {
         <div class="license-price">Self-hosted <small>· 25–50 team seats</small></div>
         <p class="hint">Run on your own VPS, garage server, or Proxmox node with full enterprise controls.</p>
         <ul class="license-perks">
-          <li>Multi-user RBAC, Admin / Member / Viewer roles & per-seat spend caps</li>
-          <li>SSO / OAuth2 (Google, GitHub, OIDC) & Admin Audit Log JSONL export</li>
-          <li>Zero-VPN TLS Relay & Firebase Android Push Notifications</li>
-          <li>Encrypted S3 / Cloudflare R2 automatic config & memory backups</li>
-          <li>Org-wide Shared Skills Library, Policy Hooks & Scheduled PA Briefs</li>
-          <li>Microsoft Teams & Google Chat enterprise gateways + Cloud Sandboxes</li>
+          <li><span>Multi-user RBAC, Admin / Member / Viewer roles & per-seat spend caps</span></li>
+          <li><span>SSO / OAuth2 (Google, GitHub, OIDC) & Admin Audit Log JSONL export</span></li>
+          <li><span>Zero-VPN TLS Relay & Firebase Android Push Notifications</span></li>
+          <li><span>Encrypted S3 / Cloudflare R2 automatic config & memory backups</span></li>
+          <li><span>Org-wide Shared Skills Library, Policy Hooks & Scheduled PA Briefs</span></li>
+          <li><span>Microsoft Teams & Google Chat enterprise gateways + Cloud Sandboxes</span></li>
         </ul>
         <div class="pg-actions">
           <a class="btn" href="https://conclave.cloud/#pricing" target="_blank" rel="noopener noreferrer">
@@ -4814,11 +4940,15 @@ function LicenseSettings() {
           Telegram/Slack bridges running 24/7.
         </p>
         <ul class="license-perks">
-          <li><strong>24/7 always-on hub</strong> — cron jobs, heartbeats & replies run even while your PC is off</li>
-          <li>Instant HTTPS workspace accessible from phone, tablet & desktop anywhere</li>
-          <li>Everything in Conclave Pro included (RBAC, SSO, Relay, S3 backups)</li>
-          <li>Prepaid Conclave Credits gateway for Claude, GPT, Gemini & DeepSeek</li>
-          <li>Automatic zero-downtime updates & encrypted daily snapshots</li>
+          <li>
+            <span
+              ><strong>24/7 always-on hub</strong> — cron jobs, heartbeats & replies run even while your PC is off</span
+            >
+          </li>
+          <li><span>Instant HTTPS workspace accessible from phone, tablet & desktop anywhere</span></li>
+          <li><span>Everything in Conclave Pro included (RBAC, SSO, Relay, S3 backups)</span></li>
+          <li><span>Prepaid Conclave Credits gateway for Claude, GPT, Gemini & DeepSeek</span></li>
+          <li><span>Automatic zero-downtime updates & encrypted daily snapshots</span></li>
         </ul>
         <div class="pg-actions">
           <a class="btn primary" href="https://conclave.cloud/#pricing" target="_blank" rel="noopener noreferrer">
@@ -4827,6 +4957,40 @@ function LicenseSettings() {
         </div>
       </section>
     </div>
+
+    <section class="pg-box stack" aria-labelledby="lic-cmp-h">
+      <div class="pg-row-between">
+        <div>
+          <h3 id="lic-cmp-h" style="margin:0">Compare Plans Side by Side</h3>
+          <p class="meta" style="margin:4px 0 0">
+            See what stays free in Community Edition vs what unlocks with Conclave Pro and 24/7 Cloud Hub.
+          </p>
+        </div>
+      </div>
+      <div class="license-compare-wrap">
+        <table class="license-compare">
+          <thead>
+            <tr>
+              <th scope="col">Feature</th>
+              <th scope="col">Community (Current)</th>
+              <th scope="col">Conclave Pro</th>
+              <th scope="col" class="col-featured">Cloud Hub (24/7)</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${LICENSE_COMPARISON_ROWS.map(
+              ([feat, ce, pro, cloud]) =>
+                html`<tr key=${feat}>
+                  <th scope="row">${feat}</th>
+                  <td>${renderCompareCell(ce)}</td>
+                  <td>${renderCompareCell(pro)}</td>
+                  <td class="col-featured">${renderCompareCell(cloud)}</td>
+                </tr>`
+            )}
+          </tbody>
+        </table>
+      </div>
+    </section>
   </div>`;
 }
 
