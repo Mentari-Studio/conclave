@@ -554,36 +554,10 @@ main.page h2 {
   background: var(--ui-error);
 }
 
-/* Clear visual distinction for AI agent messages vs human messages. */
-.msgs > li.msg.agent {
-  border: 1px solid color-mix(in srgb, var(--ui-accent) 26%, var(--ui-border));
-  border-left: 3px solid var(--ui-accent);
-  border-radius: var(--ui-radius-lg);
-  background: color-mix(in srgb, var(--ui-accent-soft) 28%, var(--ui-surface));
-  margin: 4px 12px;
-}
-.msgs > li.msg.agent:hover,
-.msgs > li.msg.agent:focus-within {
-  background: color-mix(in srgb, var(--ui-accent-soft) 46%, var(--ui-surface));
-  border-color: color-mix(in srgb, var(--ui-accent) 44%, var(--ui-border));
-  border-left-color: var(--ui-accent);
-}
-.msgs > li.msg.agent.grouped {
-  margin-top: -5px;
-  border-top: 0;
-  border-top-left-radius: 0;
-  border-top-right-radius: 0;
-}
+/* Clear visual distinction for AI agent avatars vs human avatars. */
 .msgs > li.msg.agent .av {
-  box-shadow:
-    0 0 0 2px var(--ui-surface),
-    0 0 0 3.5px color-mix(in srgb, var(--ui-accent) 60%, transparent);
-}
-.chat-thread .msgs > li.msg.agent {
-  margin: 3px 8px;
-}
-.chat-thread .msgs > li.msg.agent.grouped {
-  margin-top: -4px;
+  border: 2px solid var(--ui-accent);
+  box-shadow: 0 0 0 2px var(--ui-accent-soft);
 }
 
 /* Card-based Discuss modal with 2D agent avatar selection cards. */
