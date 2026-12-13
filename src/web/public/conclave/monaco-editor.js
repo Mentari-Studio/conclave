@@ -149,6 +149,12 @@ export function WorkspaceCodeEditor({ ws }) {
 
   useEffect(() => {
     void loadFiles();
+    const qs = new URLSearchParams(location.search);
+    const reqFile = qs.get('file');
+    const reqLine = Number(qs.get('line') || 0);
+    if (reqFile && ws?.id) {
+      void openFile(reqFile, Number.isFinite(reqLine) && reqLine > 0 ? reqLine : undefined);
+    }
   }, [ws?.id]);
 
   useEffect(() => {

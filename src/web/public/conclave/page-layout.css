@@ -20,8 +20,10 @@ main.page.wide,
 }
 .pg-main {
   flex: 1 1 560px;
+  min-height: 0;
   align-items: center;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .pg-main > * {
   width: 100%;

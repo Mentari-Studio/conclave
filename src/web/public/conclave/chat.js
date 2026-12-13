@@ -178,15 +178,85 @@ function StatusDot({ state }) {
 /** `~channel` in text links to that channel of the open workspace (set by ChatPage). */
 let channelPath = () => null;
 
-// Inline marks: `code`, **bold**, @mention, http(s) link. Built as nodes, never HTML.
-// `code`, **bold**, *italic* / _italic_ (not inside snake_case), ~~strike~~, @mention, URL.
+// Inline marks: `code`, **bold**, *italic*, ~~strike~~, @mention, ~channel, URL, standalone hex colors & filepaths.
+const COLOR_VAL_RE =
+  /^(?:#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)|hsla?\(\s*\d{1,3}\s*,\s*\d{1,3}%\s*,\s*\d{1,3}%(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\))$/;
+const FILE_EXT =
+  'ts|tsx|mts|cts|js|jsx|mjs|cjs|json|css|scss|less|html|htm|md|mdx|py|rs|go|sh|bash|zsh|yml|yaml|toml|ini|env|sql|xml|svg|kt|kts|java|c|h|cpp|hpp|rb|php|swift|dart|vue|svelte|dockerfile|lock|txt|log|csv|pdf|png|jpg|jpeg|webp|gif';
+const FILE_PATH_RE = new RegExp(
+  `^(?:\\.{0,2}\\/)?(?:[\\w.@-]+\\/)*[\\w.@-]+\\.(?:${FILE_EXT})(?::(\\d+)(?:-\\d+)?|#L(\\d+)(?:-L?\\d+)?)?$`,
+  'i'
+);
+const SPECIAL_FILE_RE =
+  /^(?:(?:[\w.@-]+\/)*)(Dockerfile|Makefile|Jenkinsfile|Procfile|README|LICENSE|AGENTS\.md|CLAUDE\.md)(?::(\d+))?$/;
+const PLAIN_TOKEN_RE = new RegExp(
+  `(#[0-9a-fA-F]{6}(?![0-9a-fA-F])|(?:\\.{0,2}\\/)?(?:[\\w.-]+\\/)+[\\w.-]+\\.(?:${FILE_EXT})(?::\\d+(?:-\\d+)?|#L\\d+(?:-L?\\d+)?)?\\b|\\b[\\w.-]+\\.(?:${FILE_EXT})(?::\\d+)?\\b)`,
+  'gi'
+);
+
+function activeWorkspaceFromUrl() {
+  const m = /^\/w\/([^/]+)/.exec(currentPath());
+  return m ? decodeURIComponent(m[1]) : '';
+}
+
+function renderColorChip(raw) {
+  return html`<span class="chat-color" title=${`Color ${raw}`}
+    ><span class="chat-color-dot" style=${{ background: raw }} aria-hidden="true"></span><code>${raw}</code></span
+  >`;
+}
+
+function renderFilePath(raw, wsId) {
+  const lineMatch = /(?::(\d+)(?:-\d+)?|#L(\d+)(?:-L?\d+)?)$/.exec(raw);
+  const lineNum = lineMatch ? lineMatch[1] || lineMatch[2] : '';
+  const lineTag = lineMatch ? lineMatch[0] : '';
+  const cleanPath = lineTag ? raw.slice(0, -lineTag.length) : raw;
+  const normPath = cleanPath.replace(/^\.\//, '');
+  const slash = normPath.lastIndexOf('/');
+  const dir = slash >= 0 ? normPath.slice(0, slash + 1) : '';
+  const name = slash >= 0 ? normPath.slice(slash + 1) : normPath;
+  const content = html`<span class="chat-path-ico" aria-hidden="true">📄</span>${dir &&
+    html`<span class="chat-path-dir">${dir}</span>`}<span class="chat-path-name">${name}</span>${lineTag &&
+    html`<span class="chat-path-line">${lineTag}</span>`}`;
+  if (wsId && !normPath.startsWith('..') && !normPath.startsWith('/')) {
+    const dest = `/w/${enc(wsId)}/code?file=${enc(normPath)}${lineNum ? `&line=${enc(lineNum)}` : ''}`;
+    return html`<a
+      class="chat-path"
+      href=${BASE + dest.slice(1)}
+      onClick=${link(dest)}
+      title=${`Open ${normPath} in Code Editor`}
+      >${content}</a
+    >`;
+  }
+  return html`<span class="chat-path" title=${cleanPath}>${content}</span>`;
+}
+
+function renderInlineCode(code, wsId) {
+  const trimmed = code.trim();
+  if (COLOR_VAL_RE.test(trimmed)) return renderColorChip(trimmed);
+  if (FILE_PATH_RE.test(trimmed) || SPECIAL_FILE_RE.test(trimmed)) return renderFilePath(trimmed, wsId);
+  return html`<code>${code}</code>`;
+}
+
+function renderPlainSegment(seg, wsId) {
+  if (!seg || (!seg.includes('#') && !seg.includes('.'))) return withCustomEmoji(seg);
+  const parts = seg.split(PLAIN_TOKEN_RE);
+  if (parts.length === 1) return withCustomEmoji(seg);
+  return parts.map((part, idx) => {
+    if (idx % 2 === 0) return withCustomEmoji(part);
+    if (COLOR_VAL_RE.test(part)) return renderColorChip(part);
+    if (FILE_PATH_RE.test(part) || SPECIAL_FILE_RE.test(part)) return renderFilePath(part, wsId);
+    return withCustomEmoji(part);
+  });
+}
+
 const INLINE =
   /(\$\$[^$\n]+\$\$|`[^`\n]+`|\*\*[^*\n]+\*\*|(?<![\w*])\*[^*\s](?:[^*\n]*[^*\s])?\*(?![\w*])|(?<!\w)_[^_\s](?:[^_\n]*[^_\s])?_(?!\w)|~~[^~\n]+~~|@[\w-]{1,40}|(?<![\w~])~[a-z0-9][a-z0-9-]{0,43}|https?:\/\/[^\s<>()]+)/g;
 function inline(text, agents, me) {
+  const wsId = activeWorkspaceFromUrl();
   return text.split(INLINE).map((p, i) => {
-    if (i % 2 === 0) return withCustomEmoji(p);
+    if (i % 2 === 0) return renderPlainSegment(p, wsId);
     if (p.startsWith('$$')) return html`<${MathTex} tex=${p.slice(2, -2)} />`;
-    if (p.startsWith('`')) return html`<code>${p.slice(1, -1)}</code>`;
+    if (p.startsWith('`')) return renderInlineCode(p.slice(1, -1), wsId);
     if (p.startsWith('**')) return html`<strong>${p.slice(2, -2)}</strong>`;
     if (p.startsWith('~~')) return html`<s>${p.slice(2, -2)}</s>`;
     if (p[0] === '~') {
@@ -5284,14 +5354,23 @@ export function ChatPage({ id, channel, me, shell, view }) {
                   </span>
                   <span class="spacer"></span>
                   ${!dm &&
-                  html`<button
-                    type="button"
-                    class="btn small"
-                    aria-label=${channelRoom?.needs ? 'Watch all, needs your approval' : undefined}
-                    onClick=${() => setSide({ kind: 'channel-live' })}
-                  >
-                    Watch all ${channelRoom?.needs && html`<${ActionDot} />`}
-                  </button>`}
+                  (() => {
+                    const canWatch = Boolean(
+                      channelRoom && (channelRoom.live || channelRoom.needs || channelRoom.tasks?.length > 0)
+                    );
+                    return html`<button
+                      type="button"
+                      class="btn small"
+                      disabled=${!canWatch}
+                      title=${canWatch
+                        ? 'Watch live agent sessions in this channel'
+                        : 'Nothing active to watch in this channel'}
+                      aria-label=${channelRoom?.needs ? 'Watch all, needs your approval' : undefined}
+                      onClick=${() => canWatch && setSide({ kind: 'channel-live' })}
+                    >
+                      Watch all ${channelRoom?.needs && html`<${ActionDot} />`}
+                    </button>`;
+                  })()}
                   ${!dm &&
                   amAdmin &&
                   html`<a

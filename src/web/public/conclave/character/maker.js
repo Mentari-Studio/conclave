@@ -15,7 +15,7 @@ const disposeScene = (scene) =>
     o.shadow?.dispose();
   });
 
-export async function bakeCharacter(recipe, { meetingCamera = false } = {}) {
+export async function bakeCharacter(recipe, { meetingCamera = false, staticOnly = false } = {}) {
   if (typeof OffscreenCanvas === 'undefined') throw new Error('This browser cannot make characters.');
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('webgl2', { antialias: true, alpha: true, preserveDrawingBuffer: true });
@@ -1495,6 +1495,29 @@ export async function bakeCharacter(recipe, { meetingCamera = false } = {}) {
       };
     ch.HP.rotation.order = 'ZYX';
     ch.face('c', 0);
+
+    // Lightweight static single-frame preview (~20ms vs ~200+ sprite frames for full animated bake).
+    if (staticOnly) {
+      ch.HP.rotation.set(0.02, 0, 0);
+      ch.HB.visible = true;
+      ch.BR.visible = true;
+      ch.setArm(0, ...mir(REST));
+      ch.setArm(1, ...REST);
+      shot(all);
+      const room = await bakeRoom(r.room);
+      const background = await createImageBitmap(room);
+      try {
+        const outW = meetingCamera ? Math.round((S * 16) / 9) : S;
+        const stillCanvas = new OffscreenCanvas(outW, S);
+        const ctx = stillCanvas.getContext('2d');
+        ctx.drawImage(background, 0, 0, outW, S);
+        ctx.drawImage(tmp, (outW - viewWidth) / 2, 0);
+        return { still: await webp(stillCanvas), room, staticOnly: true };
+      } finally {
+        background.close();
+      }
+    }
+
     shot([ch.B]);
     P.body = put();
     shot([dk]);
