@@ -398,6 +398,29 @@ main.page h2 {
 }
 
 /* Compact icon + tiny label header button for fixed-height panes (Thread Discuss, Tokens, Full, Close). */
+.chat-thread {
+  container: threadpane / inline-size;
+}
+.chat-thread > .chat-head {
+  gap: var(--ui-space-1);
+  padding: 0 var(--ui-space-2);
+}
+.chat-thread > .chat-head h2,
+.chat-thread > .chat-head .side-sub {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@container threadpane (max-width: 400px) {
+  .chat-thread > .chat-head .side-sub {
+    display: none;
+  }
+  .chat-thread > .chat-head .head-tool-btn {
+    min-width: 38px;
+    padding: 3px 5px;
+  }
+}
 .head-tool-btn {
   position: relative;
   flex: none;
