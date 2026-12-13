@@ -126,10 +126,7 @@ export async function buildSnapshot({ agent, caseName, extra = [], freeTier }: S
     `<conclave-context agent="${agent.id}">\n` +
     `You are the persistent agent "${agent.name}"${agent.role ? `, role: ${agent.role}` : ''}. ` +
     "Follow your SOUL and role below; the user's messages in this session take priority. " +
-    'Conclave MCP tools available when connected: save durable facts with `memory_add`/`memory_replace` (`memory_view` to inspect), ' +
-    'search past sessions & memory with `session_search`, load skills with `skill_view` and save/improve reusable procedures with `skill_create`/`skill_patch`, ' +
-    'schedule recurring jobs with `cron_create`/`cron_list`, inspect parallel branches with `worktree_list`/`worktree_diff`, ' +
-    'and pause for a human decision with `ask_user` when blocked on an ambiguous choice.\n';
+    'Conclave MCP tools: memory_add/view, session_search, skill_view/create/patch, cron_create/list, worktree_list/diff, ask_user.\n';
   const footer = '</conclave-context>\n';
   const budget = agent.budget.snapshotChars ?? Number.POSITIVE_INFINITY;
   let body = '';

@@ -49,7 +49,7 @@ const spreadsheetCore = join(publicRoot, 'spreadsheet-xlsx-core.js');
 const spreadsheetEntry = join(publicRoot, 'spreadsheet-preview.js');
 const spreadsheetVendors = [join(publicRoot, 'vendor', 'exceljs.min.js'), join(publicRoot, 'vendor', 'fflate.min.js')];
 
-if ([spreadsheetWorker, spreadsheetCore, spreadsheetEntry, ...spreadsheetVendors].every(existsSync)) {
+if (existsSync(spreadsheetEntry) && [spreadsheetWorker, spreadsheetCore, ...spreadsheetVendors].every(existsSync)) {
   const vendorBytes = spreadsheetVendors.reduce((total, file) => total + readFileSync(file).length, 0);
   if (vendorBytes > SPREADSHEET_VENDOR_MAX_BYTES) {
     failures.push(`Spreadsheet vendor bundles exceed ${SPREADSHEET_VENDOR_MAX_BYTES} bytes (${vendorBytes} bytes)`);
@@ -69,8 +69,6 @@ if ([spreadsheetWorker, spreadsheetCore, spreadsheetEntry, ...spreadsheetVendors
       `SPREADSHEET_ASSET_VERSION mismatch: expected ${expectedVersion}, found ${actualVersion || 'missing'}`
     );
   }
-} else {
-  failures.push('Spreadsheet preview assets are missing; run `node scripts/prepare-spreadsheet-assets.mjs`');
 }
 
 for (const file of files) {

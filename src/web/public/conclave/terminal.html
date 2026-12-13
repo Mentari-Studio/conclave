@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <base href="/" />
+    <title>Conclave Terminal</title>
+    <link rel="icon" type="image/png" href="conclave/favicon.png" />
+    <link rel="stylesheet" href="ui/tokens.css" />
+    <link rel="stylesheet" href="vendor/xterm.css" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: var(--term-bg, var(--bg));
+        color: var(--text);
+        font-family: var(--font-sans);
+      }
+      .cc-term-shell {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        height: 100%;
+      }
+      .cc-term-bar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 10px;
+        font-size: 12px;
+        background: var(--surface-2, var(--surface));
+        border-bottom: 1px solid var(--border);
+        color: var(--muted);
+      }
+      .cc-term-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 999px;
+        background: var(--muted);
+        flex: 0 0 auto;
+      }
+      .cc-term-dot.live {
+        background: var(--ok, var(--accent));
+      }
+      .cc-term-dot.warn {
+        background: var(--warn);
+      }
+      .cc-term-title {
+        flex: 1 1 auto;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-family: var(--font-mono);
+        color: var(--text);
+      }
+      .cc-term-btn {
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--text);
+        border-radius: 6px;
+        padding: 2px 8px;
+        font-size: 11px;
+        cursor: pointer;
+      }
+      .cc-term-btn:hover {
+        background: var(--hover, var(--surface-2));
+      }
+      .cc-term-stage {
+        flex: 1 1 auto;
+        min-height: 0;
+        padding: 6px 8px;
+        box-sizing: border-box;
+      }
+      .cc-term-stage .xterm {
+        height: 100%;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="cc-term-shell">
+      <div class="cc-term-bar" id="cc-term-bar">
+        <span class="cc-term-dot" id="cc-term-dot" aria-hidden="true"></span>
+        <span class="cc-term-title" id="cc-term-title">Connecting…</span>
+        <button type="button" class="cc-term-btn" id="cc-term-ctrlc" title="Send Ctrl+C">Ctrl+C</button>
+        <button type="button" class="cc-term-btn" id="cc-term-reconnect">Reconnect</button>
+      </div>
+      <div class="cc-term-stage" id="cc-term-stage"></div>
+    </div>
+    <script src="vendor/xterm.min.js"></script>
+    <script src="vendor/xterm-addon-fit.min.js"></script>
+    <script type="module" src="conclave/terminal.js"></script>
+  </body>
+</html>

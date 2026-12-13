@@ -22,7 +22,6 @@ export const BROWSER_TEST_GLOBS = [
   'test/workspace-meeting.browser.test.ts',
   'test/wrapped-file-paths.browser.test.ts',
   'test/command-palette-agent-arrows.browser.test.ts',
-  'test/voice-input.browser.test.ts',
   'test/tmux-capture-sgr.browser.test.ts',
   'test/tab-rail-resize.browser.test.ts',
   'test/tab-activation.browser.test.ts',
@@ -30,7 +29,6 @@ export const BROWSER_TEST_GLOBS = [
   'test/tab-rail-search.browser.test.ts',
   'test/tab-focus.browser.test.ts',
   'test/dialog-focus-return.browser.test.ts',
-  'test/session-sidebar-ux.browser.test.ts',
   'test/header-divider.browser.test.ts',
   'test/tab-strip-corner.browser.test.ts',
   'test/header-host-sensors.browser.test.ts',
@@ -60,7 +58,6 @@ export const BROWSER_TEST_GLOBS = [
   'test/split-pane-orchestration.browser.test.ts',
   'test/split-pane-auto-collapse.browser.test.ts',
   'test/spreadsheet-preview.browser.test.ts',
-  'test/mobile-ime-preview.browser.test.ts',
   'test/run-mode-menu-scroll.browser.test.ts',
   'test/markdown-anchor-links.browser.test.ts',
   'test/fullscreen-tab-switch-capture.browser.test.ts',
@@ -68,7 +65,6 @@ export const BROWSER_TEST_GLOBS = [
   'test/phone-press-feedback.browser.test.ts',
   'test/desktop-connect-page.browser.test.ts', // no server: the page is served by request interception
   'test/desktop-tabs-pages.browser.test.ts', // no server: the pages are served by request interception
-  'test/local-model-ui.browser.test.ts',
   'test/home-breakpoint-swap.browser.test.ts',
   'test/log-viewer-reconnect.browser.test.ts',
 ];

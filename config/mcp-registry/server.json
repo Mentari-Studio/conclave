@@ -1,12 +1,12 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.arkiven4/conclave",
+  "name": "io.github.Mentari-Studio/conclave",
   "title": "Conclave",
   "description": "Start, prompt and read AI coding agent sessions (Claude Code, Codex, Gemini and more) in Conclave",
   "version": "1.52.0",
-  "websiteUrl": "https://github.com/arkiven4/conclave",
+  "websiteUrl": "https://github.com/Mentari-Studio/conclave",
   "repository": {
-    "url": "https://github.com/arkiven4/conclave",
+    "url": "https://github.com/Mentari-Studio/conclave",
     "source": "github"
   },
   "packages": [

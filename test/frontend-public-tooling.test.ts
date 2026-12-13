@@ -14,27 +14,17 @@ describe('frontend public asset tooling', () => {
     expect(pkg.scripts?.['check:public-assets']).toContain('scripts/check-public-assets.mjs');
   });
 
-  it('keeps app.js free of literal NUL bytes', () => {
-    const appJs = readFileSync(resolve(repoRoot, 'src/web/public/app.js'));
-
-    expect(appJs.includes(0)).toBe(false);
-  });
-
-  it('uses the same message wrapper for brief and full response views', () => {
-    const appJs = readFileSync(resolve(repoRoot, 'src/web/public/app.js'), 'utf8');
-
-    expect(appJs).toContain("body.appendChild(this._buildResponseViewerMessage(lastResponse, 'assistant'");
-    expect(appJs).toContain(
-      'body.appendChild(this._buildResponseViewerMessage(msg.text, msg.role, agentLabel, { ...msg, continuation }));'
-    );
-    // ⚠️ A numeric `turn` gates continuation rendering. Only the Claude reader
-    // emits turns; Codex, the external-CLI pane parser and an older server emit
-    // adjacent same-role messages with none, and must keep one badge per card.
-    expect(appJs).toContain(
-      "!!previous && previous.role === msg.role && typeof msg.turn === 'number' && previous.turn === msg.turn"
-    );
-    expect(appJs).toContain("div.className = 'rv-message ' + (isUser ? 'rv-msg-user' : 'rv-msg-assistant');");
-    expect(appJs).toContain("renderedText.className = 'rv-text';");
+  it('keeps unified Conclave shells and scripts free of literal NUL bytes', () => {
+    for (const rel of [
+      'src/web/public/conclave/index.html',
+      'src/web/public/conclave/terminal.html',
+      'src/web/public/conclave/terminal.js',
+      'src/web/public/conclave/app.js',
+      'src/web/public/conclave/v2-panels.js',
+    ]) {
+      const buf = readFileSync(resolve(repoRoot, rel));
+      expect(buf.includes(0), rel).toBe(false);
+    }
   });
 
   it('runs the public asset check script', () => {

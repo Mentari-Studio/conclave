@@ -1,0 +1,36 @@
+import { describe, it, expect } from 'vitest';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+const root = resolve(import.meta.dirname, '..');
+
+describe('Unified Conclave UI & Standalone Terminal Shell', () => {
+  it('removes legacy Classic index.html from active public directory and preserves archive', () => {
+    expect(existsSync(resolve(root, 'src/web/public/index.html'))).toBe(false);
+    expect(existsSync(resolve(root, 'src/web/public/app.js'))).toBe(false);
+    expect(existsSync(resolve(root, 'archive/classic-ui/public/index.html'))).toBe(true);
+    expect(existsSync(resolve(root, 'archive/classic-ui/README.md'))).toBe(true);
+  });
+
+  it('provides standalone Conclave terminal shell with zero Classic UI dependencies', () => {
+    const html = readFileSync(resolve(root, 'src/web/public/conclave/terminal.html'), 'utf-8');
+    const js = readFileSync(resolve(root, 'src/web/public/conclave/terminal.js'), 'utf-8');
+
+    expect(html).toContain('ui/tokens.css');
+    expect(html).toContain('vendor/xterm.min.js');
+    expect(html).toContain('conclave/terminal.js');
+    expect(html).not.toContain('styles.css');
+    expect(html).not.toContain('app.js');
+
+    expect(js).toContain('/ws/sessions/');
+    expect(js).toContain('/terminal');
+    expect(js).toContain('__CONCLAVE_SOLO__');
+  });
+
+  it('wires /index.html redirect and /session/:id standalone shell in server.ts', () => {
+    const serverTs = readFileSync(resolve(root, 'src/web/server.ts'), 'utf-8');
+    expect(serverTs).not.toContain('indexHtmlTemplate');
+    expect(serverTs).toContain('sendTerminalShell');
+    expect(serverTs).toContain("join(__dirname, 'public', 'conclave', 'terminal.html')");
+  });
+});

@@ -67,8 +67,9 @@ describe('agent routes', () => {
       const updated = await app.inject({ method: 'PATCH', url, payload: { role: 'Reviewer' } });
       expect(updated.statusCode).toBe(200);
       expect(await getAgent(agent.id)).toMatchObject({ role: 'Reviewer', mcpServers });
-      const unsupported = await app.inject({ method: 'PATCH', url, payload: { mcpServers: [] } });
-      expect(unsupported.statusCode).toBe(400);
+      const cleared = await app.inject({ method: 'PATCH', url, payload: { mcpServers: [] } });
+      expect(cleared.statusCode).toBe(200);
+      expect(await getAgent(agent.id)).toMatchObject({ role: 'Reviewer', mcpServers: [] });
     } finally {
       await app.close();
     }

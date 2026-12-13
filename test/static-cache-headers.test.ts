@@ -52,12 +52,12 @@ describe('static asset Cache-Control headers', () => {
     // The v9-form regression surfaces here first: @fastify/static invokes setHeaders
     // while streaming, so a TypeError inside it takes the response down rather than
     // merely omitting a header.
-    const res = await get(`${baseUrl}/app.js`);
+    const res = await get(`${baseUrl}/sanitize-html.js`);
     expect(res.status).toBe(200);
   });
 
   it('marks long-lived assets immutable', async () => {
-    const res = await get(`${baseUrl}/app.js`);
+    const res = await get(`${baseUrl}/sanitize-html.js`);
     expect(res.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
   });
 

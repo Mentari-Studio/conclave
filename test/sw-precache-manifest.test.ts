@@ -67,8 +67,8 @@ describe('service worker precache contract', () => {
     );
     const hashedByBuild = [...block.matchAll(/'([^']+)'/g)].map((m) => m[1]);
     // Guard the parse itself: an empty list would make this test vacuously pass.
-    expect(hashedByBuild.length, 'failed to parse HASHABLE out of scripts/build.mjs').toBeGreaterThan(10);
-    expect(hashedByBuild).toContain('app.js');
+    expect(hashedByBuild.length, 'failed to parse HASHABLE out of scripts/build.mjs').toBeGreaterThanOrEqual(4);
+    expect(hashedByBuild).toContain('conclave/style.css');
 
     const shell = sw.slice(sw.indexOf('const APP_SHELL'), sw.indexOf('].map(B);'));
     for (const name of hashedByBuild) {

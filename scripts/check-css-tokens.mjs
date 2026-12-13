@@ -12,7 +12,6 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const publicRoot = join(repoRoot, 'src/web/public');
 const ROOTS = ['ui', 'conclave'];
 const SKIP = new Set(['ui/tokens.css']);
-const RATCHET = { 'styles.css': 729, 'mobile.css': 95 };
 
 function cssFiles(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -43,12 +42,6 @@ for (const root of ROOTS) {
     for (const hit of rawColours(file)) failures.push(`${rel}:${hit} (use a var(--ui-…) token from ui/tokens.css)`);
   }
 }
-for (const [rel, max] of Object.entries(RATCHET)) {
-  const n = rawColours(join(publicRoot, rel)).length;
-  if (n > max) failures.push(`${rel}: ${n} raw colours, was ${max}. Use a token (ui/tokens.css) or a skin variable.`);
-  else if (n < max) console.log(`${rel}: ${n} raw colours (ratchet ${max}): lower RATCHET in this script to ${n}.`);
-}
-
 if (failures.length) {
   console.error(`Raw colours outside ui/tokens.css:\n${failures.join('\n')}`);
   process.exit(1);

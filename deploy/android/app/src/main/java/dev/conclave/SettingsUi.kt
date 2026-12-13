@@ -21,7 +21,7 @@ import org.json.JSONObject
 
 private val adminSettingsTabs = listOf(
     "Your profile", "Coding agents", "Models", "Computers", "Safety", "Remote access",
-    "Backups", "Appearance", "Announcement", "Notifications", "App updates", "Classic view", "Setup",
+    "Backups", "Appearance", "Announcement", "Notifications", "App updates", "Setup",
 )
 private val memberSettingsTabs = listOf("Your profile", "Appearance", "Notifications", "App updates")
 
@@ -36,16 +36,12 @@ internal fun SettingsScreen(api: Api, nav: Nav, account: Account, focused: Boole
         key(selected) {
             WorkColumn(Modifier.widthIn(max = 900.dp).fillMaxSize().imePadding()) {
                 val lead = when (selected) {
-                    "Classic view" -> "Opens in your browser. Use terminal tabs, split panes, files, git, respawn and system settings."
                     "Setup" -> "Run the first-run setup again. Nothing is deleted; every step can be skipped."
                     else -> ""
                 }
                 WorkPageHeading(selected, lead) {
-                    when {
-                        selected == "Classic view" -> WorkButton("Open the classic view", primary = true) {
-                            openWebUrl(uri, "${api.baseUrl}/index.html")
-                        }
-                        selected == "Setup" && account.admin -> WorkButton("Open setup", primary = true) { nav.push(Screen.Setup) }
+                    if (selected == "Setup" && account.admin) {
+                        WorkButton("Open setup", primary = true) { nav.push(Screen.Setup) }
                     }
                 }
                 when (selected) {
@@ -216,7 +212,7 @@ private fun SafetySettings(api: Api, nav: Nav, admin: Boolean) {
                                 settings.reload()
                             }
                         }
-                        Meta("Off for security unless you need it. Self-update runs only when you press Update in the classic view.")
+                        Meta("Off for security unless you need it. Self-update runs only when triggered in Web Settings.")
                     }
                     else -> {
                         CheckLabel("Emergency stop", stopped, enabled = admin && estop?.value != null && !state.busy) {
@@ -247,8 +243,8 @@ private fun RemoteAccessSettings(api: Api, nav: Nav) {
                 } else Text("off")
             }
             Facts("Login" to if (value.optBoolean("loginConfigured")) "password set" else "no password: anyone with the link gets in")
-            Meta("Turn the tunnel on or off in the classic Conclave settings (System → Remote access).")
-            WorkButton("Open the classic view", primary = true) { openWebUrl(uri, "${api.baseUrl}/index.html") }
+            Meta("Manage tunnel settings in Conclave Web Settings → Remote access.")
+            WorkButton("Open Web Settings", primary = true) { openWebUrl(uri, "${api.baseUrl}/settings?tab=Remote%20access") }
         }
     }
 }

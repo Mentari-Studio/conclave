@@ -814,7 +814,8 @@ const AGENT_TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: 'cron_delete',
     title: 'Delete a cron job',
-    description: 'Delete a scheduled cron job by id.',
+    description:
+      'Permanently delete a scheduled recurring cron job from Conclave by its job id so it stops firing on future intervals.',
     inputSchema: {
       type: 'object',
       properties: { id: { type: 'string', minLength: 1, maxLength: 80 } },
@@ -826,7 +827,8 @@ const AGENT_TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: 'cron_run',
     title: 'Run a cron job now',
-    description: 'Trigger a scheduled cron job immediately by id.',
+    description:
+      'Trigger an existing scheduled cron job immediately by its job id without waiting for the next cron interval to fire.',
     inputSchema: {
       type: 'object',
       properties: { id: { type: 'string', minLength: 1, maxLength: 80 } },
@@ -839,7 +841,8 @@ const AGENT_TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: 'inbox_post',
     title: 'Post to a session inbox',
-    description: 'Send a structured message to another live session inbox without typing into its terminal.',
+    description:
+      'Send a structured handoff, status note, or request message to another live Conclave session inbox without typing into its terminal.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -855,7 +858,8 @@ const AGENT_TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: 'inbox_read',
     title: 'Read this session inbox',
-    description: 'List pending or recent messages in your own session inbox.',
+    description:
+      'List pending or recent structured inter-session messages delivered to your own Conclave session inbox for coordination.',
     inputSchema: {
       type: 'object',
       properties: { status: { type: 'string', enum: ['pending', 'all'] } },
@@ -866,7 +870,8 @@ const AGENT_TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: 'inbox_ack',
     title: 'Acknowledge an inbox message',
-    description: 'Mark an inbox message id as acknowledged.',
+    description:
+      'Mark a delivered inter-session inbox message id as acknowledged so it no longer appears in the pending inbox queue.',
     inputSchema: {
       type: 'object',
       properties: { messageId: { type: 'string', minLength: 1, maxLength: 80 } },
@@ -879,7 +884,8 @@ const AGENT_TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: 'worktree_list',
     title: 'List git worktrees of a case',
-    description: 'List all managed git worktrees and branches for a workspace case folder.',
+    description:
+      'List all managed parallel git worktrees, branches, and paths currently active inside a Conclave workspace case folder.',
     inputSchema: {
       type: 'object',
       properties: { caseName: { type: 'string', minLength: 1, maxLength: 100 } },
@@ -891,7 +897,8 @@ const AGENT_TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: 'worktree_diff',
     title: 'Inspect git diff of a worktree',
-    description: 'Read commits ahead, git status, and unified diff of a managed worktree branch before merging.',
+    description:
+      'Read commits ahead, working tree status, diffstat, and unified diff of a managed git worktree branch before merging.',
     inputSchema: {
       type: 'object',
       properties: {

@@ -92,8 +92,7 @@ import { workflowRunWatcher, summarizeRun } from '../workflow-run-watcher.js';
 import { attachmentRegistry, buildFileThumbnailRoute, registerExternalAttachment } from '../attachment-registry.js';
 import { folderAllowedForUser, folderGrants } from '../folder-listing.js';
 import { isOutsideWorktreeRootRefused, loadAttachmentGuardConfig } from '../config/attachment-guard.js';
-import { getCli, enabledClis, listClis } from '../config/cli-registry/registry.js';
-import { isCliEntryInstalled, probeStockCliAvailability } from '../utils/cli-installed-probes.js';
+import { getCli } from '../config/cli-registry/registry.js';
 import { readCustomModelHosts, resolveCustomModelContextLength } from '../custom-model-hosts.js';
 import { sensitiveLaunchRefusal } from '../agents/sensitive-data.js';
 import { freeChain, freeModeApplies, isFreeCloudChoice, isFreeTierAgent } from '../agents/free-mode.js';
@@ -717,7 +716,6 @@ export class WebServer extends EventEmitter {
   private _orchestratorLoop: import('../orchestrator-loop.js').OrchestratorLoop | null = null;
   private readonly titleHostname: string;
   private windowTitle: string;
-  private readonly indexHtmlTemplate: string;
   private readonly allowUnauthenticatedNetwork: boolean;
   /** `--allow-unauthenticated-tunnel`; the tunnel guard reads it through the route context (#706). */
   private readonly allowUnauthenticatedTunnel: boolean;
@@ -754,7 +752,6 @@ export class WebServer extends EventEmitter {
     this.allowUnauthenticatedTunnel = allowUnauthenticatedTunnel;
     this.titleHostname = titleHostname || getHostname();
     this.windowTitle = `conclave:${this.titleHostname}`;
-    this.indexHtmlTemplate = readFileSync(join(__dirname, 'public', 'index.html'), 'utf-8');
 
     // Ingress: strip the reverse-proxy prefix so all internal routing stays
     // prefix-agnostic (routes are still declared at `/api/...`, `/`, `/ws/...`).
@@ -1369,24 +1366,13 @@ export class WebServer extends EventEmitter {
       return { success: true };
     });
     this.app.get('/index.html', async (_req, reply) => {
-      return reply
-        .header('Cache-Control', 'no-cache')
-        .type('text/html; charset=utf-8')
-        .send(await this.renderIndexHtml());
+      return reply.redirect(`${this.basePath || ''}/`);
     });
-    // Detached single-session window (undock). Serves the same SPA shell but
-    // flags the client into "solo mode" for one session. Auth applies normally
-    // (the popup carries the dashboard's cookie on navigation). We serve 200
-    // even for an unknown id — the client renders a friendly "session
-    // unavailable" state, which also covers a session that ends while its
-    // detached window is still open. Registered before the static plugin so the
-    // explicit route wins over the '/' static prefix.
+    // Standalone interactive Conclave terminal window (embedded in Workspace / Live Room or undocked).
+    // Served from `public/conclave/terminal.html` with zero Classic UI dependency.
     this.app.get('/session/:id', async (req, reply) => {
       const { id } = req.params as { id: string };
-      return reply
-        .header('Cache-Control', 'no-cache')
-        .type('text/html; charset=utf-8')
-        .send(await this.renderIndexHtml(id));
+      return this.sendTerminalShell(reply, id);
     });
     // Service worker must never be cached — browsers check for SW updates on navigation
     this.app.get('/sw.js', async (_req, reply) => {
@@ -2689,253 +2675,22 @@ export class WebServer extends EventEmitter {
   private async sendConclaveShell(reply: FastifyReply): Promise<FastifyReply> {
     // Read per request: the file is small and dev edits show without a restart.
     // Matches `<base href="/">` and the `<base href="/" />` Prettier writes.
-    const html = (await fs.readFile(join(__dirname, 'public', 'conclave', 'index.html'), 'utf-8')).replace(
+    let html = (await fs.readFile(join(__dirname, 'public', 'conclave', 'index.html'), 'utf-8')).replace(
       /<base href="\/"\s*\/?>/,
       `<base href="${escapeHtmlText(this.basePath + '/')}">`
     );
+    html = this.cacheBustAssets(html);
     return reply.header('Cache-Control', 'no-cache').type('text/html; charset=utf-8').send(html);
   }
 
-  private async renderIndexHtml(soloSessionId?: string): Promise<string> {
-    // Detached-session windows intentionally skip App Settings during server
-    // rendering (their client bootstrap loads the synced name moments later).
-    const persistedSettings: Record<string, unknown> = soloSessionId ? {} : await this.readSettings(true);
-    const configuredDisplayName =
-      typeof persistedSettings.displayName === 'string' ? persistedSettings.displayName.trim() : '';
-    const displayName = configuredDisplayName || 'Conclave';
-    // Solo renders read no settings; recomputing here would reset the shared
-    // push-notification prefix (hostTitle) to the default name.
-    if (!soloSessionId) {
-      this.windowTitle = `${displayName === 'Conclave' ? 'conclave' : displayName}:${this.titleHostname}`;
-    }
-    let html = this.indexHtmlTemplate.replace(
-      '<title>Conclave</title>',
-      `<title>${escapeHtmlText(this.windowTitle)}</title>`
-    );
-    // Reverse-proxy sub-path support. The template ships `<base href="/">` and all
-    // static asset refs are RELATIVE, so pointing the base at the mount prefix
-    // rewrites every asset URL for free. `window.__CONCLAVE_BASE__` gives the
-    // frontend the same prefix for the root-absolute URLs it builds at runtime
-    // (fetch/SSE/WS), which `<base>` cannot touch. Injected right after `<base>`
-    // so it is set before any (deferred) script runs. ONLY when a base is set —
-    // at root ('') the template is left byte-identical to the historical output
-    // (the frontend reads a missing `__CONCLAVE_BASE__` as root anyway).
-    if (this.basePath) {
-      html = html.replace(
-        '<base href="/">',
-        `<base href="${escapeHtmlText(this.basePath + '/')}">\n  <script>window.__CONCLAVE_BASE__=${JSON.stringify(this.basePath)};</script>`
-      );
-    }
-    // Cache-bust same-origin module scripts + stylesheets so a normal reload
-    // always serves the latest (static assets carry a 1-year immutable cache).
+  private async sendTerminalShell(reply: FastifyReply, sessionId: string): Promise<FastifyReply> {
+    const safeId = JSON.stringify(sessionId).replace(/</g, '\\u003c');
+    const baseScript = this.basePath ? `window.__CONCLAVE_BASE__=${JSON.stringify(this.basePath)};` : '';
+    let html = (await fs.readFile(join(__dirname, 'public', 'conclave', 'terminal.html'), 'utf-8'))
+      .replace(/<base href="\/"\s*\/?>/, `<base href="${escapeHtmlText(this.basePath + '/')}">`)
+      .replace('</head>', () => `<script>${baseScript}window.__CONCLAVE_SOLO__=${safeId};</script>\n</head>`);
     html = this.cacheBustAssets(html);
-    // Per-user App-Settings flags, read server-side so the page renders in the
-    // right initial state on every normal reload (the client apply* functions
-    // only run on save). Read FRESH (bypass the 2s cache): a setting toggled
-    // moments ago triggers a reload here, and the cached value would render the
-    // pre-toggle state (e.g. the gesture bundle wouldn't inject until a 2nd
-    // reload). Skipped for solo popups (their header differs).
-    const settings: Record<string, unknown> = soloSessionId ? {} : persistedSettings;
-    // Multi-monitor header button: carries the `btn-multimonitor--hidden` class
-    // in the template by default (App Settings → Display → "Header Displays");
-    // reveal by stripping that class when the user enabled it. Matching a unique
-    // class token (not user-facing copy) keeps this robust against template edits.
-    if (settings.showMultiMonitorButton === true) {
-      html = html.replace(' btn-multimonitor--hidden', '');
-    }
-    // Plan-usage chip: ships hidden (`header-plan-usage--hidden`) and is revealed
-    // PER-DEVICE by the client (settings-ui.js applyHeaderVisibilitySettings). It
-    // used to be server-revealed from a synced setting, but that leaked the desktop
-    // choice onto mobile — display is now per-device only (like the response viewer).
-    // Telemetry collection stays server-side, reading `showPlanUsageLimits` fresh
-    // from settings.json at every claude session create/respawn (see
-    // readPlanUsageTelemetryEnabled in hooks-config.ts) — the same setting this
-    // display-visibility check reads, doing double duty.
-    // Detached single-session ("solo") window: inject the target session id so
-    // the client can enter solo mode even if a (network-first) service worker
-    // later serves a cached shell. The client primarily detects solo mode from
-    // the /session/:id URL path; this global is a belt-and-suspenders fallback.
-    // The id is gated to JSON + <-escaped so it can't break out of the inline
-    // <script> (ids are UUIDs in practice, but defense-in-depth is cheap).
-    //
-    // Every `</head>` injection below passes a replacer FUNCTION, never a
-    // replacement STRING: `String.replace` interprets `$&`, `$'`, `` $` `` and
-    // `$<n>` inside a string replacement, so a payload carrying `$'` would splice
-    // the rest of the document (the whole <body>) into the inline script, past
-    // any escaping applied to the payload itself. The custom-model list below
-    // carries a user-settable `label` (clis.json), which is the site that made
-    // this real; the others follow the same rule so the class of bug stays out.
-    if (soloSessionId) {
-      const safeId = JSON.stringify(soloSessionId).replace(/</g, '\\u003c');
-      html = html.replace('</head>', () => `<script>window.__CONCLAVE_SOLO__=${safeId};</script>\n</head>`);
-    }
-    // Gesture-control overlay (Phase 5): dashboard only (not solo popups, which
-    // have no tab strip). `CONCLAVE_GESTURE=1` makes the feature *available* on
-    // this instance (it also widens CSP + serves the assets); the per-user
-    // `gestureControlEnabled` setting (App Settings → Input, default OFF) is the
-    // actual on/off. We expose `__conclaveGestureAvailable` so the settings UI can
-    // show the toggle only when the feature is available, and inject the bundle
-    // (served same-origin from /gesture/, so 'self' covers it) only when enabled.
-    // Tool availability (#200/#201): the welcome-screen run buttons, the run-mode
-    // dropdown entries and the App Settings "Codex CLI" tab are all offers that a
-    // box without the binary cannot keep — picking one spawns a session that
-    // errors out immediately. One object answers all three.
-    //
-    // INJECTED, not fetched per surface. The `/api/<cli>/status` routes exist and
-    // stay (they mirror each other and are a fine API surface), but as the source
-    // for UI gating they buy nothing: every resolver memoizes its PATH probe on
-    // the server, so a fetch is exactly as stale as an injected value, while
-    // costing a round trip each time the dropdown opens and leaving the welcome
-    // buttons to flicker in after paint. Installing a CLI later needs a server
-    // restart either way. Memoized probes also make this cheap per render.
-    //
-    // Solo popups skip it: no settings modal, no welcome screen, no run menu.
-    if (!soloSessionId) {
-      const [{ isDeepSeekAvailable }, { isCloudflaredAvailable }, { isGitAvailable }, stockAvailability] =
-        await Promise.all([
-          import('../utils/deepseek-cli-resolver.js'),
-          import('../utils/cloudflared-resolver.js'),
-          import('../git-clone.js'),
-          // Shared with GET /api/clis so the Settings badge and the Run menu cannot disagree.
-          probeStockCliAvailability(),
-        ]);
-      const available: Record<string, boolean> = {
-        ...stockAvailability,
-        // `deepseek` above is RUNNABLE (binary + a pane-capable profile). The Add-Profile
-        // affordance in the run menu keys off `deepseekBinary` instead, so a user who has
-        // the binary but no profile is offered the fix rather than a greyed-out entry.
-        deepseekBinary: isDeepSeekAvailable(),
-        cloudflared: isCloudflaredAvailable(),
-        // Not a run mode: the Add Case → Clone tab is an offer this box cannot
-        // keep without git (issue #236), same reasoning as cloudflared above.
-        git: isGitAvailable(),
-      };
-      // A CLI disabled via the registry (docs/cli-enable-disable-plan.md's Settings UI,
-      // or a hand-edited clis.json) must read as unavailable here too — `isCliAvailable()`
-      // on the frontend is what the welcome screen, the Run-menu dropdown and the mobile
-      // overview all gate on, and none of them otherwise know the registry's `enabled`
-      // flag exists; without this, disabling a CLI in Settings toggled the row there but
-      // left every launch surface still offering it. `git`/`cloudflared` are utility
-      // binaries, not CLI registry entries, and `deepseekBinary` is a secondary
-      // installed-only flag for the "add a profile" affordance — none of the three are
-      // registry ids, so only the nine real SessionMode entries are gated.
-      const cliCatalog = listClis().map((entry) => {
-        const id = entry.id as string;
-        const installed = isCliEntryInstalled(entry, stockAvailability);
-        const enabled = entry.enabled;
-        available[id] = enabled && installed;
-        return {
-          id,
-          label: entry.label,
-          shortBadge: entry.shortBadge,
-          order: entry.order,
-          kind: entry.kind,
-          external: entry.capabilities.external,
-          enabled,
-          available: enabled && installed,
-        };
-      });
-      html = html.replace(
-        '</head>',
-        () => `<script>window.__conclaveCliAvailable=${JSON.stringify(available)};</script>\n</head>`
-      );
-      // The launch surfaces consume this deliberately small projection rather than
-      // carrying a second hand-maintained list of CLI ids. It includes disabled
-      // entries so Settings can redraw immediately after a toggle, while each
-      // renderer filters on `enabled`/`available` before offering a launch action.
-      const cliCatalogJson = escapeScriptJson(JSON.stringify(cliCatalog));
-      html = html.replace('</head>', () => `<script>window.__conclaveCliCatalog=${cliCatalogJson};</script>\n</head>`);
-      // Which run modes the Run-menu picker (docs/custom-model-endpoints-plan.md) may
-      // generate an entry for: read generically off the registry's `capabilities`
-      // (never an id list here) so a CLI whose customModelInjection lands later shows
-      // up in the picker with no frontend change, and one that ships `unsupported`
-      // (antigravity, and `shell`'s `kind !== 'agent'`) never does.
-      const customModelClis = enabledClis()
-        .filter((entry) => entry.kind === 'agent' && entry.capabilities.customModelInjection.kind !== 'unsupported')
-        .map((entry) => ({ id: entry.id, label: entry.label }));
-      // Unlike the boolean-only __conclaveCliAvailable above, this payload carries
-      // `label`, a string a user's own clis.json can set (CliEntry.label, up to 60
-      // chars) — see escapeScriptJson's own doc comment for why that needs escaping
-      // and __conclaveCliAvailable's booleans never did.
-      const customModelClisJson = escapeScriptJson(JSON.stringify(customModelClis));
-      html = html.replace(
-        '</head>',
-        () => `<script>window.__conclaveCustomModelClis=${customModelClisJson};</script>\n</head>`
-      );
-    }
-    // How many columns each run mode indents its transcript by, so a copy can drop
-    // that much. Read off `capabilities` like the payload above and never as an id
-    // list here, so a CLI that declares a gutter later needs no frontend change.
-    // Ids and small integers only, no user-settable strings, so JSON.stringify
-    // alone is enough (same reasoning as __conclaveCliAvailable's booleans).
-    //
-    // ⚠️ Outside the `if (!soloSessionId)` block above, unlike every other payload
-    // here: a detached session window (`/session/:id`) runs a terminal, so Ctrl+C
-    // copies there, and an absent map reads as "no session gets a strip". The
-    // toggle used to work in the main window and do nothing in the popup on the
-    // same device. This needs no availability probe, so it costs a solo window
-    // nothing that the run menu's own payloads would have cost it.
-    const gutterClis: Record<string, number> = {};
-    for (const entry of enabledClis()) {
-      const columns = entry.capabilities.transcriptGutter;
-      if (typeof columns === 'number') gutterClis[entry.id] = columns;
-    }
-    html = html.replace(
-      '</head>',
-      () => `<script>window.__conclaveTranscriptGutter=${JSON.stringify(gutterClis)};</script>\n</head>`
-    );
-    // Which run modes page their own transcript on PageUp/PageDown, for the scroll
-    // fallback over a pane with no local history (`_maybePageCliTranscript`). Read off
-    // the `transcriptPageKeys` capability, never an id list here, and injected for a
-    // solo window too for the same reason as the gutter map: it scrolls a terminal.
-    // Ids only, which the registry schema bounds to kebab tokens, so JSON.stringify
-    // alone is enough.
-    const pageKeyClis = enabledClis()
-      .filter((entry) => entry.capabilities.transcriptPageKeys === true)
-      .map((entry) => entry.id);
-    html = html.replace(
-      '</head>',
-      () => `<script>window.__conclaveTranscriptPageKeys=${JSON.stringify(pageKeyClis)};</script>\n</head>`
-    );
-    // Which run modes keep their PTY rows under a phone keyboard (inline renderers,
-    // the `keyboardHold` capability; `_keyboardHoldEligible` in terminal-ui.js). Same
-    // shape and reasoning as the page-key list above.
-    const keyboardHoldClis = enabledClis()
-      .filter((entry) => entry.capabilities.keyboardHold === 'inline')
-      .map((entry) => entry.id);
-    html = html.replace(
-      '</head>',
-      () => `<script>window.__conclaveKeyboardHoldModes=${JSON.stringify(keyboardHoldClis)};</script>\n</head>`
-    );
-    // Which run modes take the wheel as SGR reports while they track the mouse
-    // (`_shouldForwardWheelToApp`), keyed by id with the `wheelForward` rule itself, so a
-    // custom clis.json entry shaped like pi forwards under its own id. `never` is left out.
-    // Disabled entries are kept (`listClis`, not `enabledClis`): disabling a CLI never ends
-    // its running sessions, and their wheel must keep working across a reload.
-    // `minVersion` is a free string a user's clis.json sets, hence the script escaper.
-    const wheelForwardClis = Object.fromEntries(
-      listClis()
-        .filter((entry) => entry.capabilities.wheelForward.mode !== 'never')
-        .map((entry) => [entry.id, entry.capabilities.wheelForward])
-    );
-    const wheelForwardJson = escapeScriptJson(JSON.stringify(wheelForwardClis));
-    html = html.replace(
-      '</head>',
-      () => `<script>window.__conclaveWheelForward=${wheelForwardJson};</script>\n</head>`
-    );
-    if (!soloSessionId && process.env.CONCLAVE_GESTURE === '1') {
-      html = html.replace('</head>', () => `<script>window.__conclaveGestureAvailable=true;</script>\n</head>`);
-      if (settings.gestureControlEnabled === true) {
-        const v = this.gestureBundleVersion();
-        // Relative src so the injected `<base href>` resolves it under the mount
-        // prefix (a root-absolute `/gesture/...` would escape a sub-path mount).
-        html = html.replace(
-          '</head>',
-          () => `<script type="module" src="gesture/gesture-conclave.js${v}"></script>\n</head>`
-        );
-      }
-    }
-    return html;
+    return reply.header('Cache-Control', 'no-cache').type('text/html; charset=utf-8').send(html);
   }
 
   /** mtime memo for asset cache-busting (keyed by absolute path). A full index
@@ -2957,23 +2712,8 @@ export class WebServer extends EventEmitter {
     }
   }
 
-  /** Cache-busting query for the gesture bundle: its mtime (memoized, see
-   *  assetVersion). The bundle is served from /gesture/ with a 1-year cache, so
-   *  without a version that changes on redeploy the browser would keep running a
-   *  stale bundle forever. Empty string if the file is missing. */
-  private gestureBundleVersion(): string {
-    const v = this.assetVersion(join(__dirname, 'public', 'gesture', 'gesture-conclave.js'));
-    return v === null ? '' : `?v=${v}`;
-  }
-
   /** Append ?v=<mtime> to every same-origin .js/.css reference in the page so a
-   *  normal reload always serves the latest. Conclave's static assets are sent
-   *  with `Cache-Control: max-age=1y, immutable` and the script/link tags carry
-   *  no version, so without this an edited module (panels-ui.js, styles.css, …)
-   *  stays cached until a manual hard refresh. mtime is memoized (1s TTL) so a
-   *  changed file is picked up with no server restart. External URLs (have a
-   *  `:` scheme), already-versioned refs (have a `?`), and refs with no matching
-   *  file on disk are left untouched. */
+   *  normal reload always serves the latest. */
   private cacheBustAssets(html: string): string {
     const publicDir = join(__dirname, 'public');
     return html.replace(/(\s(?:src|href)=")([^"?:]+\.(?:js|css))(")/g, (full, pre, ref, post) => {
@@ -5549,6 +5289,7 @@ export class WebServer extends EventEmitter {
     closeAllLlamaSwapLogTails();
 
     // Close external messaging gateways (Discord + Telegram) cleanly.
+    this.discordBridge.stop();
     this.messagingGateway.stopAll();
 
     // Dispose all managed timers (intervals + resettable timeouts)

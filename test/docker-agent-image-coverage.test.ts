@@ -23,7 +23,6 @@ const read = (rel: string): string => readFileSync(fileURLToPath(new URL(`../${r
 
 const AGENT_DOCKERFILE = read('docker/agent.Dockerfile');
 const SERVER_DOCKERFILE = read('docker/server.Dockerfile');
-const INDEX_HTML = read('src/web/public/index.html');
 const CATALOG = JSON.parse(read('config/clis.stock.json')) as Array<{
   id: string;
   enabled: boolean;
@@ -144,17 +143,7 @@ describe('docker server image divergence is declared, not accidental', () => {
   });
 });
 
-describe('the in-app agent-image hint stays accurate', () => {
-  it('names every enabled CLI binary the image contains', () => {
-    // index.html tells the user what the image holds. It was stale (it omitted omp), which is
-    // the same drift one layer out: prose describing a list nobody re-checks.
-    const hint = INDEX_HTML.split('\n').find((l) => l.includes('build-agent-image.mjs'));
-    expect(hint, 'the agent-image hint disappeared from index.html').toBeDefined();
-    for (const entry of enabledAgents) {
-      expect(hint, `the hint does not mention ${entry.discovery.binaries[0]}`).toContain(entry.discovery.binaries[0]);
-    }
-  });
-
+describe('registry anti-vacuity', () => {
   it('is checked against the registry, not a copy of itself (anti-vacuity)', () => {
     expect(STOCK_CLIS.filter((e) => e.enabled && e.discovery.binaries.length > 0).length).toBeGreaterThan(5);
   });

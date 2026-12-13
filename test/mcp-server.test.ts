@@ -206,6 +206,16 @@ describe('protocol: both eras', () => {
       'workspaces_overview',
       'workspaces_search',
       'reminder',
+      'cron_list',
+      'cron_create',
+      'cron_delete',
+      'cron_run',
+      'inbox_post',
+      'inbox_read',
+      'inbox_ack',
+      'worktree_list',
+      'worktree_diff',
+      'ask_user',
     ];
     expect(legacy.tools.map((t) => t.name)).toEqual(names);
     expect(modern.tools.map((t) => t.name)).toEqual(names);
