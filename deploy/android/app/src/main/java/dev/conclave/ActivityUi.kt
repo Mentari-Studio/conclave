@@ -170,6 +170,15 @@ internal fun ActivityPage(api: Api, nav: Nav, live: Live, workspaces: List<Works
     val approvals = if (admin) workData(nav, api, poll = 5000L) {
         JSONObject(api.get("api/approvals")).rows("approvals").filter { it.optString("kind") != "idle" }
     } else null
+    val decisions = if (admin) workData(nav, api, live.generation) {
+        parseDecisionGates(api.get("api/decisions?status=pending"))
+    } else null
+    LaunchedEffect(live, decisions) {
+        if (decisions == null) return@LaunchedEffect
+        live.events.collect { (event, _) ->
+            if (event == "decision:pending" || event == "decision:resolved") decisions.reload()
+        }
+    }
     val reminders = workData(nav, api, live.generation) { api.get("api/me/reminders").rows() }
     val tasks = if (admin) taskData(api, nav, live) else null
     val directory = if (admin) workData(nav, api) { Parse.agents(api.get("api/agents")) } else null
@@ -181,6 +190,13 @@ internal fun ActivityPage(api: Api, nav: Nav, live: Live, workspaces: List<Works
     WorkPage {
         Head("Activity")
         Meta(if (admin) "Everything that needs you, from every workspace. Approvals first." else "Reminders and replies from your workspaces.")
+        if (decisions != null) {
+            val dList = decisions.value.orEmpty()
+            if (dList.isNotEmpty()) {
+                Section("Decision gates · ${dList.size}")
+                dList.forEach { g -> key(g.id) { DecisionGateCard(api, nav, g, decisions::reload) } }
+            }
+        }
         if (approvals != null) {
             val size = approvals.value.orEmpty().size
             Section("Needs your approval" + if (size > 0) " · $size" else "")

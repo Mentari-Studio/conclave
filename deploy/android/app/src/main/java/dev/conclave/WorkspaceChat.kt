@@ -75,6 +75,7 @@ internal fun WorkspaceScreen(api: Api, live: Live, screen: Screen.Space, nav: Na
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val emoji = rememberChatEmoji()
+    val talkSpeaker = rememberTalkSpeaker(api)
     val base = "api/workspaces/" + enc(screen.ws.id)
     val path = "$base/channels/" + enc(channel) + "/messages"
     val generation = live.generation
@@ -536,6 +537,9 @@ internal fun WorkspaceScreen(api: Api, live: Live, screen: Screen.Space, nav: Na
                     runCatching { Parse.message(o) }.getOrNull()?.let { m ->
                         if (channels.none { it.id == m.channel }) request { refreshChannels() }
                         applyMessage(m)
+                        if (m.channel == channel && m.thread == null && m.authorKind == "agent") {
+                            talkSpeaker.speak(m.text, m.id)
+                        }
                         threadTimer?.cancel()
                         threadTimer = scope.launch { delay(1500); threadRefresh++ }
                     }
@@ -752,6 +756,7 @@ internal fun WorkspaceScreen(api: Api, live: Live, screen: Screen.Space, nav: Na
             }
             error?.let { ErrorBanner(it) }
             notice?.let { Text(it, Modifier.padding(horizontal = 12.dp), color = Web.muted) }
+            if (account.admin) DecisionGatesBanner(api, nav, live)
             key(channel) {
                 ChatTimeline(api, ws.id, agents, messages, Modifier.weight(1f), more, seenRead ?: 0L, account.username, account.admin,
                     saved, follows, onOlder = ::older, onThread = ::openThread, jumpTo = jumpTarget.takeIf { loaded },
@@ -786,7 +791,9 @@ internal fun WorkspaceScreen(api: Api, live: Live, screen: Screen.Space, nav: Na
                         else -> "Message " + ch.label
                     }
                     ChatComposer(api, nav, account.username, ws.id, channel, null, placeholder,
-                        draft(ws.id + ":" + channel), agents, channels, enabled = loaded, onDraft = onDraft, onCommand = ::slash) {
+                        draft(ws.id + ":" + channel), agents, channels, enabled = loaded,
+                        talkMode = talkSpeaker.enabled, onToggleTalkMode = { talkSpeaker.toggle() },
+                        onDraft = onDraft, onCommand = ::slash) {
                         applyMessage(Parse.message(it))
                         manualUnread = false
                     }

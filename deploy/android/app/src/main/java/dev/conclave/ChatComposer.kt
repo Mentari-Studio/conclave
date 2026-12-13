@@ -4,10 +4,12 @@ package dev.conclave
 
 import android.content.ContentResolver
 import android.content.Context
+import android.app.Activity
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -178,6 +180,7 @@ private fun fileBody(resolver: ContentResolver, uri: Uri, size: Long, progress: 
 internal fun ChatComposer(api: Api, nav: Nav, user: String, workspace: String, channel: String, thread: String?,
                           hint: String, draft: String?, agents: List<Agent>, channels: List<Channel>,
                           enabled: Boolean = true, shortcut: (@Composable () -> Unit)? = null,
+                          talkMode: Boolean = false, onToggleTalkMode: (() -> Unit)? = null,
                           onDraft: (String, String) -> Unit,
                           onCommand: (suspend (String) -> Boolean)? = null,
                           onSent: suspend (JSONObject) -> Unit) {
@@ -202,6 +205,25 @@ internal fun ChatComposer(api: Api, nav: Nav, user: String, workspace: String, c
     var priority by remember { mutableStateOf("") }
     var ack by remember { mutableStateOf(false) }
     var retryAt by remember { mutableStateOf<Long?>(null) }
+
+    val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
+        val spoken = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
+        if (!spoken.isNullOrEmpty()) {
+            val start = value.selection.min.coerceIn(0, value.text.length)
+            val end = value.selection.max.coerceIn(start, value.text.length)
+            val prefix = if (start > 0 && !value.text[start - 1].isWhitespace()) " " else ""
+            val updated = value.text.replaceRange(start, end, prefix + spoken)
+            if (updated.length <= maxMessage) {
+                val nextCursor = start + prefix.length + spoken.length
+                val nextVal = TextFieldValue(updated, TextRange(nextCursor))
+                edited = true
+                api.saveDeviceText(pendingKey, nextVal.text)
+                onDraft(draftKey, nextVal.text)
+                value = nextVal
+            }
+        }
+    }
 
     fun change(next: TextFieldValue) {
         if (next.text.length > maxMessage) return
@@ -414,6 +436,17 @@ internal fun ChatComposer(api: Api, nav: Nav, user: String, workspace: String, c
                         }
                     }
                     GlyphButton("🙂", "Emoji", enabled = !busy) { popup = "emoji" }
+                    GlyphButton("🎤", "Voice dictation", enabled = !busy) {
+                        runCatching { voiceLauncher.launch(buildSpeechIntent("Dictate message")) }
+                            .onFailure { status = "Voice input not available on this device" }
+                    }
+                    if (onToggleTalkMode != null) {
+                        GlyphButton(
+                            if (talkMode) "🔊" else "🔈",
+                            if (talkMode) "Disable Talk Mode" else "Enable Talk Mode",
+                            active = talkMode,
+                        ) { onToggleTalkMode() }
+                    }
                     GlyphButton("!", "Message priority", enabled = !busy, active = priority.isNotEmpty() || ack) { popup = "priority" }
                     GlyphButton("👁", if (preview) "Back to editing" else "Preview", active = preview) { preview = !preview }
                     QuietButton({
