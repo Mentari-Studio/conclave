@@ -1163,22 +1163,22 @@ function AgentActivityTab({ a }) {
 }
 
 function AgentProfile({ a, onSaved }) {
-  return html`<section class="pg-box">
-      <dl class="facts">
-        <dt>Role</dt>
-        <dd>${a.role || '—'}</dd>
-        <dt>AI Engine</dt>
-        <dd>${a.preferredCli}${a.preferredModel ? ` · ${a.preferredModel}` : ''}</dd>
-        <dt>Computer</dt>
-        <dd>${!a.host || a.host === 'local' ? 'This computer' : a.host}</dd>
-        <dt>Tier</dt>
-        <dd>${a.tier || '—'}</dd>
-      </dl>
-    </section>
-    <div class="pg-grid-2 fill-last">
-      <${RolePack} a=${a} onSaved=${onSaved} />
+  return html`<div class="pg-grid-2 fill-last">
+      <section class="pg-box">
+        <dl class="facts">
+          <dt>Role</dt>
+          <dd>${a.role || '—'}</dd>
+          <dt>AI Engine</dt>
+          <dd>${a.preferredCli}${a.preferredModel ? ` · ${a.preferredModel}` : ''}</dd>
+          <dt>Computer</dt>
+          <dd>${!a.host || a.host === 'local' ? 'This computer' : a.host}</dd>
+          <dt>Tier</dt>
+          <dd>${a.tier || '—'}</dd>
+        </dl>
+      </section>
       <${AssistantSwitch} a=${a} onSaved=${onSaved} />
-    </div>`;
+    </div>
+    <${RolePack} a=${a} onSaved=${onSaved} />`;
 }
 
 /** Personal assistant: what the agent may read beyond its own workspace. The user's grant, off by default. */
@@ -1245,30 +1245,14 @@ function RolePack({ a, onSaved }) {
       await onSaved();
       return message;
     });
-  return html`<section class="pg-box">
-    <h2>Starter role</h2>
-    <p class="meta">A role brings a personality and skills. Applying one adds what is missing and replaces nothing.</p>
-    <div class="field">
-      <label for="ag-role">Role</label>
-      <select id="ag-role" value=${cur} onChange=${(e) => setPick(e.target.value)}>
-        <option value="">None</option>
-        <${RoleOptions} cat=${cat} />
-      </select>
-    </div>
-    ${role &&
-    html`<dl class="facts">
-      <dt>Does</dt>
-      <dd>${role.does}</dd>
-      <dt>Needs</dt>
-      <dd>${role.needs}</dd>
-      <dt>Produces</dt>
-      <dd>${role.produces}</dd>
-      <dt>Done means</dt>
-      <dd>${role.done}</dd>
-      <dt>Skills</dt>
-      <dd>${role.skills.join(', ')}</dd>
-    </dl>`}
-    <div class="pg-actions">
+  return html`<section class="pg-box stack">
+    <div class="pg-row-between">
+      <div>
+        <h2>Starter role</h2>
+        <p class="meta">
+          A role brings a personality and starter skills. Applying adds what is missing and replaces nothing.
+        </p>
+      </div>
       <button
         class=${'btn small' + (pick !== null ? ' primary' : '')}
         disabled=${!cur || !!action.busy}
@@ -1276,8 +1260,39 @@ function RolePack({ a, onSaved }) {
       >
         ${action.busy || 'Apply role'}
       </button>
-      <${ActionStatus} action=${action} />
     </div>
+    <div class="field">
+      <label for="ag-role">Role pack</label>
+      <select id="ag-role" value=${cur} onChange=${(e) => setPick(e.target.value)}>
+        <option value="">None</option>
+        <${RoleOptions} cat=${cat} />
+      </select>
+    </div>
+    ${role &&
+    html`<div class="role-spec-grid">
+        <div class="role-spec-tile">
+          <span class="role-spec-label">Does</span>
+          <p class="role-spec-text">${role.does}</p>
+        </div>
+        <div class="role-spec-tile">
+          <span class="role-spec-label">Needs</span>
+          <p class="role-spec-text">${role.needs}</p>
+        </div>
+        <div class="role-spec-tile">
+          <span class="role-spec-label">Produces</span>
+          <p class="role-spec-text">${role.produces}</p>
+        </div>
+        <div class="role-spec-tile">
+          <span class="role-spec-label">Done means</span>
+          <p class="role-spec-text">${role.done}</p>
+        </div>
+      </div>
+      ${role.skills?.length > 0 &&
+      html`<div class="stack" style="gap:6px">
+        <span class="role-spec-label">Starter skills (${role.skills.length})</span>
+        <div class="role-skill-chips">${role.skills.map((sk) => html`<span key=${sk} class="badge">${sk}</span>`)}</div>
+      </div>`}`}
+    <${ActionStatus} action=${action} />
   </section>`;
 }
 
@@ -4538,10 +4553,8 @@ export function SettingsPage({ me, multiUser }) {
       ${tab === 'Model Providers' &&
       html`<div class="stack">
         <${ModelsStep} />
-        <div class="pg-grid-2 fill-last">
-          <${EmbeddingSettingsPanel} />
-          <${LocalModelAdvisorPanel} />
-        </div>
+        <${EmbeddingSettingsPanel} />
+        <${LocalModelAdvisorPanel} />
       </div>`}
       ${tab === 'MCP & IDEs' && html`<${McpIntegrationsSettings} />`}
       ${tab === 'Automations' && html`<${CronSettings} />`} ${tab === 'Channels' && html`<${ChannelsSettings} />`}

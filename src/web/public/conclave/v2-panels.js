@@ -897,7 +897,7 @@ export function ChannelsSettings() {
             <span>Enable Telegram gateway</span>
           </label>
           <div class="pg-form-grid">
-            <div class="field">
+            <div class="field pg-col-full">
               <label for="tg-tok">Bot token ${tg?.config?.hasToken ? `(saved: ${tg.config.maskedToken})` : ''}</label>
               <input
                 id="tg-tok"
@@ -907,8 +907,8 @@ export function ChannelsSettings() {
                 onInput=${(e) => setTgToken(e.currentTarget.value)}
               />
             </div>
-            <div class="field">
-              <label for="tg-chats">Allowed chat IDs</label>
+            <div class="field pg-col-full">
+              <label for="tg-chats">Allowed chat IDs (comma-separated)</label>
               <input
                 id="tg-chats"
                 class="mono"
@@ -970,7 +970,7 @@ export function ChannelsSettings() {
             <span>Enable Discord bridge</span>
           </label>
           <div class="pg-form-grid">
-            <div class="field">
+            <div class="field pg-col-full">
               <label for="dc-tok">Bot token ${dc?.hasToken ? `(saved: ${dc.tokenMasked})` : ''}</label>
               <input
                 id="dc-tok"
@@ -980,7 +980,7 @@ export function ChannelsSettings() {
                 onInput=${(e) => setDcToken(e.currentTarget.value)}
               />
             </div>
-            <div class="field">
+            <div class="field pg-col-full">
               <label for="dc-users">Allowed Discord user IDs</label>
               <input id="dc-users" class="mono" value=${dcUsers} onInput=${(e) => setDcUsers(e.currentTarget.value)} />
             </div>
@@ -1024,7 +1024,7 @@ export function ChannelsSettings() {
             <span>Enable outbound webhook</span>
           </label>
           <div class="pg-form-grid">
-            <div class="field">
+            <div class="field pg-col-full">
               <label for="wh-url">Webhook URL</label>
               <input
                 id="wh-url"
@@ -1034,7 +1034,7 @@ export function ChannelsSettings() {
                 onInput=${(e) => setWhUrl(e.currentTarget.value)}
               />
             </div>
-            <div class="field">
+            <div class="field pg-col-full">
               <label for="wh-fmt">Format</label>
               <select id="wh-fmt" value=${whFormat} onChange=${(e) => setWhFormat(e.currentTarget.value)}>
                 <option value="generic">Generic JSON</option>
@@ -1449,7 +1449,7 @@ export function McpIntegrationsSettings() {
               <option value="sse">SSE</option>
             </select>
           </div>
-          <div class="field">
+          <div class="field pg-col-full">
             <label for="mcp-url">HTTPS URL</label>
             <input
               id="mcp-url"
@@ -1460,7 +1460,7 @@ export function McpIntegrationsSettings() {
               required
             />
           </div>
-          <div class="field">
+          <div class="field pg-col-full">
             <label for="mcp-hdr">Authorization header (optional, encrypted)</label>
             <input
               id="mcp-hdr"
@@ -1484,22 +1484,25 @@ export function McpIntegrationsSettings() {
       html`<ul class="pg-grid-2 fill-last plain">
         ${servers.map(
           (s) =>
-            html`<li key=${s.name} class="panel pg-row-between">
-              <span class="grow" style="min-width:0">
-                <strong>${s.name}</strong> <span class="badge">${s.transport || s.source || 'mcp'}</span>
-                <span class="meta block mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"
-                  >${s.url || s.command || s.source || ''}</span
+            html`<li key=${s.name} class="mcp-server-card">
+              <div class="mcp-server-head">
+                <span class="mcp-server-title">
+                  <strong title=${s.name}>${s.name}</strong>
+                  <span class="badge">${s.transport || s.source || 'mcp'}</span>
+                </span>
+                ${s.source === 'remote' &&
+                html`<button
+                  type="button"
+                  class="btn small"
+                  disabled=${!!action.busy}
+                  onClick=${() => removeServer(s.name)}
                 >
-              </span>
-              ${s.source === 'remote' &&
-              html`<button
-                type="button"
-                class="btn small"
-                disabled=${!!action.busy}
-                onClick=${() => removeServer(s.name)}
-              >
-                Remove
-              </button>`}
+                  Remove
+                </button>`}
+              </div>
+              <div class="code-copy-box">
+                <code title=${s.url || s.command || s.source || ''}>${s.url || s.command || s.source || 'local'}</code>
+              </div>
             </li>`
         )}
       </ul>`}
@@ -2039,6 +2042,7 @@ export function SkillWorkshopPanel({ agents, onReload }) {
   const agentId = selected || agents?.[0]?.id || '';
   const [workshop, reload] = useFetch(agentId ? `api/agents/${enc(agentId)}/skills/workshop` : null, [agentId]);
   const [hubQuery, setHubQuery] = useState('');
+  const [hubCat, setHubCat] = useState('All');
   const [liveHub, setLiveHub] = useState(false);
   const [hubItems] = useFetch(`api/skills/hub?q=${enc(hubQuery)}${liveHub ? '&live=1' : ''}`, [hubQuery, liveHub]);
   const [updates, setUpdates] = useState(null);
@@ -2184,10 +2188,13 @@ export function SkillWorkshopPanel({ agents, onReload }) {
       )}
     </ul>`}
     <div class="stack">
-      <div class="pg-row-between">
-        <strong>Skill Hub (Browse & Install)</strong>
+      <div class="hub-toolbar">
+        <div>
+          <strong style="font-size:15px">Skill Hub</strong>
+          <span class="meta block">Discover and install reusable agent skills in one click.</span>
+        </div>
         <div class="pg-actions">
-          <label class="pg-check">
+          <label class="pg-check-chip" style="height:var(--ui-control-h-sm);padding:0 10px">
             <input type="checkbox" checked=${liveHub} onChange=${(e) => setLiveHub(e.currentTarget.checked)} />
             <span>Search live</span>
           </label>
@@ -2199,29 +2206,50 @@ export function SkillWorkshopPanel({ agents, onReload }) {
           />
         </div>
       </div>
-      ${hubList.length > 0 &&
-      html`<ul class="pg-cards grid narrow">
-        ${hubList.slice(0, 6).map(
-          (item) =>
-            html`<li key=${item.slug} class="panel pg-card">
-              <div class="pg-row-between">
-                <strong>${item.name}</strong>
-                <span class="badge">${item.category}</span>
-              </div>
-              <p class="meta">${item.summary}</p>
-              <div class="pg-actions">
-                <button
-                  type="button"
-                  class="btn small"
-                  disabled=${!!action.busy}
-                  onClick=${() => installHubSkill(item)}
-                >
-                  Install
-                </button>
-              </div>
-            </li>`
-        )}
-      </ul>`}
+      ${(() => {
+        const cats = ['All', ...new Set(hubList.map((i) => i.category).filter(Boolean))];
+        const visibleHub = hubCat === 'All' ? hubList : hubList.filter((i) => i.category === hubCat);
+        return html`${cats.length > 2 &&
+        html`<div class="hub-cats" role="group" aria-label="Filter Skill Hub by category">
+          ${cats.map(
+            (cat) =>
+              html`<button
+                key=${cat}
+                type="button"
+                class=${'chip' + (hubCat === cat ? ' on' : '')}
+                aria-pressed=${hubCat === cat}
+                onClick=${() => setHubCat(cat)}
+              >
+                ${cat}
+              </button>`
+          )}
+        </div>`}
+        ${visibleHub.length > 0
+          ? html`<ul class="pg-grid-3 plain">
+              ${visibleHub.slice(0, 12).map(
+                (item) =>
+                  html`<li key=${item.slug} class="hub-card">
+                    <div class="pg-row-between">
+                      <strong>${item.name}</strong>
+                      <span class="badge">${item.category || 'Skill'}</span>
+                    </div>
+                    <p class="hub-card-summary">${item.summary}</p>
+                    <div class="hub-card-foot">
+                      <span class="meta mono">${item.slug}</span>
+                      <button
+                        type="button"
+                        class="btn small primary"
+                        disabled=${!!action.busy}
+                        onClick=${() => installHubSkill(item)}
+                      >
+                        Install
+                      </button>
+                    </div>
+                  </li>`
+              )}
+            </ul>`
+          : html`<p class="pg-none">No skills match your search. Try another keyword or enable "Search live".</p>`}`;
+      })()}
     </div>
     ${Array.isArray(updates) &&
     updates.length > 0 &&

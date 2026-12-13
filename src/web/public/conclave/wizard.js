@@ -628,7 +628,7 @@ export function ModelsStep({ inWizard = false }) {
       })}
     </ul>`}
     ${list &&
-    html`<div class="pg-grid-2 fill-last model-options">
+    html`<div class="stack model-options">
       <${EndpointForm}
         idPrefix="ep-credits"
         title="Conclave Credits (Unified Gateway)"

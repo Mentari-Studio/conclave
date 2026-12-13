@@ -449,7 +449,14 @@ export function CharacterEditor({ agent, quality, onSaved, apiBase, assetUrlFn }
     api(path)
       .then((r) => {
         if (!active) return;
-        if (!r.ok) throw new Error(errorText(r, 'Could not load the 3D avatar.'));
+        if (!r.ok) {
+          if (r.status === 404 && apiBase) {
+            throw new Error(
+              'User 3D character route is not active on this running server yet — restart Conclave to enable saving.'
+            );
+          }
+          throw new Error(errorText(r, 'Could not load the 3D avatar.'));
+        }
         setSaved(r.json.data);
         setRecipe(r.json.data?.recipe ?? recipeForId(agent.id));
       })
