@@ -52,6 +52,13 @@ import {
   McpIntegrationsSettings,
   SkillWorkshopPanel,
 } from './v2-panels.js';
+import {
+  PRO_SETTINGS_GROUPS,
+  PRO_SETTINGS_LEADS,
+  PRO_SETTINGS_TABS,
+  renderProSettingsTab,
+  SessionCollabBar,
+} from './pro-panels.js';
 
 const enc = encodeURIComponent;
 const data = (r) => (r.ok ? (r.json?.data ?? r.json) : null);
@@ -4008,17 +4015,22 @@ const SETTINGS_GROUPS = [
 ];
 
 export function SettingsPage({ me, multiUser }) {
+  const allSettings = [...SETTINGS, ...PRO_SETTINGS_TABS];
+  const allGroups = [...SETTINGS_GROUPS, ...PRO_SETTINGS_GROUPS];
+  const proTabSet = new Set(PRO_SETTINGS_TABS);
   // A non-admin (multi-user, Pro) only has their own settings; the rest are admin routes.
-  const visible = SETTINGS.filter((t) =>
+  const visible = allSettings.filter((t) =>
     t === 'Audit log' || t === 'Users' || t === 'Groups' || t === 'Email server'
       ? multiUser && me.role === 'admin'
-      : me.role === 'admin' || ['Your profile', 'Appearance', 'Notifications'].includes(t)
+      : proTabSet.has(t)
+        ? me.role === 'admin'
+        : me.role === 'admin' || ['Your profile', 'Appearance', 'Notifications'].includes(t)
   );
   const [tab, setTab] = useQueryTab('tab', 'Your profile', visible);
   const visibleSet = new Set(visible);
   return html`<div class="pg-two pg-settings-frame">
     <${SideNav} label="Settings sections" title="Settings">
-      ${SETTINGS_GROUPS.map(([heading, items]) => {
+      ${allGroups.map(([heading, items]) => {
         const shown = items.filter((t) => visibleSet.has(t));
         if (!shown.length) return null;
         return html`<div class="pg-nav-group" key=${heading}>
@@ -4043,7 +4055,9 @@ export function SettingsPage({ me, multiUser }) {
     <main class="pg-main pg-settings">
       <${PageHead}
         title=${tab}
-        lead=${tab === 'Setup' ? 'Run the first-run setup again. Nothing is deleted; every step can be skipped.' : null}
+        lead=${tab === 'Setup'
+          ? 'Run the first-run setup again. Nothing is deleted; every step can be skipped.'
+          : (PRO_SETTINGS_LEADS[tab] ?? null)}
       >
         ${tab === 'Setup' &&
         me.role === 'admin' &&
@@ -4052,7 +4066,7 @@ export function SettingsPage({ me, multiUser }) {
       <div class="field pg-section-picker">
         <label for="settings-picker">Settings section</label>
         <select id="settings-picker" data-no-dirty value=${tab} onChange=${(e) => setTab(e.currentTarget.value)}>
-          ${SETTINGS_GROUPS.map(([heading, items]) => {
+          ${allGroups.map(([heading, items]) => {
             const shown = items.filter((item) => visibleSet.has(item));
             return (
               shown.length > 0 &&
@@ -4079,6 +4093,7 @@ export function SettingsPage({ me, multiUser }) {
       ${tab === 'Email server' && html`<${MailServerSettings} />`}
       ${tab === 'System health' && html`<${DoctorSettings} />`}
       ${tab === 'Setup' && me.role !== 'admin' && html`<p class="hint">Only an admin can open setup.</p>`}
+      ${renderProSettingsTab(tab, { me, multiUser })}
     </main>
   </div>`;
 }
@@ -4146,7 +4161,7 @@ const sessionState = (s) =>
 const lastDir = (p) => (p || '').split('/').filter(Boolean).pop() || p;
 
 /** Sessions: the live ones in their own column; the picked one's terminal, a new session, or the history. */
-export function SessionsPage() {
+export function SessionsPage({ me }) {
   const [list, reload] = useApi('api/sessions');
   const [hist] = useApi('api/history/sessions');
   const [historyQuery, setHistoryQuery] = useState('');
@@ -4278,6 +4293,7 @@ export function SessionsPage() {
             ${armedClose === open.id ? 'Confirm close?' : 'Close'}
           </button>
         </div>`}
+        ${open && html`<${SessionCollabBar} sessionId=${open.id} me=${me} />`}
       </header>
       <${LoadStatus} value=${list} />
       <${ActionStatus} action=${action} />

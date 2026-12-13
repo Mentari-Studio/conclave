@@ -467,7 +467,7 @@ function App() {
   else if (path === '/skills') page = html`<${SkillsPage} waitingCount=${badges['/skills']} />`;
   else if (path === '/learning') page = html`<${LearningPage} waitingCount=${badges['/skills']} />`;
   else if (path === '/usage') page = html`<${UsagePage} />`;
-  else if (path === '/sessions') page = html`<${SessionsPage} />`;
+  else if (path === '/sessions') page = html`<${SessionsPage} me=${boot.me} />`;
   else if (path === '/computers') page = html`<${ComputersPage} />`;
   else if (path === '/settings') page = html`<${SettingsPage} me=${boot.me} multiUser=${boot.multiUser} />`;
   else if (path === '/home') page = html`<${Home} admin=${boot.me?.role === 'admin'} />`;

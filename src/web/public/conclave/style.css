@@ -4499,6 +4499,21 @@ button.side-ws {
   color: var(--ui-code-com);
   font-style: italic;
 }
+.code-block .tok-add {
+  color: var(--ui-ok-text);
+  background: var(--ui-ok-bg);
+  border-radius: 2px;
+}
+.code-block .tok-del {
+  color: var(--ui-error-text);
+  background: var(--ui-error-bg);
+  border-radius: 2px;
+}
+.code-block .tok-hunk {
+  color: var(--ui-info-text);
+  background: var(--ui-info-bg);
+  border-radius: 2px;
+}
 .msg-text.clamped {
   max-height: 24em;
   overflow: hidden;

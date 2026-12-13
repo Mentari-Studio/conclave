@@ -6,6 +6,7 @@
     <base href="/" />
     <title>Conclave Terminal</title>
     <link rel="icon" type="image/png" href="conclave/favicon.png" />
+    <script src="conclave/theme.js"></script>
     <link rel="stylesheet" href="ui/tokens.css" />
     <link rel="stylesheet" href="vendor/xterm.css" />
     <style>
@@ -16,9 +17,9 @@
         width: 100%;
         height: 100%;
         overflow: hidden;
-        background: var(--term-bg, var(--bg));
-        color: var(--text);
-        font-family: var(--font-sans);
+        background: var(--ui-term-bg);
+        color: var(--ui-dark-text);
+        font-family: var(--ui-font-sans);
       }
       .cc-term-shell {
         display: flex;
@@ -29,51 +30,53 @@
       .cc-term-bar {
         display: flex;
         align-items: center;
-        gap: 8px;
+        gap: var(--ui-space-2);
         padding: 6px 10px;
         font-size: 12px;
-        background: var(--surface-2, var(--surface));
-        border-bottom: 1px solid var(--border);
-        color: var(--muted);
+        background: var(--ui-term-bar);
+        border-bottom: 1px solid var(--ui-border-strong);
+        color: var(--ui-dark-muted);
       }
       .cc-term-dot {
         width: 8px;
         height: 8px;
-        border-radius: 999px;
-        background: var(--muted);
+        border-radius: var(--ui-radius-pill);
+        background: var(--ui-dark-muted);
         flex: 0 0 auto;
       }
       .cc-term-dot.live {
-        background: var(--ok, var(--accent));
+        background: var(--ui-dark-ok);
       }
       .cc-term-dot.warn {
-        background: var(--warn);
+        background: var(--ui-warn);
       }
       .cc-term-title {
         flex: 1 1 auto;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
-        font-family: var(--font-mono);
-        color: var(--text);
+        font-family: var(--ui-font-mono);
+        color: var(--ui-dark-text);
       }
       .cc-term-btn {
-        border: 1px solid var(--border);
-        background: var(--surface);
-        color: var(--text);
-        border-radius: 6px;
+        border: 1px solid var(--ui-border-strong);
+        background: var(--ui-chrome);
+        color: var(--ui-dark-text);
+        border-radius: var(--ui-radius-md);
         padding: 2px 8px;
         font-size: 11px;
+        font-family: var(--ui-font-sans);
         cursor: pointer;
       }
       .cc-term-btn:hover {
-        background: var(--hover, var(--surface-2));
+        background: var(--ui-side);
       }
       .cc-term-stage {
         flex: 1 1 auto;
         min-height: 0;
         padding: 6px 8px;
         box-sizing: border-box;
+        background: var(--ui-term-bg);
       }
       .cc-term-stage .xterm {
         height: 100%;

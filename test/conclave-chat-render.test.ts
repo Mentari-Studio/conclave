@@ -198,4 +198,16 @@ describe('code highlighting', () => {
     expect(highlight('const a = 1', undefined)).toEqual([['', 'const a = 1']]);
     expect(highlight('const a = 1', 'text')).toEqual([['', 'const a = 1']]);
   });
+  it('colours diff and patch fences (add, del, hunk, file headers) and keeps exact characters', () => {
+    const diff = 'diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1,2 +1,2 @@\n-old\n+new\n same';
+    expect(kinds(diff, 'diff')).toEqual([
+      'com:diff --git a/a.ts b/a.ts',
+      'com:--- a/a.ts',
+      'com:+++ b/a.ts',
+      'hunk:@@ -1,2 +1,2 @@',
+      'del:-old',
+      'add:+new',
+    ]);
+    expect((highlight(diff, 'patch') as [string, string][]).map(([, t]) => t).join('')).toBe(diff);
+  });
 });

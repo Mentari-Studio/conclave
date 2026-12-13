@@ -38,13 +38,39 @@ const SQL_KEYWORDS = new Set(
 const HL_MAX = 20_000; // shortcut: longer code stays plain, a regex pass per render is cheap below this
 
 /**
- * Pure: code as `[kind, text]` runs for colouring; kind is '' (plain), 'kw', 'str', 'num' or 'com'.
+ * Pure: code as `[kind, text]` runs for colouring; kind is '' (plain), 'kw', 'str', 'num', 'com',
+ * or for diff/patch fences 'add', 'del', 'hunk'.
  * A small tokenizer, not a parser: comments by language family (`#`, `--`, else `//` and `/* *\/`),
  * quoted strings, numbers and a shared keyword list. No language, or a plain one, gives one plain run.
  */
 export function highlight(code, lang) {
   const l = (lang ?? '').toLowerCase();
   if (PLAIN_LANGS.has(l) || code.length > HL_MAX) return [['', code]];
+  if (l === 'diff' || l === 'patch') {
+    const out = [];
+    const push = (kind, text) => {
+      if (!text) return;
+      const prev = out[out.length - 1];
+      if (prev && prev[0] === kind) prev[1] += text;
+      else out.push([kind, text]);
+    };
+    const lines = code.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const kind = line.startsWith('@@')
+        ? 'hunk'
+        : line.startsWith('+++') || line.startsWith('---') || line.startsWith('diff ') || line.startsWith('index ')
+          ? 'com'
+          : line.startsWith('+')
+            ? 'add'
+            : line.startsWith('-')
+              ? 'del'
+              : '';
+      push(kind, line);
+      if (i < lines.length - 1) push('', '\n');
+    }
+    return out;
+  }
   const com = HASH_LANGS.has(l)
     ? String.raw`#.*`
     : DASH_LANGS.has(l)
