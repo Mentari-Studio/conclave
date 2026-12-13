@@ -21,6 +21,7 @@ import { SupportPage } from './support.js';
 import { SafetyNetPage } from './safety.js';
 import { connectEvents } from './events.js';
 import { startNotifications } from './notify.js';
+import { GlobalSearchPalette } from './v2-panels.js';
 import {
   ActivityPage,
   AgentsPage,
@@ -422,14 +423,17 @@ function App() {
       />`;
     } else {
       // The chat supplies its own global header and workspace bar.
-      return html`<${ChatPage}
-        key=${id}
-        id=${id}
-        channel=${kind === 'c' ? target : 'general'}
-        view=${kind === 'settings' ? 'settings' : undefined}
-        me=${boot.me}
-        shell=${shell}
-      />`;
+      return html`<div>
+        <${ChatPage}
+          key=${id}
+          id=${id}
+          channel=${kind === 'c' ? target : 'general'}
+          view=${kind === 'settings' ? 'settings' : undefined}
+          me=${boot.me}
+          shell=${shell}
+        />
+        <${GlobalSearchPalette} />
+      </div>`;
     }
   } else if (path === '/setup')
     page = html`<${Wizard}
@@ -477,6 +481,7 @@ function App() {
       html`<${TeamBar} id=${wid} path=${path} admin=${boot.me?.role === 'admin'} badges=${badges} />`}
       <div class="ws-page">${page}</div>
     </div>
+    <${GlobalSearchPalette} />
   </div>`;
 }
 

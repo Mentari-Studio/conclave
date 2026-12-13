@@ -23,7 +23,7 @@ import { SafetyNetPill } from './safety.js';
 import { LiveCard, ThreadTokenBudget, liveRoomId, threadKey, useThreadLive } from './thread-live.js';
 import { LivePip, LiveRoom } from './live-room.js';
 import { DiscussBar } from './thread-discuss.js';
-import { DecisionGatesBanner } from './v2-panels.js';
+import { DecisionGatesBanner, VoiceDictationButton } from './v2-panels.js';
 import {
   BROAD_MENTIONS,
   REACTIONS,
@@ -1765,6 +1765,14 @@ function Composer({
         >
           <${Icon} d=${CICON.format} size=${18} />
         </button>
+        <${VoiceDictationButton}
+          onTranscript=${(spoken) => {
+            const el = box.current;
+            const pos = el?.selectionStart ?? text.length;
+            const prefix = pos > 0 && !/\s$/.test(text.slice(0, pos)) ? ' ' : '';
+            insertAt(pos, el?.selectionEnd ?? pos, prefix + spoken);
+          }}
+        />
         <span class="pop-anchor">
           <button
             type="button"

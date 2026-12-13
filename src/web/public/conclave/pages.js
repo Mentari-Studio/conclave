@@ -40,6 +40,8 @@ import { CharacterEditor } from './character/editor.js';
 import { QUALITY } from './character/player.js';
 import { meetingSound } from './meeting-audio.js';
 import {
+  ActiveGoalsPanel,
+  AdminUsersSettings,
   AgentMcpAccess,
   ChannelsSettings,
   CronSettings,
@@ -310,6 +312,7 @@ export function ActivityPage() {
       lead="Everything that needs you, from every workspace. Decisions and approvals first."
     />
     <${DecisionGatesBanner} />
+    <${ActiveGoalsPanel} />
     <h2>
       ${items.length > 0 && html`<${ActionDot} />`} Needs your approval${items.length ? ` · ${items.length}` : ''}
     </h2>
@@ -2738,6 +2741,7 @@ const SETTINGS = [
   'Announcement',
   'Notifications',
   'Custom emoji',
+  'Users',
   'Groups',
   'Email server',
   'License',
@@ -3762,6 +3766,7 @@ const SETTINGS_GROUPS = [
       'Remote access',
       'Backups',
       'Announcement',
+      'Users',
       'Groups',
       'Email server',
       'License',
@@ -3774,7 +3779,7 @@ const SETTINGS_GROUPS = [
 export function SettingsPage({ me, multiUser }) {
   // A non-admin (multi-user, Pro) only has their own settings; the rest are admin routes.
   const visible = SETTINGS.filter((t) =>
-    t === 'Audit log' || t === 'Groups' || t === 'Email server'
+    t === 'Audit log' || t === 'Users' || t === 'Groups' || t === 'Email server'
       ? multiUser && me.role === 'admin'
       : me.role === 'admin' || ['Your profile', 'Appearance', 'Notifications'].includes(t)
   );
@@ -3838,7 +3843,8 @@ export function SettingsPage({ me, multiUser }) {
       ${tab === 'Announcement' && html`<${AnnouncementSettings} me=${me} />`}
       ${tab === 'Notifications' && html`<${NotifySettings} />`} ${tab === 'License' && html`<${LicenseSettings} />`}
       ${tab === 'Audit log' && html`<${AuditLogSettings} />`}
-      ${tab === 'Custom emoji' && html`<${CustomEmojiSettings} />`} ${tab === 'Groups' && html`<${GroupsSettings} />`}
+      ${tab === 'Custom emoji' && html`<${CustomEmojiSettings} />`}
+      ${tab === 'Users' && html`<${AdminUsersSettings} />`} ${tab === 'Groups' && html`<${GroupsSettings} />`}
       ${tab === 'Email server' && html`<${MailServerSettings} />`}
       ${tab === 'System health' && html`<${DoctorSettings} />`}
       ${tab === 'Setup' && me.role !== 'admin' && html`<p class="hint">Only an admin can open setup.</p>`}

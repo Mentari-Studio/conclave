@@ -25,7 +25,12 @@ import { appendAdminAudit } from '../admin-audit.js';
 import { reloadCliRegistry } from '../../config/cli-registry/registry.js';
 import { isMultiUserMode } from '../../config/multiuser.js';
 import { hasProFeature, isLicenseEnforced } from '../../config/license.js';
-import { getS3BackupConfig, listS3Backups, uploadEncryptedBackupToS3 } from '../../config-backup-s3.js';
+import {
+  getS3BackupConfig,
+  listS3Backups,
+  restoreEncryptedBackupFromS3,
+  uploadEncryptedBackupToS3,
+} from '../../config-backup-s3.js';
 import { getDataDir } from '../../config/instance.js';
 import { intentStore } from '../../intent-store.js';
 import { describeUnknownPath, probePathKind } from '../../utils/bounded-path-probe.js';
@@ -334,6 +339,35 @@ export function registerConfigBackupRoutes(app: FastifyInstance, deps: ConfigBac
     } catch (err) {
       reply.code(500);
       return createErrorResponse(ApiErrorCode.OPERATION_FAILED, `S3 upload failed: ${getErrorMessage(err)}`);
+    }
+  });
+
+  app.post('/api/config-backups/s3/restore', async (req, reply) => {
+    const denied = deny(req, reply);
+    if (denied) return denied;
+    if (isLicenseEnforced() && !hasProFeature('s3-backup')) {
+      reply.code(403);
+      return createErrorResponse(ApiErrorCode.FORBIDDEN, 'Encrypted S3/R2 backups require a Pro license');
+    }
+    const body = (req.body ?? {}) as { key?: unknown };
+    const key = typeof body.key === 'string' ? body.key.trim() : '';
+    if (!key) {
+      reply.code(400);
+      return createErrorResponse(ApiErrorCode.INVALID_INPUT, 'Backup object key is required');
+    }
+    try {
+      const result = await restoreEncryptedBackupFromS3(getDataDir(), key);
+      void appendAdminAudit({
+        admin: getAuthUser(req).username,
+        action: 'config_backup.s3_restore',
+        target: key,
+        ip: req.ip,
+        detail: { restoredFiles: result.restoredFiles },
+      });
+      return { success: true, data: result };
+    } catch (err) {
+      reply.code(500);
+      return createErrorResponse(ApiErrorCode.OPERATION_FAILED, `S3 restore failed: ${getErrorMessage(err)}`);
     }
   });
 }

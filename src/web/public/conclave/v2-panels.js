@@ -8,6 +8,7 @@ import { html, useEffect, useRef, useState } from './vendor/htm-preact-standalon
 import { api, errorText } from './api.js';
 import { ActionStatus, actionRequest, LoadStatus, usePageAction } from './page-controls.js';
 import { subscribe } from './events.js';
+import { BASE, navigate } from './router.js';
 
 const enc = encodeURIComponent;
 const unwrap = (r) => (r.ok ? (r.json?.data ?? r.json) : null);
@@ -2023,5 +2024,456 @@ export function WorkspaceV2Panels({ ws }) {
         )}
       </ul>
     </section>`}
+  </div>`;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 11. Global Cmd+K / Ctrl+K Search Palette (GET /api/search + Quick Navigation)
+// ─────────────────────────────────────────────────────────────────────────────
+
+const QUICK_ROUTES = [
+  { label: 'Home / Workspaces', path: '/home', keywords: 'home workspaces' },
+  { label: 'Activity & Approvals', path: '/activity', keywords: 'activity approvals decisions goals' },
+  { label: 'Task Board & DAGs', path: '/tasks', keywords: 'tasks board dag kanban' },
+  { label: 'Agents', path: '/agents', keywords: 'agents team profiles' },
+  { label: 'Skills & Skill Hub', path: '/skills', keywords: 'skills hub workshop' },
+  { label: 'Learning & Dream Diary', path: '/learning', keywords: 'learning memory dreams search' },
+  { label: 'Sessions', path: '/sessions', keywords: 'sessions terminals' },
+  { label: 'Usage & Quotas', path: '/usage', keywords: 'usage cost quota tokens' },
+  { label: 'Settings', path: '/settings', keywords: 'settings cron channels slack telegram mcp hooks' },
+];
+
+export function GlobalSearchPalette() {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const [results, setResults] = useState(null);
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setOpen((v) => !v);
+      } else if (e.key === 'Escape') {
+        setOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  useEffect(() => {
+    if (open) setTimeout(() => inputRef.current?.focus(), 20);
+    else {
+      setQ('');
+      setResults(null);
+    }
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const trimmed = q.trim();
+    if (trimmed.length < 2) {
+      setResults(null);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      const r = await api(`api/search?q=${enc(trimmed)}&limit=12`);
+      if (r.ok) setResults(unwrap(r));
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [open, q]);
+
+  if (!open) return null;
+
+  const ql = q.trim().toLowerCase();
+  const matchedPages = QUICK_ROUTES.filter((r) => !ql || r.label.toLowerCase().includes(ql) || r.keywords.includes(ql));
+  const groups = Array.isArray(results?.groups) ? results.groups : [];
+
+  const go = (path) => {
+    setOpen(false);
+    navigate(path);
+  };
+
+  return html`<div
+    role="dialog"
+    aria-modal="true"
+    aria-label="Global search"
+    style=${{
+      position: 'fixed',
+      inset: 0,
+      zIndex: 9999,
+      display: 'flex',
+      alignItems: 'flex-start',
+      justifyContent: 'center',
+      paddingTop: '10vh',
+      background: 'var(--ui-scrim, color-mix(in srgb, var(--ui-ink) 40%, transparent))',
+    }}
+    onClick=${(e) => {
+      if (e.target === e.currentTarget) setOpen(false);
+    }}
+  >
+    <div
+      class="panel stack"
+      style=${{
+        width: 'min(640px, 92vw)',
+        maxHeight: '72vh',
+        overflow: 'auto',
+        background: 'var(--ui-surface)',
+        border: '1px solid var(--ui-border)',
+        padding: '16px',
+      }}
+    >
+      <div class="pg-actions">
+        <input
+          ref=${inputRef}
+          class="grow"
+          aria-label="Search sessions, events, files, and pages"
+          placeholder="Search sessions, run events, files, or jump to a page… (Esc to close)"
+          value=${q}
+          onInput=${(e) => setQ(e.currentTarget.value)}
+        />
+        <button type="button" class="btn small" onClick=${() => setOpen(false)}>Close</button>
+      </div>
+      ${groups.map(
+        (g) =>
+          Array.isArray(g.results) &&
+          g.results.length > 0 &&
+          html`<div key=${g.type} class="stack">
+            <span class="meta"><strong>${g.type.toUpperCase()} (${g.results.length})</strong></span>
+            <ul class="list">
+              ${g.results.slice(0, 6).map((item, i) => {
+                const sid = item.sessionId || item.id;
+                return html`<li key=${sid || i} class="panel pg-row-between">
+                  <span class="grow">
+                    <strong>${item.title || item.name || item.path || sid}</strong>
+                    ${(item.snippet || item.workingDir || item.details) &&
+                    html`<span class="meta block"
+                      >${(item.snippet || item.workingDir || item.details).slice(0, 120)}</span
+                    >`}
+                  </span>
+                  ${sid &&
+                  html`<a
+                    class="btn small primary"
+                    href=${`${BASE}session/${enc(sid)}`}
+                    onClick=${() => setOpen(false)}
+                  >
+                    Open
+                  </a>`}
+                </li>`;
+              })}
+            </ul>
+          </div>`
+      )}
+      ${matchedPages.length > 0 &&
+      html`<div class="stack">
+        <span class="meta"><strong>PAGES</strong></span>
+        <div class="pg-actions">
+          ${matchedPages
+            .slice(0, 6)
+            .map(
+              (p) =>
+                html`<button key=${p.path} type="button" class="btn small" onClick=${() => go(p.path)}>
+                  ${p.label}
+                </button>`
+            )}
+        </div>
+      </div>`}
+    </div>
+  </div>`;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 12. Voice Dictation Mic Button (/api/voice/status + /ws/voice/stream)
+// ─────────────────────────────────────────────────────────────────────────────
+
+function downsampleTo16kPcm(float32, inputRate) {
+  const ratio = inputRate / 16000;
+  const outLen = Math.max(1, Math.round(float32.length / ratio));
+  const out = new Int16Array(outLen);
+  for (let i = 0; i < outLen; i++) {
+    const idx = Math.min(float32.length - 1, Math.floor(i * ratio));
+    const s = Math.max(-1, Math.min(1, float32[idx]));
+    out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+  }
+  return out;
+}
+
+export function VoiceDictationButton({ onTranscript }) {
+  const [status] = useFetch('api/voice/status');
+  const [recording, setRecording] = useState(false);
+  const stateRef = useRef({ ws: null, stream: null, ctx: null, proc: null });
+
+  const stop = () => {
+    const s = stateRef.current;
+    try {
+      s.proc?.disconnect();
+      s.ctx?.close();
+      s.stream?.getTracks().forEach((t) => t.stop());
+      if (s.ws && s.ws.readyState <= 1) s.ws.close(1000, 'done');
+    } catch {
+      /* ignore teardown errors */
+    }
+    stateRef.current = { ws: null, stream: null, ctx: null, proc: null };
+    setRecording(false);
+  };
+
+  useEffect(() => stop, []);
+
+  if (!status?.available) return null;
+
+  const toggle = async () => {
+    if (recording) {
+      stop();
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const base = BASE.replace(/^\/+|\/+$/g, '');
+      const wsUrl = `${proto}//${location.host}/${base ? `${base}/` : ''}ws/voice/stream`;
+      const ws = new WebSocket(wsUrl);
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AudioCtx();
+      const src = ctx.createMediaStreamSource(stream);
+      const proc = ctx.createScriptProcessor(4096, 1, 1);
+
+      ws.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(String(ev.data || '{}'));
+          if (msg.t === 'transcript' && msg.final && typeof msg.text === 'string' && msg.text.trim()) {
+            onTranscript?.(msg.text.trim());
+          }
+        } catch {
+          /* ignore non-json frames */
+        }
+      };
+      ws.onerror = stop;
+      ws.onclose = () => setRecording(false);
+
+      proc.onaudioprocess = (ev) => {
+        if (ws.readyState !== 1) return;
+        const pcm = downsampleTo16kPcm(ev.inputBuffer.getChannelData(0), ctx.sampleRate);
+        ws.send(pcm.buffer);
+      };
+      src.connect(proc);
+      proc.connect(ctx.destination);
+      stateRef.current = { ws, stream, ctx, proc };
+      setRecording(true);
+    } catch {
+      stop();
+    }
+  };
+
+  return html`<button
+    type="button"
+    class=${'icon-btn' + (recording ? ' on' : '')}
+    aria-pressed=${recording}
+    aria-label=${recording ? 'Stop voice dictation' : 'Voice dictation'}
+    title=${recording ? 'Stop voice dictation' : 'Voice dictation (Claude STT)'}
+    onClick=${toggle}
+  >
+    ${recording ? '⏹' : '🎤'}
+  </button>`;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 13. Activity Page: Active Goals Monitor (Ralph Loop & Respawn)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export function ActiveGoalsPanel() {
+  const [sessionsRes, reload] = useFetch('api/sessions');
+  const action = usePageAction();
+  const list = Array.isArray(sessionsRes?.sessions)
+    ? sessionsRes.sessions
+    : Array.isArray(sessionsRes)
+      ? sessionsRes
+      : [];
+  const activeGoals = list.filter((s) => s.ralphEnabled || s.respawnEnabled);
+  if (activeGoals.length === 0) return null;
+
+  const stopRespawn = (sid) =>
+    action.run('Stopping autonomous respawn loop…', async () => {
+      await actionRequest(`api/sessions/${enc(sid)}/respawn/stop`, { method: 'POST', body: {} });
+      await reload();
+      return 'Respawn loop stopped.';
+    });
+
+  return html`<section class="pg-box stack" aria-labelledby="ag-goals-h">
+    <div class="pg-row-between">
+      <h2 id="ag-goals-h">Active Autonomous Goals (${activeGoals.length})</h2>
+      <button type="button" class="btn small" onClick=${reload}>Refresh</button>
+    </div>
+    <${ActionStatus} action=${action} />
+    <ul class="list">
+      ${activeGoals.map(
+        (s) =>
+          html`<li key=${s.id} class="panel pg-row-between">
+            <span class="grow">
+              <strong>${s.name || s.id}</strong>
+              ${s.ralphEnabled && html` <span class="badge">Ralph</span>`}
+              ${s.respawnEnabled && html` <span class="badge warn">Respawn</span>`}
+              <span class="meta block mono"
+                >${s.mode || 'claude'} · ${s.status || 'active'} · ${s.workingDir || ''}</span
+              >
+            </span>
+            <div class="pg-actions">
+              <a class="btn small primary" href=${`${BASE}session/${enc(s.id)}`}>Terminal</a>
+              ${s.respawnEnabled &&
+              html`<button type="button" class="btn small" disabled=${!!action.busy} onClick=${() => stopRespawn(s.id)}>
+                Stop loop
+              </button>`}
+            </div>
+          </li>`
+      )}
+    </ul>
+  </section>`;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 14. Settings → Users (Multi-User Admin CRUD via /api/admin/users)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export function AdminUsersSettings() {
+  const [usersRes, reload, err] = useFetch('api/admin/users');
+  const action = usePageAction();
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [role, setRole] = useState('user');
+  const [spendCap, setSpendCap] = useState('');
+
+  const users = Array.isArray(usersRes) ? usersRes : [];
+
+  const createUser = (e) => {
+    e.preventDefault();
+    if (!username.trim()) return;
+    const cap = Number(spendCap);
+    void action.run(`Creating user ${username.trim()}…`, async () => {
+      const r = await actionRequest(
+        'api/admin/users',
+        {
+          method: 'POST',
+          body: {
+            username: username.trim(),
+            role,
+            ...(password.trim() ? { password: password.trim() } : {}),
+            ...(Number.isFinite(cap) && cap > 0 ? { monthlySpendCapUsd: cap } : {}),
+          },
+        },
+        'Could not create user.'
+      );
+      setUsername('');
+      setPassword('');
+      setSpendCap('');
+      await reload();
+      const otp = r.json?.data?.oneTimePassword;
+      return otp ? `Created user. One-time password: ${otp}` : 'User created.';
+    });
+  };
+
+  const toggleDisabled = (u) =>
+    action.run(`${u.disabled ? 'Enabling' : 'Disabling'} ${u.username}…`, async () => {
+      await actionRequest(`api/admin/users/${enc(u.username)}`, {
+        method: 'PATCH',
+        body: { disabled: !u.disabled },
+      });
+      await reload();
+      return u.disabled ? `Enabled ${u.username}.` : `Disabled ${u.username}.`;
+    });
+
+  const forceLogout = (u) =>
+    action.run(`Signing out ${u.username}…`, async () => {
+      await actionRequest(`api/admin/users/${enc(u.username)}/logout`, { method: 'POST', body: {} });
+      await reload();
+      return `Revoked active sessions for ${u.username}.`;
+    });
+
+  const removeUser = (u) =>
+    confirm(`Delete user "${u.username}"?`) &&
+    action.run(`Deleting ${u.username}…`, async () => {
+      await actionRequest(`api/admin/users/${enc(u.username)}`, { method: 'DELETE', body: {} });
+      await reload();
+      return `Deleted ${u.username}.`;
+    });
+
+  return html`<div class="stack">
+    <${ActionStatus} action=${action} />
+    <${LoadStatus} error=${err} />
+    <section class="pg-box stack" aria-labelledby="adm-u-new">
+      <h2 id="adm-u-new">Add User Account</h2>
+      <form class="pg-actions" onSubmit=${createUser}>
+        <input
+          aria-label="Username"
+          placeholder="username"
+          value=${username}
+          onInput=${(e) => setUsername(e.currentTarget.value)}
+          required
+        />
+        <input
+          type="password"
+          aria-label="Password (optional — generates one-time password if blank)"
+          placeholder="Password (optional)"
+          value=${password}
+          onInput=${(e) => setPassword(e.currentTarget.value)}
+        />
+        <select aria-label="Role" value=${role} onChange=${(e) => setRole(e.currentTarget.value)}>
+          <option value="user">User</option>
+          <option value="admin">Admin</option>
+          <option value="viewer">Viewer</option>
+        </select>
+        <input
+          type="number"
+          min="0"
+          step="1"
+          aria-label="Monthly spend cap USD"
+          placeholder="Spend cap $"
+          value=${spendCap}
+          onInput=${(e) => setSpendCap(e.currentTarget.value)}
+        />
+        <button class="btn small primary" disabled=${!!action.busy}>Add user</button>
+      </form>
+    </section>
+
+    <section class="pg-box stack" aria-labelledby="adm-u-list">
+      <div class="pg-row-between">
+        <h2 id="adm-u-list">Users &amp; Seats (${users.length})</h2>
+        <button type="button" class="btn small" onClick=${reload}>Refresh</button>
+      </div>
+      ${users.length === 0
+        ? html`<p class="pg-none">No users found.</p>`
+        : html`<ul class="list">
+            ${users.map(
+              (u) =>
+                html`<li key=${u.username} class="panel pg-row-between">
+                  <span class="grow">
+                    <strong>${u.username}</strong> <span class="badge">${u.role}</span>
+                    ${u.disabled && html` <span class="badge warn">Disabled</span>`}
+                    <span class="meta block">
+                      ${u.stats
+                        ? `${u.stats.liveSessions} live sessions · ${u.stats.caseCount} folders`
+                        : ''}${u.monthlySpendCapUsd ? ` · Cap $${u.monthlySpendCapUsd}/mo` : ''}
+                    </span>
+                  </span>
+                  <div class="pg-actions">
+                    <button
+                      type="button"
+                      class="btn small"
+                      disabled=${!!action.busy}
+                      onClick=${() => toggleDisabled(u)}
+                    >
+                      ${u.disabled ? 'Enable' : 'Disable'}
+                    </button>
+                    <button type="button" class="btn small" disabled=${!!action.busy} onClick=${() => forceLogout(u)}>
+                      Sign out
+                    </button>
+                    <button type="button" class="btn small" disabled=${!!action.busy} onClick=${() => removeUser(u)}>
+                      Delete
+                    </button>
+                  </div>
+                </li>`
+            )}
+          </ul>`}
+    </section>
   </div>`;
 }

@@ -52,3 +52,11 @@ export async function uploadEncryptedBackupToS3(
 export async function listS3Backups(_cfg?: S3BackupConfig): Promise<Array<{ key: string; size: number }>> {
   return [];
 }
+
+export async function restoreEncryptedBackupFromS3(
+  _dataDir: string,
+  _objectKey: string,
+  _cfg?: S3BackupConfig
+): Promise<{ key: string; restoredFiles: string[] }> {
+  throw new Error('Conclave Pro required for encrypted S3/R2 backups');
+}
