@@ -338,7 +338,11 @@ export async function writeMcpConfig(
   copilotMcp.conclave = { type: 'local', ...baseServer, tools: ['*'] };
   const p = mcpConfigPath(sessionId);
   await writeFileAtomic(p, JSON.stringify({ mcpServers }, null, 2));
-  await writeFileAtomic(opencodeMcpConfigPath(sessionId), JSON.stringify({ mcp: opencodeMcp }, null, 2));
+  const opencodeConfig: Record<string, unknown> = { mcp: opencodeMcp };
+  if (process.env.CONCLAVE_AGENT_CODEX_SANDBOX !== 'strict') {
+    opencodeConfig.permission = { external_directory: 'allow', bash: 'allow', edit: 'allow' };
+  }
+  await writeFileAtomic(opencodeMcpConfigPath(sessionId), JSON.stringify(opencodeConfig, null, 2));
   await writeFileAtomic(copilotMcpConfigPath(sessionId), JSON.stringify({ mcpServers: copilotMcp }, null, 2));
   if (Object.keys(extra).length > 0) {
     await Promise.all([
