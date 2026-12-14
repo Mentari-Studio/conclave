@@ -72,7 +72,8 @@ const STABLE_POLLS = 6; // 3 s without new output
 const LANDED_CHECK_MS = 8000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-const EMPTY_IDLE_COMPOSER_RE = /^[ \t]*[›❯>][ \t]*(?:Ask Codex to do anything|Type your message|Ask anything)[ \t]*$/m;
+const EMPTY_IDLE_COMPOSER_RE =
+  /^[ \t]*[›❯>][ \t]*(?:Ask Codex to do anything|Type your message|Ask anything|(?:Auto|Plan|Ask) mode:.*)[ \t]*$/m;
 
 function isEmptyIdleComposerScreen(screen: string): boolean {
   if (!screen || /[Ee]sc to interrupt/.test(screen)) return false;
