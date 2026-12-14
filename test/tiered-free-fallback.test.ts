@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { chainOf, createPickCli } from '../src/agents/auto-router.js';
+import { classifyLimit } from '../src/agents/limit-rules.js';
 import { isOpenCodeFreeModelId } from '../src/agents/free-model-discovery.js';
 import { benchSource, writeQuota } from '../src/agents/usage-monitor.js';
 import { roleCatalog } from '../src/agents/roles.js';
@@ -139,6 +140,13 @@ describe('Lead vs Worker tiered routing and $0 free fallback', () => {
     const leadFallback = await pick(mkTask('mira'), mkAgent('mira', 'lead'));
     expect('cli' in leadFallback && leadFallback.cli).toBe('opencode');
     expect('model' in leadFallback && leadFallback.model).toBe('opencode/deepseek-v4.1-flash-free');
+  });
+
+  it('classifies Antigravity 404 Requested entity was not found as model-scoped failover', () => {
+    const verdict = classifyLimit('agy NOT_FOUND (code 404): Requested entity was not found.');
+    expect(verdict).not.toBeNull();
+    expect(verdict?.modelScoped).toBe(true);
+    expect(verdict?.cooldownMs).toBeGreaterThan(0);
   });
 
   it('updates lead.md role pack to forbid Lead coding dominance and require DAG QA chaining', () => {

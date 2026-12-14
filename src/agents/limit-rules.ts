@@ -40,6 +40,8 @@ export const LIMIT_RULES: LimitRule[] = [
   { text: 'model not found', cooldownMs: 30 * MIN, modelScoped: true },
   { text: 'is not a valid model', cooldownMs: 30 * MIN, modelScoped: true },
   { text: 'model is not supported', cooldownMs: 30 * MIN, modelScoped: true },
+  { text: 'requested entity was not found', cooldownMs: 15 * MIN, modelScoped: true },
+  { text: 'not_found (code 404)', cooldownMs: 15 * MIN, modelScoped: true },
   { text: 'degraded', cooldownMs: 15 * MIN, modelScoped: true },
   // The task, not the source.
   { text: 'context length', requestScoped: true },
