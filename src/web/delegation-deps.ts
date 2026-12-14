@@ -24,6 +24,7 @@ import { skillIndex } from '../agents/skill-store.js';
 import { workerPrompt, type DelegationDeps } from '../agents/delegation.js';
 import { createPickCli, chainOf } from '../agents/auto-router.js';
 import { freeModeApplies, isFreeChoice, isFreeCloudChoice, isPooledFree } from '../agents/free-mode.js';
+import { discoverAvailableFreeChoices } from '../agents/free-model-discovery.js';
 import { sanitizeTextForFreeTier } from '../agents/free-providers.js';
 import { isAllowedChoice } from '../agents/sensitive-data.js';
 import { listWorkspaces } from '../agents/workspace-store.js';
@@ -295,6 +296,9 @@ export function createConclaveRuntime(app: FastifyInstance, ctx: Ctx): { deps: D
       });
     },
     // Free mode, "No free cloud tiers here", and sensitive data limit what a task in that workspace may run on.
+    // Tiered routing: Leads use `defaultCliChain` (flagship first), Workers use `defaultWorkerCliChain`
+    // (fast/cheap/free first), and BOTH automatically fall back to discovered $0 free models when paid quota hits 0%
+    // unless the workspace is marked `sensitive` or `noFreeCloudTiers`.
     pickCli: createPickCli(
       () => monitor.readings(),
       undefined,
@@ -303,20 +307,33 @@ export function createConclaveRuntime(app: FastifyInstance, ctx: Ctx): { deps: D
         const free = freeModeApplies(ws, agent.id) ? ws : undefined;
         const marked = ws?.sensitive ? ws : undefined;
         const noFreeCloud = ws?.noFreeCloudTiers ? ws : undefined;
-        // Free cloud tiers are workers only: a lead or Personal assistant never falls back onto one.
-        const notWorker = ws?.lead === agent.id || !!agent.permissions?.assistant;
-        if (!free && !marked && !noFreeCloud && !notWorker) return undefined;
+        if (!free && !marked && !noFreeCloud) return undefined;
         const endpoints = await readCustomModelHosts(getDataDir());
         return (c) => {
           if (marked && !isAllowedChoice(c, marked, endpoints)) return 'sensitive data: not allowed here';
           if (noFreeCloud && isFreeCloudChoice(c, endpoints)) return 'no free cloud tiers here';
-          if (notWorker && isFreeCloudChoice(c, endpoints)) return 'free cloud tiers are for workers only';
           return free && !isFreeChoice(c, endpoints, free.freeSources) ? 'free mode: not a $0 option' : undefined;
         };
       },
       async () => {
         const endpoints = await readCustomModelHosts(getDataDir());
         return (c) => isPooledFree(c, endpoints);
+      },
+      async (task, agent) => {
+        const ws = (await listWorkspaces()).find((w) => w.caseName === task.caseName);
+        const isLead = ws?.lead === agent.id || agent.roleId === 'lead' || !!agent.permissions?.assistant;
+        const allowFreeFallback = !ws?.sensitive && !ws?.noFreeCloudTiers;
+        const endpoints = allowFreeFallback ? await readCustomModelHosts(getDataDir()).catch(() => []) : [];
+        const discovered = allowFreeFallback ? await discoverAvailableFreeChoices(endpoints).catch(() => []) : [];
+        return {
+          isLead,
+          allowFreeFallback,
+          freeChoices: discovered.map(({ cli, model, endpoint }) => ({
+            cli,
+            ...(model ? { model } : {}),
+            ...(endpoint ? { endpoint } : {}),
+          })),
+        };
       }
     ),
     notify: (task, change) => {

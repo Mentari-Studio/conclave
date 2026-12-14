@@ -25,7 +25,11 @@ import { isAdmin } from '../route-helpers.js';
 import { isMultiUserMode } from '../../config/multiuser.js';
 import { isWorkspaceMember } from '../../agents/chat-access.js';
 import { z } from 'zod';
-import { AgentStoreError, getAgent, listAgents } from '../../agents/agent-store.js';
+import { AgentStoreError, getAgent, listAgents, updateAgent } from '../../agents/agent-store.js';
+import { discoverAvailableFreeChoices } from '../../agents/free-model-discovery.js';
+import { dedupeChoices } from '../../agents/auto-router.js';
+import { getDataDir } from '../../config/instance.js';
+import { readCustomModelHosts } from '../../custom-model-hosts.js';
 import { readPaBriefSchedule, runScheduledPaBriefs, writePaBriefSchedule } from '../../cron/pa-brief-scheduler.js';
 import {
   getCollabState,
@@ -150,12 +154,90 @@ export function registerAgentOrgRoutes(
         .object({
           minRemainingPct: pct.optional(),
           sources: z.record(z.string().max(120), z.object({ minRemainingPct: pct }).strict()).optional(),
-          defaultCliChain: z.array(CliChoiceSchema).max(12).optional(),
+          defaultCliChain: z.array(CliChoiceSchema).max(16).optional(),
+          defaultWorkerCliChain: z.array(CliChoiceSchema).max(16).optional(),
+          autoAppendFreeFallback: z.boolean().optional(),
           unbench: z.array(z.string().max(200)).max(50).optional(),
         })
         .strict()
         .parse(req.body ?? {});
       return { success: true, data: await writeQuota(b) };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  // Live discovery of all $0 free models currently available on this machine (OpenCode free, Gemini CLI, local/free endpoints).
+  app.get('/api/agents/free-models', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      const q = (req.query ?? {}) as { refresh?: string };
+      const endpoints = await readCustomModelHosts(getDataDir()).catch(() => []);
+      const models = await discoverAvailableFreeChoices(endpoints, {
+        force: q.refresh === '1' || q.refresh === 'true',
+      });
+      return { success: true, data: { models } };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  // 1-click populate discovered free models into Worker Priority (cheap/free first) and Lead fallback tail,
+  // optionally applying smart Lead-vs-Worker tiering to all agents.
+  app.post('/api/agents/quota/populate-free', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      humanOnly(req, 'populates free fallback models');
+      const b = z
+        .object({
+          applyToAgents: z.boolean().optional(),
+          forceRefresh: z.boolean().optional(),
+        })
+        .strict()
+        .parse(req.body ?? {});
+      const endpoints = await readCustomModelHosts(getDataDir()).catch(() => []);
+      const discovered = await discoverAvailableFreeChoices(endpoints, { force: b.forceRefresh });
+      const freeChoices = discovered.map(({ cli, model, endpoint }) => ({
+        cli,
+        ...(model ? { model } : {}),
+        ...(endpoint ? { endpoint } : {}),
+      }));
+      const current = await readQuota();
+      const leadBase = current.defaultCliChain.length
+        ? current.defaultCliChain
+        : [{ cli: 'codex' }, { cli: 'antigravity' }, { cli: 'claude' }];
+      const nextLeadChain = dedupeChoices([...leadBase, ...freeChoices.slice(0, 4)]).slice(0, 16);
+      // Workers run on fast/free models FIRST, falling back to cheaper/other harnesses only if needed.
+      const nextWorkerChain = dedupeChoices([
+        ...freeChoices,
+        ...leadBase.filter((c) => c.cli !== 'codex' || /mini|luna|flash/i.test(c.model ?? '')),
+      ]).slice(0, 16);
+      const saved = await writeQuota({
+        defaultCliChain: nextLeadChain,
+        defaultWorkerCliChain: nextWorkerChain,
+        autoAppendFreeFallback: true,
+      });
+      let updatedAgents = 0;
+      if (b.applyToAgents) {
+        const allAgents = await listAgents();
+        const workspaces = await listWorkspaces();
+        const leadIds = new Set(workspaces.map((w) => w.lead).filter(Boolean) as string[]);
+        for (const ag of allAgents) {
+          const isLead = ag.roleId === 'lead' || leadIds.has(ag.id) || !!ag.permissions?.assistant;
+          const primary = isLead ? nextLeadChain[0] : nextWorkerChain[0];
+          if (!primary) continue;
+          await updateAgent(ag.id, {
+            preferredCli: primary.cli,
+            ...(primary.model ? { preferredModel: primary.model } : {}),
+            cliChain: [],
+          });
+          updatedAgents++;
+        }
+      }
+      return {
+        success: true,
+        data: { quota: saved, discovered, updatedAgents },
+      };
     } catch (err) {
       return agentErrorReply(reply, err);
     }

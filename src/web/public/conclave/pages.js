@@ -3093,94 +3093,170 @@ function GlobalPriorityCard({ agents }) {
   const [quota, reloadQuota] = useApi('api/agents/quota');
   const [clis] = useApi('api/clis');
   const [endpoints] = useApi('api/model-endpoints');
+  const [freeData, reloadFree] = useApi('api/agents/free-models');
   const action = usePageAction();
-  const [draft, setDraft] = useState(null);
+  const [leadDraft, setLeadDraft] = useState(null);
+  const [workerDraft, setWorkerDraft] = useState(null);
+  const [autoFreeDraft, setAutoFreeDraft] = useState(null);
 
-  const saved = Array.isArray(quota?.defaultCliChain) ? quota.defaultCliChain : [];
+  const savedLead = Array.isArray(quota?.defaultCliChain) ? quota.defaultCliChain : [];
+  const savedWorker = Array.isArray(quota?.defaultWorkerCliChain) ? quota.defaultWorkerCliChain : [];
+  const savedAutoFree = quota?.autoAppendFreeFallback !== false;
+  const freeModels = Array.isArray(freeData?.models) ? freeData.models : [];
   const installed = (Array.isArray(clis) ? clis : []).filter((c) => c.kind === 'agent' && c.installed);
-  const current =
-    draft ??
-    (saved.length ? saved : installed.length ? installed.slice(0, 3).map((c) => ({ cli: c.id })) : [{ cli: 'claude' }]);
+  const currentLead =
+    leadDraft ??
+    (savedLead.length
+      ? savedLead
+      : installed.length
+        ? installed.slice(0, 3).map((c) => ({ cli: c.id }))
+        : [{ cli: 'claude' }]);
+  const currentWorker =
+    workerDraft ??
+    (savedWorker.length
+      ? savedWorker
+      : freeModels.length
+        ? freeModels.slice(0, 4).map(({ cli, model, endpoint }) => ({
+            cli,
+            ...(model ? { model } : {}),
+            ...(endpoint ? { endpoint } : {}),
+          }))
+        : currentLead);
+  const currentAutoFree = autoFreeDraft ?? savedAutoFree;
 
   const saveGlobal = () => {
-    const cleaned = cleanChainEntries(current);
-    void action.run('Saving global priority…', async () => {
+    const cleanedLead = cleanChainEntries(currentLead);
+    const cleanedWorker = cleanChainEntries(currentWorker);
+    void action.run('Saving tiered priorities…', async () => {
       await actionRequest(
         'api/agents/quota',
-        { method: 'PUT', body: { defaultCliChain: cleaned } },
-        'Could not save global fallback priority.'
+        {
+          method: 'PUT',
+          body: {
+            defaultCliChain: cleanedLead,
+            defaultWorkerCliChain: cleanedWorker,
+            autoAppendFreeFallback: currentAutoFree,
+          },
+        },
+        'Could not save fallback priorities.'
       );
-      setDraft(null);
+      setLeadDraft(null);
+      setWorkerDraft(null);
+      setAutoFreeDraft(null);
       await reloadQuota();
-      return `Saved global fallback priority (${cleaned.length} engine${cleaned.length === 1 ? '' : 's'}).`;
+      return `Saved Lead (${cleanedLead.length}) and Worker (${cleanedWorker.length}) priorities.`;
     });
   };
 
-  const applyAll = async () => {
-    const cleaned = cleanChainEntries(current);
-    if (!cleaned.length) return;
-    if (
-      !(await uiConfirm(
-        `Save this global priority (${cleaned.map((c) => c.endpoint || c.cli).join(' → ')}) and switch all ${agents.length} agents to follow it?`,
-        { title: 'Apply global priority to all agents?', tone: 'warn', confirmText: 'Apply to all' }
-      ))
-    )
-      return;
-    void action.run('Applying to all agents…', async () => {
-      await actionRequest(
-        'api/agents/quota',
-        { method: 'PUT', body: { defaultCliChain: cleaned } },
-        'Could not save global fallback priority.'
-      );
-      const primary = cleaned[0];
-      await Promise.all(
-        agents.map((ag) =>
-          actionRequest(`api/agents/${enc(ag.id)}`, {
-            method: 'PATCH',
-            body: {
-              preferredCli: primary.cli,
-              ...(primary.model ? { preferredModel: primary.model } : {}),
-              cliChain: [],
-            },
-          })
-        )
-      );
-      setDraft(null);
-      await reloadQuota();
-      return `All ${agents.length} agents now follow the global priority order (${primary.endpoint || primary.cli}).`;
-    });
+  const populateFree = (applyToAgents) => {
+    const run = async () => {
+      if (applyToAgents) {
+        const ok = await uiConfirm(
+          `Populate all ${freeModels.length || 'available'} discovered $0 free models into Worker Priority and Lead fallback tail, set Lead agents to flagship #1, and switch subagent workers to fast/free models?`,
+          { title: 'Apply tiered Lead vs Worker defaults?', confirmText: 'Apply tiered defaults' }
+        );
+        if (!ok) return;
+      }
+      void action.run(applyToAgents ? 'Applying tiered defaults to team…' : 'Discovering free models…', async () => {
+        const res = await actionRequest(
+          'api/agents/quota/populate-free',
+          { method: 'POST', body: { applyToAgents, forceRefresh: true } },
+          'Could not populate free fallback models.'
+        );
+        setLeadDraft(null);
+        setWorkerDraft(null);
+        setAutoFreeDraft(null);
+        await Promise.all([reloadQuota(), reloadFree()]);
+        const count = res?.discovered?.length ?? 0;
+        return applyToAgents
+          ? `Populated ${count} free models and applied smart Lead (flagship) vs Worker (free/fast) tiering to ${res?.updatedAgents ?? agents.length} agents.`
+          : `Populated ${count} discovered $0 free models into Worker Priority and Lead fallback tail.`;
+      });
+    };
+    void run();
   };
 
   return html`<section class="pg-box stack" aria-labelledby="us-prio-h">
     <div class="pg-row-between">
       <div>
-        <h2 id="us-prio-h">Global Fallback Priority</h2>
+        <h2 id="us-prio-h">Tiered Fallback Priority (Lead vs Workers)</h2>
         <p class="meta">
-          When #1 runs out of 5-hour or weekly usage, Conclave automatically switches to #2, then #3. Used by every
-          agent set to "Global priority" (individual agents can still override this on their page).
+          Keep flagship models for the <strong>Lead</strong> (architecture, review, coordination) and route
+          <strong>Workers</strong> to fast, cheap, or $0 free models first so your paid 5-hour quota lasts.
         </p>
       </div>
-      ${saved.length > 0 && html`<span class="badge">${saved.length} steps active</span>`}
+      <span class="badge">${freeModels.length} free model${freeModels.length === 1 ? '' : 's'} ready</span>
     </div>
-    <${FallbackChainEditor}
-      chain=${current}
-      onChange=${setDraft}
-      clis=${clis}
-      endpoints=${endpoints}
-      disabled=${!!action.busy}
-    />
+
+    <div class="pg-grid-2">
+      <div class="pg-card stack">
+        <div class="pg-row-between">
+          <strong>Lead / Architect Priority</strong>
+          <span class="badge">High-end first</span>
+        </div>
+        <p class="meta">
+          Used by Workspace Leads (e.g. Mira). Falls back down the chain and into $0 free models if paid quota hits 0%.
+        </p>
+        <${FallbackChainEditor}
+          chain=${currentLead}
+          onChange=${setLeadDraft}
+          clis=${clis}
+          endpoints=${endpoints}
+          disabled=${!!action.busy}
+        />
+      </div>
+
+      <div class="pg-card stack">
+        <div class="pg-row-between">
+          <strong>Worker / Subagent Priority</strong>
+          <span class="badge">Fast &amp; $0 free first</span>
+        </div>
+        <p class="meta">
+          Used by teammates (Arun, Lena, Nova, Theo). Rotates across free models automatically to avoid rate limits.
+        </p>
+        <${FallbackChainEditor}
+          chain=${currentWorker}
+          onChange=${setWorkerDraft}
+          clis=${clis}
+          endpoints=${endpoints}
+          disabled=${!!action.busy}
+        />
+      </div>
+    </div>
+
+    <label class="pg-check-chip" style="align-self:flex-start">
+      <input
+        type="checkbox"
+        checked=${currentAutoFree}
+        disabled=${!!action.busy}
+        onChange=${(e) => setAutoFreeDraft(e.currentTarget.checked)}
+      />
+      <span>
+        Auto-append discovered $0 free models as universal fallback tail
+        ${freeModels.length > 0
+          ? ` (${freeModels
+              .slice(0, 3)
+              .map((m) => m.model || m.cli)
+              .join(', ')}${freeModels.length > 3 ? ` +${freeModels.length - 3} more` : ''})`
+          : ''}
+      </span>
+    </label>
+
     <div class="pg-actions">
       <button
         type="button"
         class="btn small primary"
-        disabled=${!!action.busy || !current.length}
+        disabled=${!!action.busy || !currentLead.length}
         onClick=${saveGlobal}
       >
-        ${action.busy || 'Save global priority'}
+        ${action.busy || 'Save priorities'}
+      </button>
+      <button type="button" class="btn small" disabled=${!!action.busy} onClick=${() => populateFree(false)}>
+        Populate free models
       </button>
       ${agents.length > 0 &&
-      html`<button type="button" class="btn small" disabled=${!!action.busy || !current.length} onClick=${applyAll}>
-        Apply to all ${agents.length} agents
+      html`<button type="button" class="btn small" disabled=${!!action.busy} onClick=${() => populateFree(true)}>
+        Apply tiered defaults to ${agents.length} agents
       </button>`}
     </div>
     <${ActionStatus} action=${action} />

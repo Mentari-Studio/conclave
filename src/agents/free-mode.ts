@@ -25,8 +25,9 @@ export interface FreeEndpoint {
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 
-/** OpenCode Zen names its free models `…-free`: a pricing fact about that service, not CLI behaviour. */
-const isOpenCodeFreeModel = (c: CliChoice) => c.cli === 'opencode' && /-free$/.test(c.model ?? '');
+/** OpenCode Zen names its free models `…-free` (plus `big-pickle`): a pricing fact about that service. */
+const isOpenCodeFreeModel = (c: CliChoice) =>
+  c.cli === 'opencode' && (/-free$/i.test(c.model ?? '') || /(?:^|\/)big-pickle$/i.test(c.model ?? ''));
 
 /** A model server on this machine: the local model install, or a loopback endpoint. */
 export function isLocalEndpoint(id: string, endpoints: FreeEndpoint[]): boolean {

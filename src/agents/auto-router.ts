@@ -11,11 +11,47 @@ import type { CliChoice } from './delegation.js';
 import type { Task } from './task-store.js';
 import { readQuota, sourceBlocked, type UsageReading } from './usage-monitor.js';
 
-/** The agent's custom chain, or the global fallback chain, or its preferred CLI alone. */
-export function chainOf(agent: AgentProfile, defaultCliChain?: CliChoice[]): CliChoice[] {
-  if (agent.cliChain?.length) return agent.cliChain;
-  if (defaultCliChain?.length) return defaultCliChain;
-  return [{ cli: agent.preferredCli, model: agent.preferredModel }];
+const choiceKey = (c: CliChoice) => `${c.endpoint ?? c.cli}#${c.model ?? ''}`;
+
+/** Deduplicate CLI choices preserving order. */
+export function dedupeChoices(items: CliChoice[]): CliChoice[] {
+  const out: CliChoice[] = [];
+  const seen = new Set<string>();
+  for (const c of items) {
+    const k = choiceKey(c);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(c);
+  }
+  return out;
+}
+
+export interface ChainOptions {
+  /** True when the agent acts as Workspace Lead / Architect (uses flagship `defaultCliChain`). */
+  isLead?: boolean;
+  /** Worker-tier priority chain (fast / cheap / free models first). */
+  defaultWorkerCliChain?: CliChoice[];
+  /** Auto-discovered $0 free models appended as universal fallback tail. */
+  freeFallbackTail?: CliChoice[];
+}
+
+/**
+ * The agent's effective CLI fallback chain:
+ *  - explicit per-agent `cliChain` wins;
+ *  - else workers use `defaultWorkerCliChain` (cheap/fast/free first) when configured;
+ *  - else Leads (and fallback) use `defaultCliChain` (flagship first);
+ *  - else the agent's own `preferredCli`/`preferredModel`.
+ * Finally, any discovered $0 `freeFallbackTail` entries are dedupe-appended at the end so agents
+ * seamlessly fall back to free models instead of stalling when paid quota hits 0%.
+ */
+export function chainOf(agent: AgentProfile, defaultCliChain?: CliChoice[], opts?: ChainOptions): CliChoice[] {
+  let base: CliChoice[];
+  if (agent.cliChain?.length) base = agent.cliChain;
+  else if (!opts?.isLead && opts?.defaultWorkerCliChain?.length) base = opts.defaultWorkerCliChain;
+  else if (defaultCliChain?.length) base = defaultCliChain;
+  else base = [{ cli: agent.preferredCli, model: agent.preferredModel }];
+  if (!opts?.freeFallbackTail?.length) return base;
+  return dedupeChoices([...base, ...opts.freeFallbackTail]);
 }
 
 export const sourceOf = (c: CliChoice) => c.endpoint ?? c.cli;
@@ -64,12 +100,19 @@ export type ChoiceLimit = (
   agent: AgentProfile
 ) => Promise<((c: CliChoice) => string | undefined) | undefined>;
 
+export type TierContextResolver = (
+  task: Task,
+  agent: AgentProfile
+) => Promise<{ isLead: boolean; allowFreeFallback: boolean; freeChoices: CliChoice[] }>;
+
 export function createPickCli(
   readings: () => Map<string, UsageReading>,
   now: () => number = Date.now,
   choiceLimit?: ChoiceLimit,
   /** Pooled free entries to rotate (free-mode.ts `isPooledFree`); undefined = keep the chain order. */
-  pool?: () => Promise<((c: CliChoice) => boolean) | undefined>
+  pool?: () => Promise<((c: CliChoice) => boolean) | undefined>,
+  /** Role-aware tier & free-fallback resolver (Lead flagship vs Worker fast/free + free tail). */
+  tierContext?: TierContextResolver
 ) {
   const turns = new Map<string, number>();
   // exhausted: every entry was tried (none waits on a bench, quota or free mode), so holding cannot help.
@@ -78,8 +121,17 @@ export function createPickCli(
     const quota = await readQuota();
     const limit = await choiceLimit?.(task, agent);
     const inPool = await pool?.();
+    const tier = await tierContext?.(task, agent);
     const turn = turns.get(agent.id) ?? 0;
-    const baseChain = chainOf(agent, quota.defaultCliChain);
+    const freeFallbackTail =
+      quota.autoAppendFreeFallback !== false && tier?.allowFreeFallback && tier.freeChoices.length
+        ? tier.freeChoices
+        : undefined;
+    const baseChain = chainOf(agent, quota.defaultCliChain, {
+      isLead: tier?.isLead,
+      defaultWorkerCliChain: quota.defaultWorkerCliChain,
+      freeFallbackTail,
+    });
     const rotated = inPool ? rotatePool(baseChain, inPool, turn) : baseChain;
     const complexity = classifyTaskComplexity(task.title, task.brief);
     const chain = orderChainByComplexity(rotated, complexity);

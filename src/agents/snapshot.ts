@@ -113,17 +113,27 @@ export async function buildSnapshotWithMetrics({
   const names = new Map(agents.map((a) => [a.id, memberLabel(a)]));
   const ws = await workspaceForCase(caseName).catch(() => undefined);
   const memberIds = new Set(ws?.agents ?? Object.keys(org?.nodes ?? {}));
+  const isWorkspaceLead = ws?.lead === agent.id || (!!org && reportsOf(org, agent.id).length > 0);
   const team = restrictedFree
     ? []
     : teamItems(
         agent,
         agents.filter((a) => memberIds.has(a.id) || a.id === agent.id),
-        ws?.lead === agent.id || (!!org && reportsOf(org, agent.id).length > 0)
+        isWorkspaceLead
       );
   const orgItems = !restrictedFree && org ? orgSliceItems(org, agent.id, (id) => names.get(id) ?? id) : [];
+  const leadGuard =
+    isWorkspaceLead && memberIds.size >= 2
+      ? [
+          'Coordinator discipline: Do NOT write feature code, UI, or test suites yourself when teammates can own them. ' +
+            'Define a concise shared contract, delegate non-overlapping tasks with delegate_task (worktree: true), ' +
+            'wire Reviewer/QA downstream via dependsOn so QA tests real teammate code, resolve worker technical decisions with resolve_decision, ' +
+            'and delegate any QA bug fixes back to the owning teammate.',
+        ]
+      : [];
   const identity: Section[] = [
     { title: 'Who you are (SOUL.md)', items: soul ? scrub(safeItems([soul], dropped)) : [], prose: true },
-    { title: 'Your role', items: scrub(roleItems(agent)) },
+    { title: 'Your role', items: [...scrub(roleItems(agent)), ...leadGuard] },
   ];
   const stableBackground: Section[] = restrictedFree
     ? [{ title: 'Your memory (MEMORY.md)', items: await mem('memory') }]

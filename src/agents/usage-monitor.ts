@@ -64,8 +64,13 @@ const QuotaSchema = z
   .object({
     minRemainingPct: z.number().min(0).max(100).default(10),
     sources: z.record(z.string(), z.object({ minRemainingPct: z.number().min(0).max(100) }).strict()).default({}),
-    // Global fallback priority chain used by agents that do not define a custom per-agent cliChain.
-    defaultCliChain: z.array(CliChoiceSchema).max(12).default([]),
+    // Global Lead / Architect fallback priority chain (high-end models first).
+    defaultCliChain: z.array(CliChoiceSchema).max(16).default([]),
+    // Global Worker / Subagent fallback priority chain (fast, cheap, and free models first).
+    defaultWorkerCliChain: z.array(CliChoiceSchema).max(16).default([]),
+    // Automatically append discovered $0 free models to the tail of fallback chains so agents
+    // never stall permanently when paid subscriptions hit 0% quota.
+    autoAppendFreeFallback: z.boolean().default(true),
     // Key: source, or `source#model` (limit-rules.ts). `level` = consecutive backoff hits.
     bench: z
       .record(
@@ -111,6 +116,8 @@ export function writeQuota(input: {
   minRemainingPct?: number;
   sources?: Record<string, { minRemainingPct: number }>;
   defaultCliChain?: Array<{ cli: string; model?: string; endpoint?: string }>;
+  defaultWorkerCliChain?: Array<{ cli: string; model?: string; endpoint?: string }>;
+  autoAppendFreeFallback?: boolean;
   unbench?: string[];
 }): Promise<QuotaConfig> {
   return serialized(async () => {
@@ -118,7 +125,10 @@ export function writeQuota(input: {
     if (input.minRemainingPct !== undefined) q.minRemainingPct = input.minRemainingPct;
     if (input.sources) q.sources = input.sources;
     if (input.defaultCliChain !== undefined)
-      q.defaultCliChain = z.array(CliChoiceSchema).max(12).parse(input.defaultCliChain);
+      q.defaultCliChain = z.array(CliChoiceSchema).max(16).parse(input.defaultCliChain);
+    if (input.defaultWorkerCliChain !== undefined)
+      q.defaultWorkerCliChain = z.array(CliChoiceSchema).max(16).parse(input.defaultWorkerCliChain);
+    if (input.autoAppendFreeFallback !== undefined) q.autoAppendFreeFallback = input.autoAppendFreeFallback;
     for (const k of input.unbench ?? []) delete q.bench[k];
     putDoc('quota', 'global', q);
     return q;
