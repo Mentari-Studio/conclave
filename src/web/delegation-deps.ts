@@ -28,12 +28,21 @@ import { sanitizeTextForFreeTier } from '../agents/free-providers.js';
 import { isAllowedChoice } from '../agents/sensitive-data.js';
 import { listWorkspaces } from '../agents/workspace-store.js';
 import { ORG_ROOT } from '../agents/org-store.js';
-import { benchSource, clearBench, createUsageMonitor, readQuota, type UsageMonitor } from '../agents/usage-monitor.js';
+import {
+  benchSource,
+  clearBench,
+  createUsageMonitor,
+  parseClaudeOAuthUsage,
+  readQuota,
+  type UsageMonitor,
+  type UsageReading,
+} from '../agents/usage-monitor.js';
+import { readClaudeOAuthCredentials } from '../claude-credentials.js';
 import { classifyLimit } from '../agents/limit-rules.js';
 import { getDataDir } from '../config/instance.js';
 import { readCustomModelHosts } from '../custom-model-hosts.js';
 import { detectUsageLimitPause } from '../usage-limit-patterns.js';
-import { getLatestPlanUsage } from './plan-usage-latest.js';
+import { getLatestPlanUsage, setLatestPlanUsage } from './plan-usage-latest.js';
 import { modelPayload } from './routes/agent-routes.js';
 import { SseEvent } from './sse-events.js';
 import { internalHeader } from './conclave-auth.js';
@@ -99,8 +108,70 @@ export function createConclaveRuntime(app: FastifyInstance, ctx: Ctx): { deps: D
     }
   }
 
+  async function pollClaudeOAuthUsage(): Promise<UsageReading | null> {
+    if (process.env.VITEST) return null;
+    const now = Date.now();
+    const cred = await readClaudeOAuthCredentials(now);
+    if (cred.status === 'missing') return null;
+    if (cred.status === 'expired') {
+      return {
+        source: 'claude',
+        label: 'Claude Code',
+        tier: 'subscription',
+        note: 'OAuth token expired — run `claude` once to refresh.',
+        at: now,
+      };
+    }
+    if (cred.status !== 'ok' || !cred.accessToken) return null;
+    try {
+      const res = await fetch('https://api.anthropic.com/api/oauth/usage', {
+        headers: {
+          authorization: `Bearer ${cred.accessToken}`,
+          'anthropic-beta': 'oauth-2025-04-20',
+          'user-agent': 'claude-code/2.1.0',
+        },
+        redirect: 'error',
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (!res.ok) {
+        return {
+          source: 'claude',
+          label: 'Claude Code',
+          tier: 'subscription',
+          note: `Anthropic usage HTTP ${res.status}`,
+          at: now,
+        };
+      }
+      const raw = (await res.json()) as Record<string, unknown>;
+      const parsed = parseClaudeOAuthUsage(raw);
+      if (!parsed) return null;
+      const toSnap = (id: string) => {
+        const w = parsed.windows?.find((x) => x.id === id);
+        return w
+          ? { usedPercentage: Math.max(0, Math.min(100, 100 - w.remainingPct)), resetAt: w.resetsAt }
+          : undefined;
+      };
+      setLatestPlanUsage({
+        fiveHour: toSnap('fiveHour'),
+        sevenDay: toSnap('sevenDay'),
+        sevenDaySonnet: toSnap('sevenDaySonnet'),
+        sevenDayOpus: toSnap('sevenDayOpus'),
+      });
+      return {
+        source: 'claude',
+        label: cred.subscriptionType ? `Claude Code (${cred.subscriptionType})` : 'Claude Code',
+        tier: 'subscription',
+        ...parsed,
+        at: now,
+      };
+    } catch {
+      return null;
+    }
+  }
+
   const monitor = createUsageMonitor({
     planUsage: getLatestPlanUsage,
+    claudeOAuthUsage: pollClaudeOAuthUsage,
     endpoints: async () =>
       (await readCustomModelHosts(getDataDir())).map((h) => ({
         id: h.id,

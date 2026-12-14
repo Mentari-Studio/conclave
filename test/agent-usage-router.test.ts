@@ -4,6 +4,7 @@ import { agentsRoot, createAgent, getAgent } from '../src/agents/agent-store.js'
 import {
   benchSource,
   createUsageMonitor,
+  parseClaudeOAuthUsage,
   parseOpenRouterKey,
   parseUsageScreen,
   parseUsageScreenWindows,
@@ -42,6 +43,27 @@ describe('usage readers', () => {
       { id: 'sevenDay', label: 'Weekly', remainingPct: 15, resetsAt: 2 },
     ]);
     expect(readingsFromPlanUsage(null, 0)).toEqual([]);
+  });
+
+  it('parses Anthropic Claude Code OAuth usage response into 5-hour and weekly windows', () => {
+    const parsed = parseClaudeOAuthUsage({
+      five_hour: { utilization: 7.0, utilization_precise: 6.5, resets_at: '2026-12-14T04:00:00Z' },
+      seven_day: { utilization: 81.0, utilization_precise: 80.9, resets_at: '2026-12-15T00:00:00Z' },
+      seven_day_sonnet: null,
+      seven_day_opus: { utilization: 25, resets_at: '2026-12-15T00:00:00Z' },
+    });
+    expect(parsed?.remainingPct).toBeCloseTo(19.1, 1);
+    expect(parsed?.windows).toEqual([
+      { id: 'fiveHour', label: '5-hour', remainingPct: 93.5, resetsAt: Date.parse('2026-12-14T04:00:00Z') },
+      {
+        id: 'sevenDay',
+        label: 'Weekly',
+        remainingPct: expect.closeTo(19.1, 1),
+        resetsAt: Date.parse('2026-12-15T00:00:00Z'),
+      },
+      { id: 'sevenDayOpus', label: 'Weekly (Opus)', remainingPct: 75, resetsAt: Date.parse('2026-12-15T00:00:00Z') },
+    ]);
+    expect(parseClaudeOAuthUsage({})).toBeUndefined();
   });
 
   it('extracts multi-window 5-hour and weekly readings from Antigravity /usage screen', () => {

@@ -110,7 +110,7 @@ export function registerAgentOrgRoutes(
     const timer = setInterval(() => void tick(deps).catch(() => {}), 15_000);
     // Human decision 2026-11-29: every quota source every 10 min, first read shortly after boot.
     const usage = setInterval(() => void monitor?.refresh().catch(() => {}), 10 * 60_000);
-    const first = setTimeout(() => void monitor?.refresh().catch(() => {}), 30_000);
+    const first = setTimeout(() => void monitor?.refresh().catch(() => {}), 3_000);
     for (const t of [timer, usage, first]) t.unref();
     app.addHook('onClose', async () => {
       clearInterval(timer);

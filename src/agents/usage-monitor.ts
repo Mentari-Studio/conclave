@@ -175,6 +175,42 @@ function fromWindows(part: PlanPart): Pick<UsageReading, 'remainingPct' | 'reset
   };
 }
 
+/**
+ * Pure: parses Anthropic's Claude Code OAuth usage response
+ * (`GET https://api.anthropic.com/api/oauth/usage`) into normalized 5-hour / weekly windows.
+ */
+export function parseClaudeOAuthUsage(
+  json: unknown
+): Pick<UsageReading, 'remainingPct' | 'resetsAt' | 'windows'> | undefined {
+  if (!json || typeof json !== 'object') return undefined;
+  const raw = json as Record<string, unknown>;
+  const toWin = (entry: unknown): Window | undefined => {
+    if (!entry || typeof entry !== 'object') return undefined;
+    const rec = entry as Record<string, unknown>;
+    const used =
+      typeof rec.utilization_precise === 'number'
+        ? rec.utilization_precise
+        : typeof rec.utilization === 'number'
+          ? rec.utilization
+          : undefined;
+    if (used === undefined || !Number.isFinite(used)) return undefined;
+    let resetAt: number | undefined;
+    if (typeof rec.resets_at === 'string') {
+      const parsed = Date.parse(rec.resets_at);
+      if (Number.isFinite(parsed)) resetAt = parsed;
+    } else if (typeof rec.resets_at === 'number' && Number.isFinite(rec.resets_at)) {
+      resetAt = rec.resets_at;
+    }
+    return { usedPercentage: used, ...(resetAt ? { resetAt } : {}) };
+  };
+  return fromWindows({
+    fiveHour: toWin(raw.five_hour),
+    sevenDay: toWin(raw.seven_day),
+    sevenDaySonnet: toWin(raw.seven_day_sonnet),
+    sevenDayOpus: toWin(raw.seven_day_opus),
+  });
+}
+
 /** Pure: readings from Conclave's plan-usage snapshot (claude top level, `codex`, `copilot`). */
 export function readingsFromPlanUsage(latest: Record<string, unknown> | null, now: number): UsageReading[] {
   if (!latest) return [];
@@ -183,7 +219,7 @@ export function readingsFromPlanUsage(latest: Record<string, unknown> | null, no
     const r = fromWindows(part);
     if (r) out.push({ source, label, tier: 'subscription', ...r, at: now });
   };
-  add('claude', 'Claude', latest as PlanPart);
+  add('claude', 'Claude Code', latest as PlanPart);
   add('codex', 'Codex', latest.codex as PlanPart);
   add('copilot', 'GitHub Copilot', latest.copilot as PlanPart);
   return out;
@@ -316,6 +352,8 @@ export interface EndpointInfo {
 
 export interface UsageMonitorDeps {
   planUsage(): Record<string, unknown> | null;
+  /** Direct read-only poll of Claude Code OAuth usage (`api.anthropic.com/api/oauth/usage`). */
+  claudeOAuthUsage?: () => Promise<UsageReading | null>;
   endpoints(): Promise<EndpointInfo[]>;
   /** CLIs some agent may run (preferredCli + cliChain): only these are probed. */
   clisInUse(): Promise<string[]>;
@@ -375,6 +413,10 @@ export function createUsageMonitor(deps: UsageMonitorDeps) {
     const t = now();
     const next = new Map<string, UsageReading>();
     for (const r of readingsFromPlanUsage(deps.planUsage(), t)) next.set(r.source, r);
+    if (deps.claudeOAuthUsage) {
+      const claudeLive = await deps.claudeOAuthUsage().catch(() => null);
+      if (claudeLive) next.set(claudeLive.source, claudeLive);
+    }
     for (const e of await deps.endpoints().catch(() => [])) next.set(e.id, await endpointReading(e, t));
     const inUse = new Set(await deps.clisInUse().catch(() => []));
     for (const [cli, label] of Object.entries(PROBED_CLIS)) {
