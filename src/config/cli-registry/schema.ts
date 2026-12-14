@@ -91,6 +91,7 @@ const paramSpecSchema = z.union([
         'agentMcpOpencodeConfigFile',
         'conclavePrefixedSessionId',
         'launcherDefaultTarget',
+        'worktreeCommonGitDir',
       ]),
     })
     .strict(),
@@ -244,6 +245,7 @@ const envExportSchema = z
             'agentMcpOpencodeConfigFile',
             'conclavePrefixedSessionId',
             'launcherDefaultTarget',
+            'worktreeCommonGitDir',
           ]),
         })
         .strict(),

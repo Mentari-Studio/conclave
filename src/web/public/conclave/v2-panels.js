@@ -2785,11 +2785,22 @@ export function WorkspaceV2Panels({ ws }) {
 
   const mergeWorktree = (wtName) =>
     action.run(`Merging ${wtName}…`, async () => {
-      await actionRequest(
-        `api/cases/${enc(ws.caseName)}/worktrees/${enc(wtName)}/merge`,
-        { method: 'POST', body: { cleanup: true } },
-        'Merge failed (resolve conflicts or clean main repo first).'
-      );
+      const endpoint = `api/cases/${enc(ws.caseName)}/worktrees/${enc(wtName)}/merge`;
+      let r = await api(endpoint, { method: 'POST', body: { cleanup: true } });
+      if (!r.ok) {
+        const msg = errorText(r, 'Merge failed (resolve conflicts or clean main repo first).');
+        if (/worktree has uncommitted changes/i.test(msg)) {
+          const ok = await uiConfirm(
+            `Worktree "${wtName}" has uncommitted changes. Stage, commit, and merge them into the main branch?`,
+            { title: 'Commit & Merge Worktree', confirmLabel: 'Commit & merge' }
+          );
+          if (!ok) return '';
+          r = await api(endpoint, { method: 'POST', body: { cleanup: true, autoCommit: true } });
+          if (!r.ok) throw new Error(errorText(r, 'Commit & merge failed.'));
+        } else {
+          throw new Error(msg);
+        }
+      }
       setDiffView(null);
       await reloadWt();
       return `Merged "${wtName}" into main branch and cleaned up worktree.`;

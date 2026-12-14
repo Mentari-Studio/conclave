@@ -52,7 +52,13 @@ export type EngineValue =
    * named none — deepseek's default `dsh` profile. Resolved at spawn time, never frozen
    * into config, because it depends on what is installed on this machine right now.
    */
-  | 'launcherDefaultTarget';
+  | 'launcherDefaultTarget'
+  /**
+   * When the session's working directory is a Git worktree (`.git` is a pointer file),
+   * resolves the main repository's common `.git` directory so sandboxed CLIs (Codex)
+   * can run `git add` / `git commit` inside the worktree without failing approval.
+   */
+  | 'worktreeCommonGitDir';
 
 /**
  * A declared launch parameter. `token` params carry caller-supplied data and are therefore

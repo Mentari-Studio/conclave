@@ -1294,6 +1294,8 @@ export function buildSpawnCommand(options: {
    * gate measuring the RIGHT binary, the local one.
    */
   claudeCliVersion?: string | null;
+  /** Session working directory, forwarded to the registry bridge for worktree `.git` detection. */
+  workingDir?: string;
 }): string {
   // Every CLI's command shape is registry DATA, rendered by the argv engine — see
   // config/cli-registry/argv.ts for why config can never contain shell text. A `shell`-kind
@@ -2773,6 +2775,7 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
       statusLineCommand,
       idleCompactionOff,
       sessionName: cliName,
+      workingDir,
     });
 
     const config = niceConfig || DEFAULT_NICE_CONFIG;
@@ -3097,6 +3100,7 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
       statusLineCommand,
       idleCompactionOff,
       sessionName: cliName,
+      workingDir,
     });
     const config = niceConfig || DEFAULT_NICE_CONFIG;
     const cmd = wrapWithNice(baseCmd, config);

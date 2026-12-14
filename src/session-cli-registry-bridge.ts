@@ -17,6 +17,8 @@
  * @module session-cli-registry-bridge
  */
 
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { getDiscordStartupHint } from './discord-bridge.js';
 import {
   existingMcpConfigPath,
@@ -84,6 +86,36 @@ export interface SpawnBridgeOptions {
    * passed) by TmuxManager._resolveIdleCompactionOptOut, which records it on the mux record.
    */
   idleCompactionOff?: boolean;
+  /** Session working directory, used to detect Git worktrees and expose their common `.git` dir. */
+  workingDir?: string;
+}
+
+/**
+ * If `workingDir` is a Git worktree (`.git` is a pointer file containing `gitdir: <path>`),
+ * return the absolute path to the main repository's common `.git` directory so sandboxed CLIs
+ * (e.g. Codex `--add-dir`) can stage and commit inside the worktree. Returns `undefined` for
+ * regular repos, non-git directories, or unreadable paths.
+ */
+export function resolveWorktreeCommonGitDir(workingDir?: string): string | undefined {
+  if (!workingDir) return undefined;
+  try {
+    const dotGit = join(workingDir, '.git');
+    const st = statSync(dotGit);
+    if (!st.isFile()) return undefined;
+    const content = readFileSync(dotGit, 'utf8');
+    const match = /^gitdir:\s*(.+)$/m.exec(content);
+    if (!match?.[1]) return undefined;
+    const wtGitDir = resolve(workingDir, match[1].trim());
+    const commonDirFile = join(wtGitDir, 'commondir');
+    let targetDir = wtGitDir;
+    if (existsSync(commonDirFile) && statSync(commonDirFile).isFile()) {
+      const relCommon = readFileSync(commonDirFile, 'utf8').trim();
+      if (relCommon) targetDir = resolve(wtGitDir, relCommon);
+    }
+    return existsSync(targetDir) ? targetDir : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -287,6 +319,7 @@ export function buildSpawnCommandFromRegistry(entry: CliEntry, options: SpawnBri
     // JSON string escapes are valid in a TOML basic string.
     engineValues.agentStopHookToml = `hooks.Stop=[{hooks=[{type="command",command=${JSON.stringify(`sh '${stopHookScriptPath()}'`)},timeout=30}]}]`;
   }
+  engineValues.worktreeCommonGitDir = resolveWorktreeCommonGitDir(options.workingDir);
 
   // Preserves buildSpawnCommand's original fallback: an EXPLICIT `undefined` probes the
   // entry's own local CLI (gateVersion: claude's probe for claude, the registry resolver for

@@ -359,7 +359,12 @@ export function registerWorktreeRoutes(
     const { name, worktree } = req.params as { name: string; worktree: string };
     const nameError = worktreeNameError(worktree);
     if (nameError) return failWith(reply, ApiErrorCode.INVALID_INPUT, nameError);
-    const body = (req.body ?? {}) as { cleanup?: boolean };
+    const body = (req.body ?? {}) as {
+      cleanup?: boolean;
+      deleteAfter?: boolean;
+      autoCommit?: boolean;
+      commitMessage?: string;
+    };
     const resolved = await caseRepository(req, reply, name);
     if (!resolved.ok) return resolved.fail;
     const listed = await listCaseWorktrees(resolved.repo, { git: deps.git });
@@ -372,12 +377,41 @@ export function registerWorktreeRoutes(
     if (inUse) return failWith(reply, ApiErrorCode.OPERATION_FAILED, 'Stop live sessions in this worktree first.');
     try {
       const wtDirty = (await execGit('git', ['-C', target.path, 'status', '--porcelain'])).stdout.trim();
+      let autoCommitted = false;
       if (wtDirty) {
-        return failWith(
-          reply,
-          ApiErrorCode.OPERATION_FAILED,
-          'Worktree has uncommitted changes; commit or discard them before merging.'
-        );
+        if (!body.autoCommit) {
+          return failWith(
+            reply,
+            ApiErrorCode.OPERATION_FAILED,
+            'Worktree has uncommitted changes; commit or discard them before merging.'
+          );
+        }
+        await execGit('git', ['-C', target.path, 'add', '-A']);
+        const msg =
+          typeof body.commitMessage === 'string' && body.commitMessage.trim()
+            ? body.commitMessage.trim()
+            : `chore(${worktree}): commit worktree changes before merge`;
+        try {
+          await execGit('git', ['-C', target.path, 'commit', '-m', msg]);
+        } catch (commitErr) {
+          const text = commitErr instanceof Error ? commitErr.message : String(commitErr);
+          if (/author identity unknown|please tell me who you are/i.test(text)) {
+            await execGit('git', [
+              '-C',
+              target.path,
+              '-c',
+              'user.name=Conclave',
+              '-c',
+              'user.email=conclave@local',
+              'commit',
+              '-m',
+              msg,
+            ]);
+          } else {
+            throw commitErr;
+          }
+        }
+        autoCommitted = true;
       }
       const mainDirty = (await execGit('git', ['-C', resolved.repo.repoRoot, 'status', '--porcelain'])).stdout.trim();
       if (mainDirty) {
@@ -390,8 +424,9 @@ export function registerWorktreeRoutes(
       const merged = await execGit('git', ['-C', resolved.repo.repoRoot, 'merge', '--no-edit', target.branch], {
         timeout: 15_000,
       });
+      const shouldCleanup = Boolean(body.cleanup ?? body.deleteAfter);
       let cleaned = false;
-      if (body.cleanup) {
+      if (shouldCleanup) {
         const rem = await removeCaseWorktree(
           resolved.repo,
           { name: worktree, deleteBranch: true, isInUse: () => false },
@@ -401,7 +436,7 @@ export function registerWorktreeRoutes(
       }
       return {
         success: true,
-        data: { branch: target.branch, output: merged.stdout.trim(), cleaned },
+        data: { branch: target.branch, output: merged.stdout.trim(), cleaned, autoCommitted },
       };
     } catch (err) {
       await execGit('git', ['-C', resolved.repo.repoRoot, 'merge', '--abort']).catch(() => undefined);
