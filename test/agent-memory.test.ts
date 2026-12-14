@@ -199,5 +199,10 @@ describe('snapshot', () => {
     expect(lost.writes).toEqual([`${firstPromptText('S', 'TASK')}\r`, '\x1b', `${firstPromptText('S', 'TASK')}\r`]);
     const landed = await run(() => 'working on TASK');
     expect(landed).toEqual({ result: 'typed', writes: [`${firstPromptText('S', 'TASK')}\r`] });
+
+    // Codex v0.177+ startup splash cleared onto an empty idle composer placeholder: must retype!
+    const emptyCodex = await run(() => 'OpenAI Codex (v0.177.3)\n› Ask Codex to do anything\n  GPT-6.2-Sol medium');
+    expect(emptyCodex.result).toBe('retyped');
+    expect(emptyCodex.writes).toEqual([`${firstPromptText('S', 'TASK')}\r`, `${firstPromptText('S', 'TASK')}\r`]);
   });
 });

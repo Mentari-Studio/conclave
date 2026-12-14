@@ -72,12 +72,20 @@ const STABLE_POLLS = 6; // 3 s without new output
 const LANDED_CHECK_MS = 8000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+const EMPTY_IDLE_COMPOSER_RE = /^[ \t]*[›❯>][ \t]*(?:Ask Codex to do anything|Type your message|Ask anything)[ \t]*$/m;
+
+function isEmptyIdleComposerScreen(screen: string): boolean {
+  if (!screen || /[Ee]sc to interrupt/.test(screen)) return false;
+  return EMPTY_IDLE_COMPOSER_RE.test(screen);
+}
+
 /**
  * Fire-and-forget first-prompt delivery for CLIs without file delivery. Waits for the CLI's own
  * `composerReadyMark`, then sends one paste + Enter (never for a shell: refused, see below). A screen that is
- * exactly unchanged LANDED_CHECK_MS later received nothing (live: agy's one-time announcement banner
- * took the paste); then a banner is dismissed and the prompt typed once more. A screen that changed
- * at all counts as delivered, so a CLI that took the prompt is never given it twice.
+ * exactly unchanged LANDED_CHECK_MS later — OR transitioned from a startup banner onto an empty idle
+ * composer placeholder (e.g. Codex v0.177+ update splash -> `› Ask Codex to do anything`) — received nothing;
+ * then a banner is dismissed and the prompt typed once more. A screen that changed into actual work
+ * counts as delivered, so a CLI that took the prompt is never given it twice.
  */
 export function deliverSnapshotIfNeeded(
   mode: string,
@@ -127,7 +135,7 @@ export function deliverSnapshotIfNeeded(
       const again = getTarget();
       if (!again) return 'gone';
       const after = again.paneScreenText?.() ?? null;
-      if (after !== before) return 'typed';
+      if (after !== before && !isEmptyIdleComposerScreen(after ?? '')) return 'typed';
       console.warn(`[agents] first prompt did not land on ${mode}; typing it again`);
       if (/esc to dismiss/i.test(after ?? '')) {
         await again.writeViaMux('\x1b');
