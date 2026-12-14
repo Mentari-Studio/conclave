@@ -66,14 +66,15 @@ export interface SnapshotTarget {
 }
 
 const READY_POLL_MS = 500;
-const READY_MAX_POLLS = 120; // 60 s
+const READY_MAX_POLLS = 120; // 60 s for buffer-stability fallback
+const READY_MARK_MAX_POLLS = 540; // 270 s when waiting for an explicit composerReadyMark (e.g. cold OpenCode worktree boot)
 const READY_SETTLE_MS = 1500;
 const STABLE_POLLS = 6; // 3 s without new output
 const LANDED_CHECK_MS = 8000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 const EMPTY_IDLE_COMPOSER_RE =
-  /^[ \t]*[›❯>][ \t]*(?:Ask Codex to do anything|Type your message|Ask anything|(?:Auto|Plan|Ask) mode:.*)[ \t]*$/m;
+  /^[ \t]*(?:[›❯>][ \t]*(?:Ask Codex to do anything|Type your message|Ask anything|(?:Auto|Plan|Ask) mode:.*)|┃[ \t]*Ask anything[….]*.*)[ \t]*$/m;
 
 function isEmptyIdleComposerScreen(screen: string): boolean {
   if (!screen || /[Ee]sc to interrupt/.test(screen)) return false;
@@ -108,7 +109,8 @@ export function deliverSnapshotIfNeeded(
       // painting: a non-empty buffer unchanged for STABLE_POLLS polls.
       let last = '';
       let stable = 0;
-      for (let i = 0; i < READY_MAX_POLLS; i++) {
+      const maxPolls = mark ? READY_MARK_MAX_POLLS : READY_MAX_POLLS;
+      for (let i = 0; i < maxPolls; i++) {
         await wait(READY_POLL_MS);
         const t = getTarget();
         if (!t) return 'gone';
