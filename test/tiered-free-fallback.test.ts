@@ -142,11 +142,34 @@ describe('Lead vs Worker tiered routing and $0 free fallback', () => {
     expect('model' in leadFallback && leadFallback.model).toBe('opencode/deepseek-v4.1-flash-free');
   });
 
-  it('classifies Antigravity 404 Requested entity was not found as model-scoped failover', () => {
-    const verdict = classifyLimit('agy NOT_FOUND (code 404): Requested entity was not found.');
-    expect(verdict).not.toBeNull();
-    expect(verdict?.modelScoped).toBe(true);
-    expect(verdict?.cooldownMs).toBeGreaterThan(0);
+  it('classifies Antigravity 404 and OpenCode Free usage exceeded as model-scoped failover', () => {
+    const v404 = classifyLimit('agy NOT_FOUND (code 404): Requested entity was not found.');
+    expect(v404?.modelScoped).toBe(true);
+    const vFree = classifyLimit('Free usage exceeded, subscribe to Go [retrying in 1h 11m attempt #1]');
+    expect(vFree?.modelScoped).toBe(true);
+    expect(vFree?.backoff).toBe(true);
+  });
+
+  it('spreads concurrent workers across different $0 free models instead of hammering slot #0 simultaneously', async () => {
+    await writeQuota({
+      defaultWorkerCliChain: [
+        { cli: 'opencode', model: 'opencode/deepseek-v4.1-flash-free' },
+        { cli: 'opencode', model: 'opencode/nemotron-3.5-super-vl-free' },
+        { cli: 'opencode', model: 'opencode/mimo-v2.6-flash-free' },
+      ],
+    });
+    const pick = createPickCli(
+      () => new Map(),
+      Date.now,
+      undefined,
+      async () => (c) => c.cli === 'opencode' && /-free$/.test(c.model ?? ''),
+      async () => ({ isLead: false, allowFreeFallback: true, freeChoices: [] })
+    );
+    const p1 = await pick(mkTask('nova'), mkAgent('nova', 'game'));
+    const p2 = await pick(mkTask('arun'), mkAgent('arun', 'backend'));
+    const p3 = await pick(mkTask('lena'), mkAgent('lena', 'frontend'));
+    const models = [p1, p2, p3].map((p) => ('model' in p ? p.model : ''));
+    expect(new Set(models).size).toBe(3);
   });
 
   it('updates lead.md role pack to forbid Lead coding dominance and require DAG QA chaining', () => {

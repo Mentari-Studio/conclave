@@ -114,7 +114,7 @@ export function createPickCli(
   /** Role-aware tier & free-fallback resolver (Lead flagship vs Worker fast/free + free tail). */
   tierContext?: TierContextResolver
 ) {
-  const turns = new Map<string, number>();
+  let poolTurn = 0;
   // exhausted: every entry was tried (none waits on a bench, quota or free mode), so holding cannot help.
   return async (task: Task, agent: AgentProfile): Promise<CliChoice | { hold: string; exhausted?: boolean }> => {
     const tried = new Set(task.triedClis ?? []);
@@ -122,7 +122,7 @@ export function createPickCli(
     const limit = await choiceLimit?.(task, agent);
     const inPool = await pool?.();
     const tier = await tierContext?.(task, agent);
-    const turn = turns.get(agent.id) ?? 0;
+    const turn = poolTurn;
     const freeFallbackTail =
       quota.autoAppendFreeFallback !== false && tier?.allowFreeFallback && tier.freeChoices.length
         ? tier.freeChoices
@@ -149,7 +149,7 @@ export function createPickCli(
         sourceBlocked(src, readings(), quota, now()) ??
         (key !== src ? sourceBlocked(key, readings(), quota, now()) : undefined);
       if (!blocked) {
-        if (inPool?.(c)) turns.set(agent.id, turn + 1);
+        if (inPool?.(c)) poolTurn += 1;
         return why.length ? { ...c, skipped: why.join('; ').slice(0, 400) } : c;
       }
       why.push(blocked);
