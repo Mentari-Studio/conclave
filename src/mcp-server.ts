@@ -1213,8 +1213,21 @@ const AGENT_TOOL_DEFINITIONS: ToolDefinition[] = [
 ];
 
 /** Run modes start_session offers: every enabled registry entry, in registry order. */
+export const SESSION_TOOL_NAMES: readonly string[] = [
+  'list_sessions',
+  'start_session',
+  'send_prompt',
+  'wait_for_session',
+  'read_output',
+  'interrupt_session',
+  'delete_session',
+];
+
 /** The agent tools' names (a CLI's allow list for the conclave server is seeded from these). */
 export const AGENT_TOOL_NAMES: readonly string[] = AGENT_TOOL_DEFINITIONS.map((t) => t.name);
+
+/** Every Conclave MCP tool name (session control + agent tools) for CLI allow-list registration. */
+export const ALL_CONCLAVE_MCP_TOOL_NAMES: readonly string[] = [...SESSION_TOOL_NAMES, ...AGENT_TOOL_NAMES];
 
 export function registryModes(): string[] {
   return listClis()

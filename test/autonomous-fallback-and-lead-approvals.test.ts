@@ -41,15 +41,22 @@ describe('Autonomous fallback & Lead-first approvals', () => {
     expect(verdict?.reason.toLowerCase()).toContain('usage limit');
   });
 
-  it('enables autonomous approval bypass for Codex agent launches unless strict mode is set', () => {
+  it('enables autonomous approval bypass for Codex and Antigravity agent launches unless strict mode is set', () => {
     const normal = agentLaunchPayload('codex', 'gpt-6.2-sol');
     expect(normal).toEqual({
       codexConfig: { model: 'gpt-6.2-sol', dangerouslyBypassApprovals: true },
     });
 
+    const agyNormal = agentLaunchPayload('antigravity', 'gemini-4-neon-high');
+    expect(agyNormal).toEqual({
+      antigravityConfig: { model: 'gemini-4-neon-high', dangerouslySkipPermissions: true },
+    });
+
     process.env.CONCLAVE_AGENT_CODEX_SANDBOX = 'strict';
     const strict = agentLaunchPayload('codex', 'gpt-6.2-sol');
     expect(strict).toEqual({ codexConfig: { model: 'gpt-6.2-sol' } });
+    const agyStrict = agentLaunchPayload('antigravity', 'gemini-4-neon-high');
+    expect(agyStrict).toEqual({ antigravityConfig: { model: 'gemini-4-neon-high' } });
   });
 
   it('routes technical worker decisions to Workspace Lead first and supports escalation to human', async () => {

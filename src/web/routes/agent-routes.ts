@@ -106,9 +106,14 @@ export function modelPayload(mode: string, model: string | undefined): Record<st
  */
 export function agentLaunchPayload(mode: string, model: string | undefined): Record<string, unknown> {
   const base = modelPayload(mode, model);
-  if (mode === 'codex' && process.env.CONCLAVE_AGENT_CODEX_SANDBOX !== 'strict') {
+  if (process.env.CONCLAVE_AGENT_CODEX_SANDBOX === 'strict') return base;
+  if (mode === 'codex') {
     const existing = (base.codexConfig as Record<string, unknown> | undefined) ?? {};
     return { ...base, codexConfig: { ...existing, dangerouslyBypassApprovals: true } };
+  }
+  if (mode === 'antigravity') {
+    const existing = (base.antigravityConfig as Record<string, unknown> | undefined) ?? {};
+    return { ...base, antigravityConfig: { ...existing, dangerouslySkipPermissions: true } };
   }
   return base;
 }

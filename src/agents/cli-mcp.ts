@@ -12,7 +12,7 @@ import { getCli } from '../config/cli-registry/index.js';
 import { AgentStoreError } from './agent-store.js';
 import { binaryFor, runHeadless } from './review.js';
 import { agentMcpServer } from './snapshot.js';
-import { AGENT_TOOL_NAMES } from '../mcp-server.js';
+import { ALL_CONCLAVE_MCP_TOOL_NAMES } from '../mcp-server.js';
 import { writeFileAtomic } from './agent-store.js';
 
 export const AGENT_MCP_NAME = 'conclave';
@@ -47,7 +47,9 @@ export async function cliMcpRegistered(mode: string): Promise<boolean> {
 
 /** `settings` with the conclave tools added to (on) or removed from (off) `permissions.allow`; other entries kept. */
 export function withAgentAllow(settings: Record<string, unknown>, entry: string, on: boolean): Record<string, unknown> {
-  const ours = AGENT_TOOL_NAMES.map((t) => entry.replaceAll('{server}', AGENT_MCP_NAME).replaceAll('{tool}', t));
+  const ours = ALL_CONCLAVE_MCP_TOOL_NAMES.map((t) =>
+    entry.replaceAll('{server}', AGENT_MCP_NAME).replaceAll('{tool}', t)
+  );
   const perms = (
     settings.permissions && typeof settings.permissions === 'object' ? settings.permissions : {}
   ) as Record<string, unknown>;
