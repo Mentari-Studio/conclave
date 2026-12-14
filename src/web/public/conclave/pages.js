@@ -3132,12 +3132,22 @@ function GlobalPriorityCard({ agents }) {
         { method: 'PUT', body: { defaultCliChain: cleaned } },
         'Could not save global fallback priority.'
       );
+      const primary = cleaned[0];
       await Promise.all(
-        agents.map((ag) => actionRequest(`api/agents/${enc(ag.id)}`, { method: 'PATCH', body: { cliChain: [] } }))
+        agents.map((ag) =>
+          actionRequest(`api/agents/${enc(ag.id)}`, {
+            method: 'PATCH',
+            body: {
+              preferredCli: primary.cli,
+              ...(primary.model ? { preferredModel: primary.model } : {}),
+              cliChain: [],
+            },
+          })
+        )
       );
       setDraft(null);
       await reloadQuota();
-      return `All ${agents.length} agents now follow the global priority order.`;
+      return `All ${agents.length} agents now follow the global priority order (${primary.endpoint || primary.cli}).`;
     });
   };
 

@@ -8,7 +8,7 @@
 
 import { FastifyInstance } from 'fastify';
 import { existsSync, lstatSync, mkdirSync, writeFileSync, readdirSync, readFileSync, createReadStream } from 'node:fs';
-import { exec } from 'node:child_process';
+import { exec, execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import { join, resolve, basename, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -566,6 +566,7 @@ export function registerCaseRoutes(
       made.push(join(casePath, 'CLAUDE.md'));
       made.push(join(casePath, '.claude')); // before the write, so a half-written one is undone too
       await writeHooksConfig(casePath);
+      initCaseGitRepo(casePath);
 
       // The check above ran before the scaffold; a case linked since then wins and this call is undone.
       await mutateLinkedCases((current) => {
@@ -589,6 +590,44 @@ export function registerCaseRoutes(
       }
       reply.code(500);
       return createErrorResponse(ApiErrorCode.OPERATION_FAILED, getErrorMessage(err));
+    }
+  }
+
+  /**
+   * Initialize a clean Git repository on newly created case folders (best-effort) so Codex
+   * workspace-write sandbox, Orca Parallel Git Worktrees, and Monaco Git Diff work from second zero.
+   */
+  function initCaseGitRepo(casePath: string): void {
+    if (!isGitAvailable() || existsSync(join(casePath, '.git'))) return;
+    try {
+      // Skip if the chosen folder is already inside an enclosing Git repository.
+      execFileSync('git', ['rev-parse', '--is-inside-work-tree'], {
+        cwd: casePath,
+        stdio: 'ignore',
+        timeout: 3_000,
+      });
+      return;
+    } catch {
+      /* not inside a git repo — proceed with git init */
+    }
+    try {
+      try {
+        execFileSync('git', ['init', '-b', 'main'], { cwd: casePath, stdio: 'ignore', timeout: 5_000 });
+      } catch {
+        execFileSync('git', ['init'], { cwd: casePath, stdio: 'ignore', timeout: 5_000 });
+      }
+      const gitignorePath = join(casePath, '.gitignore');
+      if (!existsSync(gitignorePath)) {
+        writeFileSync(gitignorePath, '.claude/worktrees/\n.conclave/\nnode_modules/\n', 'utf-8');
+      }
+      execFileSync('git', ['add', 'CLAUDE.md', '.gitignore'], { cwd: casePath, stdio: 'ignore', timeout: 5_000 });
+      execFileSync(
+        'git',
+        ['-c', 'user.name=Conclave', '-c', 'user.email=conclave@local', 'commit', '-m', 'chore: initialize workspace'],
+        { cwd: casePath, stdio: 'ignore', timeout: 5_000 }
+      );
+    } catch {
+      /* non-fatal if git config/commit fails in minimal environments */
     }
   }
 
@@ -623,6 +662,9 @@ export function registerCaseRoutes(
 
       // Write .claude/settings.local.json with hooks for desktop notifications
       await writeHooksConfig(casePath);
+
+      // Initialize a clean git repository so Codex sandbox, worktrees, and Git Diff work immediately.
+      initCaseGitRepo(casePath);
 
       ctx.broadcast(SseEvent.CaseCreated, { name, path: casePath });
 
