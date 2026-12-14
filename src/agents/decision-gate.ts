@@ -12,6 +12,8 @@ import { getDataDir } from '../config/instance.js';
 import { AgentStoreError, serialized, writeFileAtomic } from './agent-store.js';
 
 export type DecisionStatus = 'pending' | 'answered' | 'dismissed';
+export type DecisionScope = 'technical' | 'product' | 'destructive';
+export type DecisionApprover = 'lead' | 'human';
 
 export interface DecisionItem {
   id: string;
@@ -23,6 +25,10 @@ export interface DecisionItem {
   thread?: string;
   question: string;
   options: string[];
+  scope: DecisionScope;
+  approver: DecisionApprover;
+  leadAgentId?: string;
+  escalationReason?: string;
   status: DecisionStatus;
   answer?: string;
   answeredBy?: string;
@@ -56,11 +62,16 @@ async function writeStore(items: DecisionItem[]): Promise<void> {
 export async function listDecisions(filter?: {
   status?: DecisionStatus;
   workspaceId?: string;
+  approver?: DecisionApprover;
+  leadAgentId?: string;
 }): Promise<DecisionItem[]> {
   const all = await readStore();
   return all.filter((item) => {
+    const effApprover: DecisionApprover = item.approver ?? 'human';
     if (filter?.status && item.status !== filter.status) return false;
     if (filter?.workspaceId && item.workspaceId !== filter.workspaceId) return false;
+    if (filter?.approver && effApprover !== filter.approver) return false;
+    if (filter?.leadAgentId && item.leadAgentId !== filter.leadAgentId) return false;
     return true;
   });
 }
@@ -78,6 +89,9 @@ export async function createDecision(input: {
   thread?: string;
   question: string;
   options?: string[];
+  scope?: DecisionScope;
+  approver?: DecisionApprover;
+  leadAgentId?: string;
 }): Promise<DecisionItem> {
   const question = input.question.trim().slice(0, 2000);
   if (!question) throw new AgentStoreError('Question cannot be empty', 'invalid');
@@ -85,6 +99,8 @@ export async function createDecision(input: {
     .map((o) => o.trim().slice(0, 200))
     .filter(Boolean)
     .slice(0, 8);
+  const scope: DecisionScope = input.scope ?? 'product';
+  const approver: DecisionApprover = input.approver ?? 'human';
   return serialized(async () => {
     const items = await readStore();
     const item: DecisionItem = {
@@ -97,11 +113,33 @@ export async function createDecision(input: {
       ...(input.thread ? { thread: input.thread } : {}),
       question,
       options,
+      scope,
+      approver,
+      ...(input.leadAgentId ? { leadAgentId: input.leadAgentId } : {}),
       status: 'pending',
       createdAt: Date.now(),
     };
     await writeStore([item, ...items]);
     return item;
+  });
+}
+
+/** Escalate a Lead-assigned pending decision up to the human user. */
+export async function escalateDecision(id: string, reason?: string): Promise<DecisionItem> {
+  return serialized(async () => {
+    const items = await readStore();
+    const idx = items.findIndex((d) => d.id === id);
+    if (idx < 0) throw new AgentStoreError(`Decision "${id}" not found`, 'not_found');
+    if (items[idx].status !== 'pending')
+      throw new AgentStoreError(`Decision "${id}" already ${items[idx].status}`, 'conflict');
+    const updated: DecisionItem = {
+      ...items[idx],
+      approver: 'human',
+      ...(reason?.trim() ? { escalationReason: reason.trim().slice(0, 600) } : {}),
+    };
+    items[idx] = updated;
+    await writeStore(items);
+    return updated;
   });
 }
 

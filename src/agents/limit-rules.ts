@@ -73,16 +73,19 @@ const HTTP_429_RE = /(?:http|status|error|code)[:\s(]*429\b|\b429\b/i;
 
 /** Pure: the first rule the screen tail matches, or null. */
 export function classifyLimit(text: string): LimitVerdict | null {
-  const lower = text.toLowerCase();
+  // Normalize smart/curly apostrophes (e.g. Codex prints "You’ve hit your usage limit")
+  // so ASCII rule strings match reliably across terminal TUIs.
+  const normalized = text.replace(/[\u2018\u2019]/g, "'");
+  const lower = normalized.toLowerCase();
   for (const r of LIMIT_RULES) {
     const at = lower.indexOf(r.text);
     if (at < 0) continue;
     const { text: _t, ...rest } = r;
-    return { reason: text.slice(at, at + 120).split('\n')[0], ...rest };
+    return { reason: normalized.slice(at, at + 120).split('\n')[0], ...rest };
   }
-  const m429 = HTTP_429_RE.exec(text);
+  const m429 = HTTP_429_RE.exec(normalized);
   if (m429) {
-    return { reason: text.slice(m429.index, m429.index + 120).split('\n')[0], backoff: true };
+    return { reason: normalized.slice(m429.index, m429.index + 120).split('\n')[0], backoff: true };
   }
   return null;
 }

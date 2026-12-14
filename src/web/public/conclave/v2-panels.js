@@ -82,7 +82,12 @@ function DecisionGatesModal({ items, drafts, setDrafts, action, respond, dismiss
           const draft = drafts[d.id] ?? '';
           return html`<li key=${d.id} class="panel stack">
             <div class="pg-row-between">
-              <strong>${d.agentName}</strong>
+              <div class="pg-actions">
+                <strong>${d.agentName}</strong>
+                ${d.approver === 'lead'
+                  ? html`<span class="badge">Routed to Lead${d.leadAgentId ? ` (${d.leadAgentId})` : ''}</span>`
+                  : html`<span class="badge">Needs you</span>`}
+              </div>
               <span class="meta">${new Date(d.createdAt).toLocaleTimeString()}</span>
             </div>
             <p>${d.question}</p>

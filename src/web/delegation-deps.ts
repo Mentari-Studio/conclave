@@ -43,7 +43,7 @@ import { getDataDir } from '../config/instance.js';
 import { readCustomModelHosts } from '../custom-model-hosts.js';
 import { detectUsageLimitPause } from '../usage-limit-patterns.js';
 import { getLatestPlanUsage, setLatestPlanUsage } from './plan-usage-latest.js';
-import { modelPayload } from './routes/agent-routes.js';
+import { agentLaunchPayload } from './routes/agent-routes.js';
 import { SseEvent } from './sse-events.js';
 import { internalHeader } from './conclave-auth.js';
 
@@ -235,10 +235,21 @@ export function createConclaveRuntime(app: FastifyInstance, ctx: Ctx): { deps: D
       let worktreePath: string | undefined;
       if (task.worktree) {
         if (!task.caseName) throw new Error('a worktree task needs a case');
-        const wt = (await post(`/api/cases/${encodeURIComponent(task.caseName)}/worktrees`, { name: task.id })) as {
-          worktree?: { path?: string };
-        };
-        worktreePath = wt.worktree?.path;
+        const wtUrl = `/api/cases/${encodeURIComponent(task.caseName)}/worktrees`;
+        // On quota/crash fallback retry, the task's worktree already exists with partial work.
+        // Reuse it seamlessly instead of failing with "A worktree named ... already exists".
+        const listed = (await call('GET', wtUrl).catch(() => null))?.data as
+          | { worktrees?: Array<{ managed?: boolean; name?: string; path?: string }> }
+          | undefined;
+        const existing = listed?.worktrees?.find((w) => w.managed && w.name === task.id && w.path);
+        if (existing?.path) {
+          worktreePath = existing.path;
+        } else {
+          const wt = (await post(wtUrl, { name: task.id })) as {
+            worktree?: { path?: string };
+          };
+          worktreePath = wt.worktree?.path;
+        }
       }
       const data = await post('/api/quick-start', {
         agentId: agent.id,
@@ -249,6 +260,9 @@ export function createConclaveRuntime(app: FastifyInstance, ctx: Ctx): { deps: D
         agentFirstPrompt: firstPrompt,
         ...(choice.endpoint
           ? {
+              ...(choice.cli === 'codex' && process.env.CONCLAVE_AGENT_CODEX_SANDBOX !== 'strict'
+                ? { codexConfig: { dangerouslyBypassApprovals: true } }
+                : {}),
               customModel: {
                 endpointId: choice.endpoint,
                 modelId: choice.model,
@@ -256,7 +270,7 @@ export function createConclaveRuntime(app: FastifyInstance, ctx: Ctx): { deps: D
                 confirmedContext: true,
               },
             }
-          : modelPayload(choice.cli, choice.model)),
+          : agentLaunchPayload(choice.cli, choice.model)),
       });
       const sessionId = data.sessionId;
       if (typeof sessionId !== 'string') throw new Error('quick-start returned no session');
@@ -347,8 +361,14 @@ export function createConclaveRuntime(app: FastifyInstance, ctx: Ctx): { deps: D
       const claude = detectUsageLimitPause(text);
       if (claude)
         return { reason: claude.matched.slice(0, 200), resetAt: Math.max(claude.resetAt, Date.now() + 60_000) };
-      // shortcut: the last screen lines only, so a worker discussing rate limits is not rerouted; a per-CLI pattern is better.
-      return classifyLimit(text.trimEnd().split('\n').slice(-6).join('\n'));
+      // Inspect the last 14 non-empty lines so TUI footers/composers (e.g. Codex's 6-line
+      // composer + status bar below "You’ve hit your usage limit") do not push the limit line out.
+      const tail = text
+        .split('\n')
+        .filter((l) => l.trim().length > 0)
+        .slice(-14)
+        .join('\n');
+      return classifyLimit(tail);
     },
     bench: async (source, until, reason) => {
       await benchSource(source, until, reason);

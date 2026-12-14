@@ -97,6 +97,22 @@ export function modelPayload(mode: string, model: string | undefined): Record<st
   throw new AgentStoreError(`"${mode}" takes no model choice`, 'invalid');
 }
 
+/**
+ * Quick-start launch config for persistent/delegated Conclave agents.
+ * Mirrors Claude's autonomous default (`dangerously-skip-permissions`) for Codex agents so
+ * background workers and Leads do not stall indefinitely on hidden terminal approval prompts
+ * (`git add`, `git commit`, local test servers). Multi-user permission clamping in
+ * session-routes.ts still applies downstream; set `CONCLAVE_AGENT_CODEX_SANDBOX=strict` to opt out.
+ */
+export function agentLaunchPayload(mode: string, model: string | undefined): Record<string, unknown> {
+  const base = modelPayload(mode, model);
+  if (mode === 'codex' && process.env.CONCLAVE_AGENT_CODEX_SANDBOX !== 'strict') {
+    const existing = (base.codexConfig as Record<string, unknown> | undefined) ?? {};
+    return { ...base, codexConfig: { ...existing, dangerouslyBypassApprovals: true } };
+  }
+  return base;
+}
+
 const StartSchema = z
   .object({
     caseName: z

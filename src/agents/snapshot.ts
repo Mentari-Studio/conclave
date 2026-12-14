@@ -152,7 +152,16 @@ export async function buildSnapshotWithMetrics({
     'canvas_render/read_events',
     'browser_navigate/snapshot/click/type/screenshot/eval',
     'ask_user',
-    ...(orgItems.length ? ['list_agents', 'delegate_task', 'task_status/result', 'accept_task/reject_task'] : []),
+    ...(orgItems.length
+      ? [
+          'list_agents',
+          'delegate_task',
+          'task_status/result',
+          'accept_task/reject_task',
+          'resolve_decision',
+          'escalate_decision',
+        ]
+      : []),
     ...(agent.permissions?.assistant ? ['workspaces_overview', 'workspaces_search', 'reminder'] : []),
   ];
   const header =

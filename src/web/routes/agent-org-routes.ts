@@ -65,6 +65,7 @@ import {
   answerDecision,
   createDecision,
   dismissDecision,
+  escalateDecision,
   getDecision,
   listDecisions,
 } from '../../agents/decision-gate.js';
@@ -104,7 +105,8 @@ export function registerAgentOrgRoutes(
   app: FastifyInstance,
   deps: DelegationDeps,
   monitor?: UsageMonitor,
-  broadcast?: (event: string, data: unknown) => void
+  broadcast?: (event: string, data: unknown) => void,
+  notifyLead?: (workspaceId: string, leadAgentId: string, prompt: string) => Promise<void>
 ): void {
   if (!process.env.VITEST) {
     const timer = setInterval(() => void tick(deps).catch(() => {}), 15_000);
@@ -415,14 +417,31 @@ export function registerAgentOrgRoutes(
     }
   });
 
-  // Blocking human decision gates (`ask_user` MCP tool + Activity/Thread UI).
+  // Blocking decision gates (`ask_user` MCP tool + Lead-first routing + Activity/Thread UI).
   app.get('/api/decisions', async (req, reply) => {
     if (!agentGate(req, reply)) return;
     try {
-      const q = (req.query ?? {}) as { status?: string; workspaceId?: string };
+      const q = (req.query ?? {}) as { status?: string; workspaceId?: string; approver?: string };
       const status =
         q.status === 'pending' || q.status === 'answered' || q.status === 'dismissed' ? q.status : undefined;
-      return { success: true, data: await listDecisions({ status, workspaceId: q.workspaceId }) };
+      const approver = q.approver === 'lead' || q.approver === 'human' ? q.approver : undefined;
+      return { success: true, data: await listDecisions({ status, workspaceId: q.workspaceId, approver }) };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.get('/api/agents/self/decisions', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      const who = await asker(req);
+      const q = (req.query ?? {}) as { status?: string };
+      const status =
+        q.status === 'pending' || q.status === 'answered' || q.status === 'dismissed' ? q.status : 'pending';
+      return {
+        success: true,
+        data: await listDecisions({ status, approver: 'lead', leadAgentId: who.id }),
+      };
     } catch (err) {
       return agentErrorReply(reply, err);
     }
@@ -437,42 +456,116 @@ export function registerAgentOrgRoutes(
         .object({
           question: z.string().trim().min(1).max(2000),
           options: z.array(z.string().trim().min(1).max(200)).max(8).optional(),
+          scope: z.enum(['technical', 'product', 'destructive']).optional(),
         })
         .strict()
         .parse(req.body ?? {});
       const agent = who.id !== ORG_ROOT ? await getAgent(who.id) : undefined;
       let origin = chatTurnOrigin(who.sessionId);
+      const workspaces = await listWorkspaces();
       if (!origin) {
         const workerTask = (await listTasks()).find((t) => t.workerSessionId === who.sessionId);
         if (workerTask?.origin) {
           origin = workerTask.origin;
         } else if (workerTask?.caseName) {
-          const ws = (await listWorkspaces()).find((w) => w.caseName === workerTask.caseName);
+          const ws = workspaces.find((w) => w.caseName === workerTask.caseName);
           if (ws) origin = { workspace: ws.id, channel: 'tasks', thread: workerTask.id };
         }
       }
+      const ws = workspaces.find((w) => w.id === origin?.workspace || (who.caseName && w.caseName === who.caseName));
+      const isWorkerUnderLead = Boolean(ws?.lead && who.id !== ORG_ROOT && who.id !== ws.lead);
+      const scope = b.scope ?? (isWorkerUnderLead ? 'technical' : 'product');
+      // Route technical worker decisions to the Workspace Lead first; only product/destructive
+      // decisions (or questions from the Lead herself) interrupt the human in "Needs your approval".
+      const approver = isWorkerUnderLead && scope === 'technical' ? 'lead' : 'human';
+      const leadAgentId = approver === 'lead' ? ws?.lead : undefined;
       const item = await createDecision({
         sessionId: who.sessionId,
         agentId: agent?.id,
         agentName: agent?.name ?? who.id,
-        workspaceId: origin?.workspace,
+        workspaceId: origin?.workspace ?? ws?.id,
         channel: origin?.channel,
         thread: origin?.thread,
         question: b.question,
         options: b.options,
+        scope,
+        approver,
+        leadAgentId,
       });
+      if (approver === 'lead' && ws?.id && leadAgentId && notifyLead) {
+        const optsText = item.options.length ? ` Options: ${item.options.join(' | ')}.` : '';
+        const leadPrompt =
+          `[Conclave · Worker Decision (${item.id})] ${item.agentName} needs a technical approval: "${item.question}".${optsText} ` +
+          `Use resolve_decision(decision_id="${item.id}", answer="...") to unblock them directly, or call escalate_decision(decision_id="${item.id}", reason="...") if the human user must decide.`;
+        void notifyLead(ws.id, leadAgentId, leadPrompt).catch(() => undefined);
+      } else {
+        broadcast?.(SseEvent.ApprovalPending, {
+          item: {
+            id: item.id,
+            kind: 'question',
+            sessionId: item.sessionId,
+            sessionName: item.agentName,
+            message: item.question,
+            options: item.options.map((label, idx) => ({ n: idx + 1, label })),
+            createdAt: item.createdAt,
+          },
+        });
+      }
+      reply.code(201);
+      return { success: true, data: item };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.post<{ Params: { id: string } }>('/api/agents/self/decisions/:id/resolve', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      const who = await asker(req);
+      const existing = await getDecision(req.params.id);
+      if (!existing) throw new AgentStoreError(`Decision "${req.params.id}" not found`, 'not_found');
+      if (who.id !== ORG_ROOT && existing.leadAgentId !== who.id) {
+        throw new AgentStoreError('Only the assigned workspace lead or human may resolve this decision', 'forbidden');
+      }
+      const { answer } = z
+        .object({ answer: z.string().trim().min(1).max(4000) })
+        .strict()
+        .parse(req.body ?? {});
+      const item = await answerDecision(req.params.id, answer, who.id === ORG_ROOT ? 'human' : `lead:${who.id}`);
+      broadcast?.(SseEvent.ApprovalResolved, { id: item.id, status: item.status });
+      return { success: true, data: item };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.post<{ Params: { id: string } }>('/api/agents/self/decisions/:id/escalate', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      const who = await asker(req);
+      const existing = await getDecision(req.params.id);
+      if (!existing) throw new AgentStoreError(`Decision "${req.params.id}" not found`, 'not_found');
+      if (who.id !== ORG_ROOT && existing.leadAgentId !== who.id) {
+        throw new AgentStoreError('Only the assigned workspace lead may escalate this decision', 'forbidden');
+      }
+      const { reason } = z
+        .object({ reason: z.string().trim().max(600).optional() })
+        .strict()
+        .parse(req.body ?? {});
+      const item = await escalateDecision(req.params.id, reason);
       broadcast?.(SseEvent.ApprovalPending, {
         item: {
           id: item.id,
           kind: 'question',
           sessionId: item.sessionId,
           sessionName: item.agentName,
-          message: item.question,
+          message: item.escalationReason
+            ? `[Escalated by Lead] ${item.question} (${item.escalationReason})`
+            : item.question,
           options: item.options.map((label, idx) => ({ n: idx + 1, label })),
           createdAt: item.createdAt,
         },
       });
-      reply.code(201);
       return { success: true, data: item };
     } catch (err) {
       return agentErrorReply(reply, err);

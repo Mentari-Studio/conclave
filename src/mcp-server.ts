@@ -1154,20 +1154,58 @@ const AGENT_TOOL_DEFINITIONS: ToolDefinition[] = [
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
-  // ── Blocking human decision gate (Orca-style ask_user) ──
+  // ── Blocking decision gates (Lead-first for worker technical choices; human for product/destructive) ──
   {
     name: 'ask_user',
-    title: 'Pause and ask the user for a decision',
+    title: 'Pause and ask the lead or user for a decision',
     description:
-      'Ask the user a blocking question (with optional multiple-choice options). Surfaces in Activity, Thread, and push notifications; waits cleanly until answered without burning tokens.',
+      'Ask a blocking decision question (with optional multiple-choice options). Technical worker questions route to the Workspace Lead first; product or destructive decisions route directly to the human user.',
     inputSchema: {
       type: 'object',
       properties: {
         question: { type: 'string', minLength: 1, maxLength: 2000 },
         options: { type: 'array', items: { type: 'string', maxLength: 200 }, maxItems: 8 },
+        scope: {
+          type: 'string',
+          enum: ['technical', 'product', 'destructive'],
+          description:
+            'technical (default for workers): routed to Workspace Lead first; product or destructive: routed directly to the human user.',
+        },
         timeout_seconds: { type: 'integer', minimum: 10, maximum: 600, description: 'Default 300 seconds.' },
       },
       required: ['question'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  },
+  {
+    name: 'resolve_decision',
+    title: 'Approve or answer a worker technical decision (Workspace Lead)',
+    description:
+      'As Workspace Lead, answer a pending technical decision requested by a teammate so they can proceed without interrupting the human user.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        decision_id: { type: 'string', minLength: 1, maxLength: 80 },
+        answer: { type: 'string', minLength: 1, maxLength: 4000 },
+      },
+      required: ['decision_id', 'answer'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  },
+  {
+    name: 'escalate_decision',
+    title: 'Escalate a worker decision to the human user (Workspace Lead)',
+    description:
+      'Escalate a pending worker decision up to the human user (Needs your approval) when only the user can decide product direction, spend, or risky changes.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        decision_id: { type: 'string', minLength: 1, maxLength: 80 },
+        reason: { type: 'string', maxLength: 600 },
+      },
+      required: ['decision_id'],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
@@ -2176,13 +2214,19 @@ export function createToolRunner(deps: ToolRunnerDeps) {
       const options = Array.isArray(args.options)
         ? args.options.filter((o): o is string => typeof o === 'string' && o.trim().length > 0).slice(0, 8)
         : undefined;
+      const scope =
+        args.scope === 'technical' || args.scope === 'product' || args.scope === 'destructive' ? args.scope : undefined;
       const timeoutMs = readInt(args, 'timeout_seconds', 300, 10, 600) * 1000;
       const created = await call(
-        { method: 'POST', path: '/api/agents/self/ask-user', body: { question, ...(options ? { options } : {}) } },
+        {
+          method: 'POST',
+          path: '/api/agents/self/ask-user',
+          body: { question, ...(options ? { options } : {}), ...(scope ? { scope } : {}) },
+        },
         signal
       );
       ensureOk(created);
-      const item = (created.json?.data ?? {}) as { id?: string };
+      const item = (created.json?.data ?? {}) as { id?: string; approver?: string };
       if (!item.id) throw new ToolError('Server did not return a decision id');
       const deadline = Date.now() + timeoutMs;
       while (Date.now() < deadline) {
@@ -2193,15 +2237,40 @@ export function createToolRunner(deps: ToolRunnerDeps) {
           signal
         );
         ensureOk(poll);
-        const cur = (poll.json?.data ?? {}) as { status?: string; answer?: string };
+        const cur = (poll.json?.data ?? {}) as { status?: string; answer?: string; answeredBy?: string };
         if (cur.status === 'answered') {
-          return structuredResult({ id: item.id, status: 'answered', answer: cur.answer ?? '' });
+          return structuredResult({
+            id: item.id,
+            status: 'answered',
+            answer: cur.answer ?? '',
+            answeredBy: cur.answeredBy ?? item.approver ?? 'human',
+          });
         }
         if (cur.status === 'dismissed') {
           return structuredResult({ id: item.id, status: 'dismissed', answer: '' });
         }
       }
-      return structuredResult({ id: item.id, status: 'timeout', note: 'User did not answer before timeout.' });
+      return structuredResult({ id: item.id, status: 'timeout', note: 'Decision timed out before being answered.' });
+    },
+    async resolve_decision(args, signal) {
+      const id = readString(args, 'decision_id', { required: true, max: 80 })!;
+      const answer = readString(args, 'answer', { required: true, max: 4000 })!;
+      return agentCall(
+        { method: 'POST', path: `/api/agents/self/decisions/${encodeURIComponent(id)}/resolve`, body: { answer } },
+        signal
+      );
+    },
+    async escalate_decision(args, signal) {
+      const id = readString(args, 'decision_id', { required: true, max: 80 })!;
+      const reason = readString(args, 'reason', { max: 600 });
+      return agentCall(
+        {
+          method: 'POST',
+          path: `/api/agents/self/decisions/${encodeURIComponent(id)}/escalate`,
+          body: reason ? { reason } : {},
+        },
+        signal
+      );
     },
   };
 

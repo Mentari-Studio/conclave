@@ -50,6 +50,7 @@ import { deleteDoc, getDoc, putDoc } from '../agents/conclave-db.js';
 import { isSensitiveFreeTierFile, sanitizeTextForFreeTier } from '../agents/free-providers.js';
 import { recallRelevantContext } from '../agents/session-index.js';
 import { redactSecrets } from '../agents/text-safety.js';
+import { benchKey, type LimitVerdict } from '../agents/limit-rules.js';
 
 export interface ChatDeps {
   threadBudgetReached?(origin: TaskOrigin): boolean;
@@ -65,6 +66,14 @@ export interface ChatDeps {
   online?(username: string): boolean;
   /** True when this agent/session runs on a free cloud tier (scrub secrets and sensitive attachments). */
   isFreeTier?(ws: Workspace, agentId: string, sessionId?: string): Promise<boolean>;
+  /** Inspects a live chat/Lead session screen for quota/rate-limit exhaustion. */
+  limitHit?(sessionId: string): (LimitVerdict & { resetAt?: number }) | null;
+  /** Returns the CLI/model/endpoint a live chat session is currently running on. */
+  sessionMeta?(sessionId: string): { cli: string; model?: string; endpoint?: string } | undefined;
+  /** Benches an exhausted source or source#model so the fallback router skips it. */
+  bench?(key: string, until: number | undefined, reason: string): Promise<unknown>;
+  /** Stops an exhausted chat session before respawning on the next fallback harness. */
+  stopSession?(sessionId: string): Promise<void>;
   now?(): number;
   sleep?(ms: number): Promise<void>;
   /** How long a queued message waits for a busy agent before it is sent anyway. */
@@ -158,6 +167,11 @@ export function createChatService(deps: ChatDeps) {
   const maxWait = deps.maxWaitMs ?? 10 * 60_000;
   const persist = deps.persistSessions !== false;
   const sessions = new Map<string, { id: string; startedAt: number; sawWork: boolean }>();
+  const lastDeliveries = new Map<
+    string,
+    { ws: Workspace; agentId: string; prompt: string; origin?: TaskOrigin; fallbacks: number }
+  >();
+  let checkingLimits = false;
   const queues = new Map<string, Promise<void>>();
   const idleWaiters = new Map<string, Set<() => void>>();
   type DiscussDelivery = { id: string; active(): boolean };
@@ -273,6 +287,7 @@ export function createChatService(deps: ChatDeps) {
       s.sawWork = false;
       s.startedAt = now();
       setSession(key, s);
+      lastDeliveries.set(key, { ws, agentId, prompt: safePrompt, origin, fallbacks: 0 });
       return;
     }
     const agent = await getAgent(agentId);
@@ -284,6 +299,92 @@ export function createChatService(deps: ChatDeps) {
     markTurn(id, mark);
     deps.trackTurn?.(id, origin, started);
     setSession(key, { id, startedAt: now(), sawWork: false });
+    lastDeliveries.set(key, { ws, agentId, prompt: safePrompt, origin, fallbacks: 0 });
+  }
+
+  /**
+   * Scans every active chat/Lead/DM agent session for quota/rate-limit exhaustion.
+   * When any agent hits a limit (e.g. Codex 5h quota or Claude limit), benches the exhausted
+   * source/model, closes the stalled session, and respawns the agent on the next harness in
+   * the Fallback Priority chain with a seamless continuation prompt.
+   */
+  async function checkLimitFallbacks(): Promise<string[]> {
+    if (!deps.limitHit || checkingLimits) return [];
+    checkingLimits = true;
+    const switched: string[] = [];
+    try {
+      const t0 = now();
+      for (const [key, entry] of [...sessions.entries()]) {
+        if (!deps.alive(entry.id)) continue;
+        const hit = deps.limitHit(entry.id);
+        if (!hit) continue;
+        const meta = deps.sessionMeta?.(entry.id);
+        const source = meta?.endpoint ?? meta?.cli ?? '';
+        const bKey = benchKey(source, meta?.model, hit.modelScoped);
+        if (bKey && !hit.requestScoped) {
+          const until = hit.resetAt ?? (hit.backoff ? undefined : t0 + (hit.cooldownMs ?? 60 * 60_000));
+          await deps.bench?.(bKey, until, hit.reason).catch(() => {});
+        }
+        await deps.stopSession?.(entry.id).catch(() => {});
+        sessions.delete(key);
+        markTurn(entry.id, undefined);
+        if (persist) {
+          try {
+            deleteDoc('chat-session', key);
+          } catch {
+            /* ignore */
+          }
+        }
+        const last = lastDeliveries.get(key);
+        if (!last || last.fallbacks >= 3) continue;
+        const agent = await getAgent(last.agentId).catch(() => undefined);
+        if (!agent) continue;
+        last.fallbacks += 1;
+        const resumePrompt =
+          `[Conclave · Automatic Quota Failover] Your previous CLI (${source || 'primary'}) hit a usage limit ` +
+          `(${hit.reason}). You have been switched to the next fallback harness automatically. ` +
+          `Inspect existing files, worktrees, and open tasks in this workspace first so you continue seamlessly ` +
+          `without duplicating completed work, then reply in the original thread.\n\n${last.prompt}`;
+        try {
+          const started = now();
+          const newId = await deps.start(last.ws, agent, resumePrompt);
+          markTurn(newId, last.origin);
+          deps.trackTurn?.(newId, last.origin, started);
+          setSession(key, { id: newId, startedAt: now(), sawWork: false });
+          switched.push(key);
+          if (last.origin?.channel) {
+            const text = `${agent.name} hit a usage limit on \`${source || 'primary'}\` (${hit.reason}) — automatically switched to fallback harness.`;
+            const notice = await appendMessage(last.ws, {
+              channel: last.origin.channel,
+              ...(last.origin.thread ? { thread: last.origin.thread } : {}),
+              author: { kind: 'system', id: 'conclave', name: 'Conclave' },
+              text,
+            }).catch(() =>
+              appendMessage(last.ws, {
+                channel: last.origin!.channel,
+                author: { kind: 'system', id: 'conclave', name: 'Conclave' },
+                text,
+              }).catch(() => undefined)
+            );
+            if (notice) deps.broadcast(last.ws, notice);
+          }
+        } catch (err) {
+          if (last.origin?.channel) {
+            const errMsg = err instanceof Error ? err.message : String(err);
+            const notice = await appendMessage(last.ws, {
+              channel: last.origin.channel,
+              ...(last.origin.thread ? { thread: last.origin.thread } : {}),
+              author: { kind: 'system', id: 'conclave', name: 'Conclave' },
+              text: `${agent.name} hit a usage limit on \`${source || 'primary'}\` and could not start a fallback harness: ${errMsg}`,
+            });
+            deps.broadcast(last.ws, notice);
+          }
+        }
+      }
+    } finally {
+      checkingLimits = false;
+    }
+    return switched;
   }
 
   /** Serialized per agent (chat and meetings share one queue); rejects when delivery fails. */
@@ -646,6 +747,9 @@ export function createChatService(deps: ChatDeps) {
 
     /** Wake any `waitIdle` waiter for `sessionId` immediately when it becomes idle. */
     notifyIdle,
+
+    /** Auto-failover any active chat/Lead/DM session that hit a CLI quota/rate limit. */
+    checkLimitFallbacks,
 
     /** Whether a person has the app open right now (false when the server cannot tell). */
     online: (username: string) => deps.online?.(username) ?? false,

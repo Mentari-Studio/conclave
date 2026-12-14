@@ -415,7 +415,7 @@ import { registerSupportRoutes } from './routes/support-routes.js';
 import { createSupportService, findRepoRoot, spawnRestartHelper } from '../agents/support.js';
 import { deliverSnapshotIfNeeded } from '../agents/agent-launch.js';
 import { appendMessage } from '../agents/chat-store.js';
-import { modelPayload } from './routes/agent-routes.js';
+import { agentLaunchPayload } from './routes/agent-routes.js';
 
 /**
  * Get or generate a self-signed TLS certificate for HTTPS.
@@ -1913,6 +1913,9 @@ export class WebServer extends EventEmitter {
             agentFirstPrompt: prompt,
             ...(viaEndpoint
               ? {
+                  ...(mode === 'codex' && process.env.CONCLAVE_AGENT_CODEX_SANDBOX !== 'strict'
+                    ? { codexConfig: { dangerouslyBypassApprovals: true } }
+                    : {}),
                   customModel: {
                     endpointId: viaEndpoint.endpoint,
                     modelId: viaEndpoint.model,
@@ -1920,7 +1923,7 @@ export class WebServer extends EventEmitter {
                     confirmedContext: true,
                   },
                 }
-              : modelPayload(mode, model)),
+              : agentLaunchPayload(mode, model)),
           });
           if (typeof data.sessionId !== 'string') throw new Error('quick-start returned no session');
           return data.sessionId;
@@ -1956,6 +1959,10 @@ export class WebServer extends EventEmitter {
           return !!s && !s.paneExit;
         },
         working: (id) => !!this.sessions.get(id)?.isWorking,
+        limitHit: rt.deps.limitHit,
+        sessionMeta: (id) => this.sessions.get(id)?.launchChoice,
+        bench: rt.deps.bench,
+        stopSession: rt.deps.stopSession,
         broadcast: (ws, message) => this.broadcast(SseEvent.ChatMessage, { workspace: ws.id, message }),
         online: (username) => this.sse.isUserConnected(username),
       });
@@ -1964,7 +1971,16 @@ export class WebServer extends EventEmitter {
         notify(task, change);
         void chat.taskChanged(task, change).catch((e) => console.warn('[chat] task thread:', e));
       };
-      registerAgentOrgRoutes(this.app, rt.deps, rt.monitor, (event, data) => this.broadcast(event, data));
+      registerAgentOrgRoutes(
+        this.app,
+        rt.deps,
+        rt.monitor,
+        (event, data) => this.broadcast(event, data),
+        async (workspaceId, leadAgentId, prompt) => {
+          const ws = (await listWorkspaces()).find((w) => w.id === workspaceId);
+          if (ws) await chat.deliver(ws, leadAgentId, prompt);
+        }
+      );
       this.chatIdleListener = (sessionId) => chat.notifyIdle(sessionId);
       registerChatRoutes(
         this.app,
@@ -1976,6 +1992,11 @@ export class WebServer extends EventEmitter {
         }
       );
       if (!this.testMode) {
+        // Watch all active chat/Lead/DM agent sessions for quota hits on the same 15s cadence
+        // as delegated task workers so ANY agent (not just delegated workers) fails over automatically.
+        this.cleanup.setInterval(() => void chat.checkLimitFallbacks().catch(() => {}), 15_000, {
+          description: 'Chat/Lead quota failover watcher',
+        });
         const sweepOrphans = async () => {
           const all = await listWorkspaces().catch(() => []);
           for (const ws of all) {
