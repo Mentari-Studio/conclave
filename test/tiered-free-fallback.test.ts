@@ -142,11 +142,11 @@ describe('Lead vs Worker tiered routing and $0 free fallback', () => {
     expect('model' in leadFallback && leadFallback.model).toBe('opencode/deepseek-v4.1-flash-free');
   });
 
-  it('classifies Antigravity 404 and OpenCode Free usage exceeded as model-scoped failover', () => {
+  it('classifies Antigravity 404 (model-scoped) and OpenCode Free usage exceeded (source-scoped) failover', () => {
     const v404 = classifyLimit('agy NOT_FOUND (code 404): Requested entity was not found.');
     expect(v404?.modelScoped).toBe(true);
     const vFree = classifyLimit('Free usage exceeded, subscribe to Go [retrying in 1h 11m attempt #1]');
-    expect(vFree?.modelScoped).toBe(true);
+    expect(vFree?.modelScoped).toBeUndefined();
     expect(vFree?.backoff).toBe(true);
   });
 

@@ -51,7 +51,7 @@ export const LIMIT_RULES: LimitRule[] = [
   // The source.
   { text: 'invalid api key', cooldownMs: 30 * MIN },
   { text: 'no credentials', cooldownMs: 30 * MIN },
-  { text: 'free usage exceeded', backoff: true, modelScoped: true },
+  { text: 'free usage exceeded', backoff: true },
   { text: 'usage limit', backoff: true },
   { text: 'rate limit', backoff: true },
   { text: 'rate_limit_exceeded', backoff: true },
