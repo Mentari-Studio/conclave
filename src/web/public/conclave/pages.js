@@ -3181,14 +3181,14 @@ function GlobalPriorityCard({ agents }) {
       <div>
         <h2 id="us-prio-h">Tiered Fallback Priority (Lead vs Workers)</h2>
         <p class="meta">
-          Keep flagship models for the <strong>Lead</strong> (architecture, review, coordination) and route
+          Keep flagship models for the <strong>Lead</strong> (architecture, review, coordination) and route${' '}
           <strong>Workers</strong> to fast, cheap, or $0 free models first so your paid 5-hour quota lasts.
         </p>
       </div>
       <span class="badge">${freeModels.length} free model${freeModels.length === 1 ? '' : 's'} ready</span>
     </div>
 
-    <div class="pg-grid-2">
+    <div class="stack">
       <div class="pg-card stack">
         <div class="pg-row-between">
           <strong>Lead / Architect Priority</strong>
@@ -3209,7 +3209,7 @@ function GlobalPriorityCard({ agents }) {
       <div class="pg-card stack">
         <div class="pg-row-between">
           <strong>Worker / Subagent Priority</strong>
-          <span class="badge">Fast &amp; $0 free first</span>
+          <span class="badge">Fast & $0 free first</span>
         </div>
         <p class="meta">
           Used by teammates (Arun, Lena, Nova, Theo). Rotates across free models automatically to avoid rate limits.
