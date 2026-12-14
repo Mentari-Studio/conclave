@@ -42,6 +42,7 @@ import { CliCustomEntrySchema, CliEnableSchema } from '../schemas.js';
 import { appendAdminAudit } from '../admin-audit.js';
 import { isCliEntryInstalled, probeStockCliAvailability } from '../../utils/cli-installed-probes.js';
 import { probeCliAuth, type CliAuthStatus } from '../../utils/cli-auth-probes.js';
+import { discoverCliModels, discoverManyCliModels, type CliModelsDiscoveryResult } from '../cli-models-discovery.js';
 import {
   CLI_INSTALL_TIMEOUT_MS,
   forgetResolvedCli,
@@ -238,6 +239,43 @@ export function registerCliRegistryRoutes(app: FastifyInstance): void {
     }
     return { success: true, data };
   });
+
+  // Live harness-backed model discovery (reads local CLI catalogs or invokes native `<cli> models`).
+  app.get(
+    '/api/clis/models',
+    async (req: FastifyRequest): Promise<{ success: true; data: Record<string, CliModelsDiscoveryResult> }> => {
+      if (isMultiUserMode() && !isAdmin(req)) {
+        return { success: true, data: {} };
+      }
+      const { ids, refresh } = req.query as { ids?: string; refresh?: string };
+      const requested = ids
+        ? ids
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : listClis()
+            .filter((c) => c.kind === 'agent')
+            .map((c) => c.id as string);
+      const data = await discoverManyCliModels(requested, { refresh: refresh === '1' });
+      return { success: true, data };
+    }
+  );
+
+  app.get(
+    '/api/clis/:id/models',
+    async (req: FastifyRequest): Promise<{ success: true; data: CliModelsDiscoveryResult }> => {
+      const { id } = req.params as { id: string };
+      if (isMultiUserMode() && !isAdmin(req)) {
+        return {
+          success: true,
+          data: { cliId: id, models: [], source: 'forbidden', discoveredAt: Date.now() },
+        };
+      }
+      const { refresh } = req.query as { refresh?: string };
+      const data = await discoverCliModels(id, { refresh: refresh === '1' });
+      return { success: true, data };
+    }
+  );
 
   // ---- Phase 3: enable/disable (stock OR custom) -------------------------
   // PUT /api/clis/:id — body { enabled }. Toggles an EXISTING entry's

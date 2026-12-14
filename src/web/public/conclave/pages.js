@@ -1316,102 +1316,79 @@ function cleanChainEntries(items) {
 
 const CUSTOM_MODEL_SENTINEL = '__custom__';
 
-const CLI_KNOWN_MODELS = {
-  claude: [
-    { value: 'sonnet', label: 'Claude Sonnet (latest)' },
-    { value: 'opus', label: 'Claude Opus (latest)' },
-    { value: 'haiku', label: 'Claude Haiku (fast)' },
-    { value: 'claude-opus-4-6', label: 'claude-opus-4-6' },
-    { value: 'claude-sonnet-4-6', label: 'claude-sonnet-4-6' },
-    { value: 'claude-haiku-4-5', label: 'claude-haiku-4-5' },
-  ],
-  codex: [
-    { value: 'gpt-5.4', label: 'gpt-5.4' },
-    { value: 'gpt-5.3-codex', label: 'gpt-5.3-codex' },
-    { value: 'gpt-5.2-codex', label: 'gpt-5.2-codex' },
-    { value: 'o4-mini', label: 'o4-mini' },
-    { value: 'o3', label: 'o3' },
-  ],
-  gemini: [
-    { value: 'gemini-2.5-pro', label: 'gemini-2.5-pro' },
-    { value: 'gemini-2.5-flash', label: 'gemini-2.5-flash' },
-    { value: 'gemini-3.1-pro', label: 'gemini-3.1-pro' },
-  ],
-  antigravity: [
-    { value: 'gemini-3.1-pro-high', label: 'Gemini 3.1 Pro (High)' },
-    { value: 'gemini-3.1-pro-low', label: 'Gemini 3.1 Pro (Low)' },
-    { value: 'gemini-3-flash', label: 'Gemini 3 Flash' },
-    { value: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6 (Thinking)' },
-    { value: 'claude-opus-4-6', label: 'Claude Opus 4.6 (Thinking)' },
-    { value: 'gpt-oss-120b', label: 'GPT-OSS 120B (Medium)' },
-  ],
-  opencode: [
-    { value: 'anthropic/claude-sonnet-4-6', label: 'anthropic/claude-sonnet-4-6' },
-    { value: 'anthropic/claude-opus-4-6', label: 'anthropic/claude-opus-4-6' },
-    { value: 'openai/gpt-5.4', label: 'openai/gpt-5.4' },
-    { value: 'google/gemini-2.5-pro', label: 'google/gemini-2.5-pro' },
-    { value: 'deepseek/deepseek-reasoner', label: 'deepseek/deepseek-reasoner' },
-  ],
-  deepseek: [
-    { value: 'deepseek-chat', label: 'DeepSeek Chat (V3)' },
-    { value: 'deepseek-reasoner', label: 'DeepSeek Reasoner (R1)' },
-  ],
-  grok: [
-    { value: 'grok-4', label: 'Grok 4' },
-    { value: 'grok-3', label: 'Grok 3' },
-    { value: 'grok-3-mini', label: 'Grok 3 Mini' },
-  ],
-  copilot: [
-    { value: 'claude-sonnet-4.6', label: 'Claude Sonnet 4.6' },
-    { value: 'gpt-5.4', label: 'GPT-5.4' },
-    { value: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' },
-  ],
-  'qwen-code': [
-    { value: 'qwen3-coder-plus', label: 'qwen3-coder-plus' },
-    { value: 'qwen3-coder-flash', label: 'qwen3-coder-flash' },
-  ],
-  kimi: [
-    { value: 'kimi-k2.5', label: 'kimi-k2.5' },
-    { value: 'kimi-k2-thinking', label: 'kimi-k2-thinking' },
-  ],
-};
+// Module-level cache of real harness-discovered models (`cliId -> CliModelsDiscoveryResult`)
+const cliModelsCache = new Map();
 
-const GENERIC_CLI_MODELS = [
-  { value: 'claude-sonnet-4-6', label: 'claude-sonnet-4-6' },
-  { value: 'claude-opus-4-6', label: 'claude-opus-4-6' },
-  { value: 'gpt-5.4', label: 'gpt-5.4' },
-  { value: 'gemini-2.5-pro', label: 'gemini-2.5-pro' },
-  { value: 'deepseek-reasoner', label: 'deepseek-reasoner' },
-];
+function groupModelOptions(models) {
+  const groups = new Map();
+  for (const m of models) {
+    const key = m.group || '';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(m);
+  }
+  return [...groups.entries()];
+}
 
-function modelsForEntry(entry, epList) {
+function modelsForEntry(entry, epList, discoveredMap) {
   const seen = new Set();
   const out = [];
-  const push = (value, label) => {
-    const v = String(value || '').trim();
+  const push = (id, label, group) => {
+    const v = String(id || '').trim();
     if (!v || seen.has(v)) return;
     seen.add(v);
-    out.push({ value: v, label: label || v });
+    out.push({ id: v, label: label || v, ...(group ? { group } : {}) });
   };
   if (entry.endpoint) {
     const ep = epList.find((x) => x.id === entry.endpoint);
-    for (const m of ep?.models ?? []) push(m, m);
-    return out;
+    for (const m of ep?.models ?? []) push(m, m, ep?.label || ep?.id);
+    return { models: out, loading: false, source: 'endpoint', note: undefined };
   }
-  const curated = CLI_KNOWN_MODELS[entry.cli] ?? GENERIC_CLI_MODELS;
-  for (const m of curated) push(m.value, m.label);
+  const info = discoveredMap[entry.cli];
+  if (!info) {
+    return { models: [], loading: true, source: 'loading', note: undefined };
+  }
+  for (const m of info.models ?? []) push(m.id, m.label, m.group);
   if (entry.cli === 'opencode') {
     for (const ep of epList) {
-      for (const m of ep.models ?? []) push(m, `${m} (${ep.label || ep.id})`);
+      for (const m of ep.models ?? []) push(m, m, ep.label || ep.id);
     }
   }
-  return out;
+  return { models: out, loading: false, source: info.source, note: info.note };
 }
 
 function FallbackChainEditor({ chain, onChange, clis, endpoints, disabled, hideAddButton = false }) {
   const cliList = (Array.isArray(clis) ? clis : []).filter((c) => c.kind === 'agent');
   const epList = Array.isArray(endpoints) ? endpoints : [];
   const [customRows, setCustomRows] = useState({});
+  const [refreshingModels, setRefreshingModels] = useState(false);
+  const [discoveredMap, setDiscoveredMap] = useState(() => Object.fromEntries(cliModelsCache.entries()));
+
+  const neededCliIds = [...new Set(chain.filter((c) => c && c.cli && !c.endpoint).map((c) => c.cli))].sort();
+  const neededKey = neededCliIds.join(',');
+
+  const fetchHarnessModels = async (ids, forceRefresh = false) => {
+    const missing = forceRefresh ? ids : ids.filter((id) => !cliModelsCache.has(id));
+    if (!missing.length) return;
+    if (forceRefresh) setRefreshingModels(true);
+    try {
+      const q = `ids=${encodeURIComponent(missing.join(','))}${forceRefresh ? '&refresh=1' : ''}`;
+      const r = await api(`api/clis/models?${q}`);
+      const payload = r.ok ? (r.json?.data ?? r.json) : null;
+      if (payload && typeof payload === 'object') {
+        for (const [k, v] of Object.entries(payload)) {
+          cliModelsCache.set(k, v);
+        }
+        setDiscoveredMap(Object.fromEntries(cliModelsCache.entries()));
+      }
+    } finally {
+      if (forceRefresh) setRefreshingModels(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!neededCliIds.length) return;
+    void fetchHarnessModels(neededCliIds, false);
+  }, [neededKey]);
 
   const cliOptions = cliList.length
     ? cliList
@@ -1465,10 +1442,11 @@ function FallbackChainEditor({ chain, onChange, clis, endpoints, disabled, hideA
     <ol class="chain-list">
       ${chain.map((c, i) => {
         const val = engineValue(c);
-        const models = modelsForEntry(c, epList);
+        const { models, loading, note } = modelsForEntry(c, epList, discoveredMap);
+        const grouped = groupModelOptions(models);
         const curModel = (c.model || '').trim();
-        const isKnown = !curModel || models.some((m) => m.value === curModel);
-        const useCustom = Boolean(customRows[i]) || !isKnown;
+        const isKnown = !curModel || loading || models.some((m) => m.id === curModel);
+        const useCustom = Boolean(customRows[i]) || (!loading && !isKnown);
         const selectVal = useCustom ? CUSTOM_MODEL_SENTINEL : curModel;
 
         return html`<li key=${`${i}-${val}`} class="chain-row">
@@ -1510,6 +1488,7 @@ function FallbackChainEditor({ chain, onChange, clis, endpoints, disabled, hideA
           <div class="chain-row-model">
             <select
               aria-label=${`Priority #${i + 1} model`}
+              title=${note || undefined}
               disabled=${disabled}
               value=${selectVal}
               onChange=${(e) => {
@@ -1522,8 +1501,15 @@ function FallbackChainEditor({ chain, onChange, clis, endpoints, disabled, hideA
                 }
               }}
             >
-              <option value="">Default model</option>
-              ${models.map((m) => html`<option key=${m.value} value=${m.value}>${m.label}</option>`)}
+              <option value="">${loading ? 'Loading models from harness…' : 'Default (CLI setting)'}</option>
+              ${grouped.map(([grp, items]) =>
+                grp
+                  ? html`<optgroup key=${grp} label=${grp}>
+                      ${items.map((m) => html`<option key=${m.id} value=${m.id}>${m.label}</option>`)}
+                    </optgroup>`
+                  : items.map((m) => html`<option key=${m.id} value=${m.id}>${m.label}</option>`)
+              )}
+              ${curModel && loading && html`<option value=${curModel}>${curModel}</option>`}
               <option value=${CUSTOM_MODEL_SENTINEL}>Custom model…</option>
             </select>
             ${useCustom &&
@@ -1575,6 +1561,15 @@ function FallbackChainEditor({ chain, onChange, clis, endpoints, disabled, hideA
       <button type="button" class="btn small" disabled=${disabled || chain.length >= 12} onClick=${addNext}>
         + Add fallback engine
       </button>
+      ${neededCliIds.length > 0 &&
+      html`<button
+        type="button"
+        class="btn small"
+        disabled=${disabled || refreshingModels}
+        onClick=${() => void fetchHarnessModels(neededCliIds, true)}
+      >
+        ${refreshingModels ? 'Refreshing models…' : 'Refresh harness models'}
+      </button>`}
     </div>`}
   </div>`;
 }
