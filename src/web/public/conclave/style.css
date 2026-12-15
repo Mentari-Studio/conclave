@@ -5462,13 +5462,13 @@ dialog.ask input {
   margin-top: 4px;
 }
 
-/* C10: notification settings. */
-ul.plain {
+/* C10: notification settings (zero-specificity :where() so component cards like .panel/.pg-box always win). */
+:where(ul.plain) {
   list-style: none;
   padding: 0;
   margin: 0;
 }
-ul.plain li:not(.panel):not(.pg-box):not(.card) {
+:where(ul.plain li) {
   padding: 4px 0;
 }
 
