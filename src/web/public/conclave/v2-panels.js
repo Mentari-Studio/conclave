@@ -334,6 +334,7 @@ function DaemonModelPicker({
   onRefreshModels,
   refreshing,
   disabled,
+  leadingField = null,
 }) {
   const info = cliValue ? discoveredMap[cliValue] : null;
   const models = Array.isArray(info?.models) ? info.models : [];
@@ -346,7 +347,8 @@ function DaemonModelPicker({
   const selectVal = showCustom ? '__custom__' : curModel;
 
   return html`<div class="pg-form-grid">
-    <div class="field pg-col-full">
+    ${leadingField}
+    <div class=${leadingField ? 'field' : 'field pg-col-full'}>
       <label for=${`${idPrefix}-cli`}>CLI engine</label>
       <select
         id=${`${idPrefix}-cli`}
@@ -386,8 +388,7 @@ function DaemonModelPicker({
             disabled=${true}
             value="Uses each agent's own configured model"
           />`
-        : html`<div class="stack">
-            <select
+        : html`<select
               id=${`${idPrefix}-model`}
               class="mono"
               disabled=${disabled}
@@ -419,8 +420,7 @@ function DaemonModelPicker({
               placeholder="e.g. opencode/deepseek-v4.1-flash-free"
               value=${modelValue}
               onInput=${(e) => onModelChange(e.currentTarget.value)}
-            />`}
-          </div>`}
+            />`}`}
     </div>
   </div>`;
 }
@@ -631,13 +631,7 @@ function BackgroundDaemonsSection({ onHeartbeatChange }) {
 
   return html`<section class="pg-box stack" aria-labelledby="daemons-h">
     <div class="pg-row-between">
-      <div>
-        <h2 id="daemons-h">Background Daemons</h2>
-        <p class="hint">
-          Enable or disable Conclave background loops, choose exact CLI & model for Dreaming / Skill Curator, and track
-          every run's status, model used, and output files.
-        </p>
-      </div>
+      <h2 id="daemons-h">Background Daemons</h2>
       <div class="pg-actions">
         ${agents.length > 0 &&
         html`<select
@@ -650,6 +644,10 @@ function BackgroundDaemonsSection({ onHeartbeatChange }) {
         <button type="button" class="btn small" disabled=${!!action.busy} onClick=${reload}>Refresh</button>
       </div>
     </div>
+    <p class="hint">
+      Enable or disable Conclave background loops, choose exact CLI & model for Dreaming / Skill Curator, and track
+      every run's status, model used, and output files.
+    </p>
 
     <${ActionStatus} action=${action} />
     <${LoadStatus} error=${loadErr} />
@@ -683,7 +681,10 @@ function BackgroundDaemonsSection({ onHeartbeatChange }) {
                   ${Array.isArray(last.outputPaths) &&
                   last.outputPaths.length > 0 &&
                   html`<span class="meta">
-                    <strong>Output:</strong> <code class="mono">${last.outputPaths.join(', ')}</code>
+                    <strong>Output:</strong> <code class="mono">${last.outputPaths[0]}</code>${last.outputPaths.length >
+                    1
+                      ? ` (+${last.outputPaths.length - 1} more in log)`
+                      : ''}
                   </span>`}`
               : html`<span class="meta">
                   No recorded run yet. Output location: <code class="mono">${d.defaultOutput}</code>
@@ -767,20 +768,6 @@ function BackgroundDaemonsSection({ onHeartbeatChange }) {
           <strong>Skill Curator model & schedule</strong>
           <span class="badge mono">${curCli || 'Agent default'}</span>
         </div>
-        <div class="pg-form-grid">
-          <div class="field">
-            <label for="cur-hours">Interval (hours)</label>
-            <input
-              id="cur-hours"
-              type="number"
-              min="1"
-              max="168"
-              disabled=${!!action.busy}
-              value=${curHours}
-              onInput=${(e) => setCurHours(e.currentTarget.value)}
-            />
-          </div>
-        </div>
         <${DaemonModelPicker}
           idPrefix="cur"
           cliValue=${curCli}
@@ -795,6 +782,18 @@ function BackgroundDaemonsSection({ onHeartbeatChange }) {
           onRefreshModels=${(id) => fetchModelsForCli(id, true)}
           refreshing=${refreshingModels}
           disabled=${!!action.busy}
+          leadingField=${html`<div class="field">
+            <label for="cur-hours">Interval (hours)</label>
+            <input
+              id="cur-hours"
+              type="number"
+              min="1"
+              max="168"
+              disabled=${!!action.busy}
+              value=${curHours}
+              onInput=${(e) => setCurHours(e.currentTarget.value)}
+            />
+          </div>`}
         />
       </div>
 

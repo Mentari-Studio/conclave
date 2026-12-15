@@ -388,7 +388,9 @@ main.page h2 {
 .pg-grid-2 > form.pg-box,
 .pg-grid-3 > form.pg-box,
 .pg-grid-2 > section.panel,
-.pg-grid-2 > form.panel {
+.pg-grid-2 > form.panel,
+.pg-grid-2 > li.panel,
+.pg-grid-3 > li.panel {
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -402,9 +404,18 @@ main.page h2 {
 .pg-grid-2 > .pg-box > form > .pg-actions:last-child,
 .pg-grid-2 > form.pg-box > .pg-actions:last-child,
 .pg-grid-2 > section.panel > form > .pg-actions:last-child,
-.pg-grid-2 > form.panel > .pg-actions:last-child {
+.pg-grid-2 > form.panel > .pg-actions:last-child,
+.pg-grid-2 > li.panel > .pg-actions:last-child,
+.pg-grid-2 > li.panel > .pg-row-between:last-child,
+.pg-grid-3 > li.panel > .pg-actions:last-child,
+.pg-grid-3 > li.panel > .pg-row-between:last-child {
   margin-top: auto;
   padding-top: var(--ui-space-2);
+}
+.pg-box h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
 }
 .pg-form-grid .field {
   min-width: 0;
