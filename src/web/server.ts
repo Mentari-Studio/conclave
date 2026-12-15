@@ -389,6 +389,7 @@ import { isEstopActive } from '../agents/estop.js';
 import { stripAnsi as stripAnsiText } from '../utils/index.js';
 import { startCuratorScheduler, stopCuratorScheduler } from '../agents/learning.js';
 import { createChatService } from './chat-service.js';
+import { readDaemonConfig, recordDaemonRun } from '../agents/daemon-settings.js';
 import { registerChatRoutes } from './routes/chat-routes.js';
 import { readingsFromPlanUsage } from '../agents/usage-monitor.js';
 import { listTasks as listAgentTasks, type TaskOrigin } from '../agents/task-store.js';
@@ -1979,7 +1980,8 @@ export class WebServer extends EventEmitter {
         async (workspaceId, leadAgentId, prompt) => {
           const ws = (await listWorkspaces()).find((w) => w.id === workspaceId);
           if (ws) await chat.deliver(ws, leadAgentId, prompt);
-        }
+        },
+        () => chat.checkLimitFallbacks()
       );
       this.chatIdleListener = (sessionId) => chat.notifyIdle(sessionId);
       registerChatRoutes(
@@ -1994,9 +1996,32 @@ export class WebServer extends EventEmitter {
       if (!this.testMode) {
         // Watch all active chat/Lead/DM agent sessions for quota hits on the same 15s cadence
         // as delegated task workers so ANY agent (not just delegated workers) fails over automatically.
-        this.cleanup.setInterval(() => void chat.checkLimitFallbacks().catch(() => {}), 15_000, {
-          description: 'Chat/Lead quota failover watcher',
-        });
+        this.cleanup.setInterval(
+          () => {
+            if (!readDaemonConfig().quotaFailover.enabled) return;
+            const startedAt = Date.now();
+            void chat
+              .checkLimitFallbacks()
+              .then((switched) => {
+                if (switched.length > 0) {
+                  recordDaemonRun({
+                    daemon: 'quotaFailover',
+                    at: Date.now(),
+                    status: 'success',
+                    modelUsed: 'system (failover watcher)',
+                    summary: `Auto-failed over ${switched.length} session(s): ${switched.join(', ')}.`,
+                    outputPaths: ['conclave.db (quota)'],
+                    durationMs: Date.now() - startedAt,
+                  });
+                }
+              })
+              .catch(() => {});
+          },
+          15_000,
+          {
+            description: 'Chat/Lead quota failover watcher',
+          }
+        );
         const sweepOrphans = async () => {
           const all = await listWorkspaces().catch(() => []);
           for (const ws of all) {

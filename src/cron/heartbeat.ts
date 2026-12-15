@@ -10,6 +10,7 @@ import { getDoc, putDoc } from '../agents/conclave-db.js';
 import { listDecisions } from '../agents/decision-gate.js';
 import { listTasks } from '../agents/task-store.js';
 import { isEstopActive } from '../agents/estop.js';
+import { recordDaemonRun } from '../agents/daemon-settings.js';
 
 export interface HeartbeatConfig {
   enabled: boolean;
@@ -79,6 +80,7 @@ export async function runHeartbeatCheck(
     onActionNeeded?: (report: HeartbeatReport) => void | Promise<void>;
   } = {}
 ): Promise<HeartbeatReport> {
+  const startedAt = Date.now();
   const now = opts.now ?? Date.now();
   const findings: HeartbeatFinding[] = [];
 
@@ -133,6 +135,21 @@ export async function runHeartbeatCheck(
   if (shouldNotify && handler) {
     await handler(report);
   }
+  recordDaemonRun({
+    daemon: 'heartbeat',
+    at: now,
+    status: 'success',
+    modelUsed: 'system (no LLM)',
+    summary:
+      status === 'HEARTBEAT_OK'
+        ? 'HEARTBEAT_OK — no pending decisions, review tasks, or failures.'
+        : `ACTION_NEEDED — ${findings.length} finding(s): ${findings
+            .slice(0, 2)
+            .map((f) => f.summary)
+            .join('; ')}`,
+    outputPaths: ['conclave.db (heartbeat)'],
+    durationMs: Date.now() - startedAt,
+  });
   return report;
 }
 

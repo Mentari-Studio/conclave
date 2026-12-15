@@ -109,6 +109,7 @@ export type DocKind =
   | 'hub-redirect'
   | 'ticket'
   | 'heartbeat'
+  | 'daemon'
   | 'lifecycle-hooks'
   | 'embedding-config'
   | 'plugin-config'

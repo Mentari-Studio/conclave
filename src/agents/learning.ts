@@ -39,6 +39,7 @@ import { readCustomModelHosts } from '../custom-model-hosts.js';
 import { isEstopActive } from './estop.js';
 import { binaryFor, extractJsonObject, fill, runHeadless, takeBudget } from './review.js';
 import { dreamAgent } from './memory-dreaming.js';
+import { readDaemonConfig, recordDaemonRun } from './daemon-settings.js';
 import { transcriptText } from './session-index.js';
 import {
   REFERENCE_NAME_PATTERN,
@@ -67,22 +68,40 @@ const AUTHORING_RULES =
   'source keep the body a lean index and put topical depth in references (one file per topic, never per session). ' +
   'Never include secrets or personal names.';
 
-function reviewBinary(agent: AgentProfile): { bin: string; args: (p: string) => string[] } {
-  const mode = agent.review.cli ?? agent.preferredCli;
-  const caps = getCli(mode)?.capabilities.review;
-  const bin = binaryFor(mode);
-  if (!caps?.oneShot || !bin) throw new AgentStoreError(`"${mode}" cannot run a headless review`, 'refused');
-  const model = agent.review.model && caps.modelArgs ? fill(caps.modelArgs, { model: agent.review.model }) : [];
-  return { bin, args: (prompt) => [...fill(caps.oneShot!, { prompt }), ...model] };
+export interface ReviewModelOverride {
+  cli?: string;
+  model?: string;
+}
+
+export function resolveReviewChoice(
+  agent: AgentProfile,
+  override?: ReviewModelOverride
+): { cli: string; model?: string; label: string } {
+  const cli = override?.cli || agent.review.cli || agent.preferredCli;
+  const model = override?.model || (override?.cli ? undefined : agent.review.model || agent.preferredModel);
+  return { cli, ...(model ? { model } : {}), label: model ? `${cli} · ${model}` : `${cli} · default` };
+}
+
+function reviewBinary(
+  agent: AgentProfile,
+  override?: ReviewModelOverride
+): { bin: string; args: (p: string) => string[]; label: string } {
+  const resolved = resolveReviewChoice(agent, override);
+  const caps = getCli(resolved.cli)?.capabilities.review;
+  const bin = binaryFor(resolved.cli);
+  if (!caps?.oneShot || !bin) throw new AgentStoreError(`"${resolved.cli}" cannot run a headless review`, 'refused');
+  const model = resolved.model && caps.modelArgs ? fill(caps.modelArgs, { model: resolved.model }) : [];
+  return { bin, args: (prompt) => [...fill(caps.oneShot!, { prompt }), ...model], label: resolved.label };
 }
 
 export async function oneShot(
   agent: AgentProfile,
   prompt: string,
-  where?: { dir?: string; caseName?: string }
+  where?: { dir?: string; caseName?: string },
+  override?: ReviewModelOverride
 ): Promise<Record<string, unknown>> {
-  const mode = agent.review.cli ?? agent.preferredCli;
-  const choice = { cli: mode, model: agent.review.model };
+  const resolved = resolveReviewChoice(agent, override);
+  const choice = { cli: resolved.cli, model: resolved.model };
   const refused = await sensitiveLaunchRefusal(choice, {
     dir: where?.dir,
     caseName: where?.caseName ?? agent.preferredCase,
@@ -90,7 +109,7 @@ export async function oneShot(
   if (refused) throw new AgentStoreError(refused, 'forbidden');
   const endpoints = await readCustomModelHosts(getDataDir()).catch(() => []);
   const safePrompt = isFreeCloudChoice(choice, endpoints) ? sanitizeTextForFreeTier(prompt) : prompt;
-  const { bin, args } = reviewBinary(agent);
+  const { bin, args } = reviewBinary(agent, override);
   const r = await runHeadless(bin, args(safePrompt), { cwd: agentDir(agent.id), env: { ...process.env } });
   const out = extractJsonObject(r.stdout) as Record<string, unknown> | undefined;
   if (!out) throw new AgentStoreError(`The review CLI gave no JSON answer (exit ${r.code})`, 'refused');
@@ -292,19 +311,73 @@ export async function applyCurator(agent: AgentProfile, ops: CuratorOps, known: 
 
 const curatorStatePath = (id: string) => join(agentDir(id), 'curator-state.json');
 
-export async function runCurator(agent: AgentProfile): Promise<CuratorResult | 'skipped'> {
+export async function runCurator(
+  agent: AgentProfile,
+  override?: ReviewModelOverride
+): Promise<CuratorResult | 'skipped'> {
+  const startedAt = Date.now();
+  const daemonCfg = readDaemonConfig().curator;
+  const effOverride: ReviewModelOverride = {
+    cli: override?.cli ?? daemonCfg.cli,
+    model: override?.model ?? daemonCfg.model,
+  };
+  const modelLabel = resolveReviewChoice(agent, effOverride).label;
+  const skillsPath = join(agentDir(agent.id), 'skills');
   if (isEstopActive()) return 'skipped';
   const usage = await skillUsage(agent.id);
   const own = (await listSkills(agent.id)).filter((s) => !s.pinned && s.status !== 'archived');
   await serialized(() =>
     writeFileAtomic(curatorStatePath(agent.id), JSON.stringify({ lastRunAt: Date.now() }, null, 2))
   );
-  if (own.length < 2 || !(await takeBudget(agent.id))) return 'skipped';
-  const ops = (await oneShot(
-    agent,
-    curatorPrompt(own.map((s) => ({ ...s, uses: usage[s.name]?.count ?? 0, lastUsedAt: usage[s.name]?.lastUsedAt })))
-  )) as CuratorOps;
-  return applyCurator(agent, ops, new Set(own.map((s) => s.name)));
+  if (own.length < 2 || !(await takeBudget(agent.id))) {
+    recordDaemonRun({
+      daemon: 'curator',
+      at: Date.now(),
+      agentId: agent.id,
+      status: 'skipped',
+      modelUsed: modelLabel,
+      summary:
+        own.length < 2
+          ? `Skipped (${own.length} unpinned skill; needs >=2).`
+          : 'Skipped (daily review budget reached).',
+      outputPaths: [skillsPath],
+      durationMs: Date.now() - startedAt,
+    });
+    return 'skipped';
+  }
+  try {
+    const ops = (await oneShot(
+      agent,
+      curatorPrompt(own.map((s) => ({ ...s, uses: usage[s.name]?.count ?? 0, lastUsedAt: usage[s.name]?.lastUsedAt }))),
+      undefined,
+      effOverride
+    )) as CuratorOps;
+    const res = await applyCurator(agent, ops, new Set(own.map((s) => s.name)));
+    recordDaemonRun({
+      daemon: 'curator',
+      at: Date.now(),
+      agentId: agent.id,
+      status: 'success',
+      modelUsed: modelLabel,
+      summary: `Curated ${own.length} skills: merged ${res.merged}, rewritten ${res.rewritten}, archived ${res.archived}, skipped ${res.skipped}.`,
+      outputPaths: [skillsPath, curatorStatePath(agent.id)],
+      durationMs: Date.now() - startedAt,
+    });
+    return res;
+  } catch (err) {
+    recordDaemonRun({
+      daemon: 'curator',
+      at: Date.now(),
+      agentId: agent.id,
+      status: 'failed',
+      modelUsed: modelLabel,
+      summary: `Skill Curator failed for ${agent.name}.`,
+      outputPaths: [skillsPath],
+      error: getErrorMessage(err),
+      durationMs: Date.now() - startedAt,
+    });
+    throw err;
+  }
 }
 
 /** Last activity of an agent: newest session start or skill use. */
@@ -314,19 +387,31 @@ async function lastActivity(agentId: string): Promise<number> {
   return Math.max(0, ...starts, ...uses);
 }
 
-/** One scheduler pass: curate every agent idle for CURATOR_INTERVAL whose last curation is as old. */
+/** One scheduler pass: dream & curate agents respecting DaemonConfig enable toggles and intervals. */
 export async function curatorTick(now = Date.now()): Promise<void> {
   if (isEstopActive()) return;
+  const cfg = readDaemonConfig();
+  if (!cfg.dreaming.enabled && !cfg.curator.enabled) return;
+  const dreamMs = cfg.dreaming.intervalHours * 3600_000;
+  const curateMs = cfg.curator.intervalHours * 3600_000;
   for (const agent of await listAgents().catch(() => [] as AgentProfile[])) {
     try {
       const state = ((await readJsonFile(curatorStatePath(agent.id)).catch(() => undefined)) ?? {}) as {
         lastRunAt?: number;
+        lastDreamAt?: number;
       };
       const last = await lastActivity(agent.id);
-      if (!last || now - last < CURATOR_INTERVAL_MS || now - (state.lastRunAt ?? 0) < CURATOR_INTERVAL_MS) continue;
+      if (!last) continue;
       if (agent.review.timing === 'off') continue;
-      await dreamAgent(agent.id, now).catch(() => {});
-      await runCurator(agent);
+      if (cfg.dreaming.enabled && now - last >= dreamMs && now - (state.lastDreamAt ?? 0) >= dreamMs) {
+        await dreamAgent(agent.id, now).catch(() => {});
+        await serialized(() =>
+          writeFileAtomic(curatorStatePath(agent.id), JSON.stringify({ ...state, lastDreamAt: now }, null, 2))
+        );
+      }
+      if (cfg.curator.enabled && now - last >= curateMs && now - (state.lastRunAt ?? 0) >= curateMs) {
+        await runCurator(agent);
+      }
     } catch (err) {
       console.warn(`[agents] curator for ${agent.id} failed: ${getErrorMessage(err)}`);
     }

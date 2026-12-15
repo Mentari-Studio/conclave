@@ -14,6 +14,7 @@
 import fs from 'node:fs/promises';
 import { join } from 'node:path';
 import { agentDir, getAgent, readJsonFile, writeFileAtomic } from './agent-store.js';
+import { readDaemonConfig, recordDaemonRun } from './daemon-settings.js';
 import { cleanEntry, mutateMemory, readMemory, readRecentDailyNotes } from './memory-store.js';
 import { extractAndRecordEntities } from './memory-graph.js';
 import { recentSummaries } from './session-index.js';
@@ -22,6 +23,7 @@ import { listTasks } from './task-store.js';
 export interface DreamEntry {
   at: number;
   mode?: 'llm' | 'heuristic';
+  modelUsed?: string;
   lightCandidates: number;
   dedupedOut: number;
   remThemes: string[];
@@ -230,8 +232,15 @@ function buildDreamLlmPrompt(
 export async function dreamAgent(
   agentId: string,
   now = Date.now(),
-  opts: { useLlm?: boolean } = {}
+  opts: { useLlm?: boolean; cli?: string; model?: string } = {}
 ): Promise<DreamEntry> {
+  const startedAt = Date.now();
+  const dreamCfg = readDaemonConfig().dreaming;
+  const effUseLlm = opts.useLlm ?? dreamCfg.mode !== 'heuristic';
+  const effOverride = {
+    cli: opts.cli ?? dreamCfg.cli,
+    model: opts.model ?? dreamCfg.model,
+  };
   const [mem, userMem, tasks, dailyNotes, agent] = await Promise.all([
     readMemory('memory', agentId).catch(() => ({ entries: [] as Array<{ text: string }> })),
     readMemory('user', agentId).catch(() => ({ entries: [] as Array<{ text: string }> })),
@@ -274,16 +283,24 @@ export async function dreamAgent(
   });
 
   let mode: 'llm' | 'heuristic' = 'heuristic';
+  let modelUsed = effUseLlm ? 'heuristic (not enough candidates)' : 'heuristic (no LLM)';
+  let llmFallbackError: string | undefined;
   let themes = heuristic.themes;
   let toPromoteMemory = heuristic.promoteMemory;
   let toPromoteUser = heuristic.promoteUser;
   let toPruneMemory: string[] = [];
   let llmNarrative = '';
 
-  if (opts.useLlm !== false && agent && rawCandidates.length >= 2 && process.env.VITEST !== 'true') {
+  if (effUseLlm && agent && rawCandidates.length >= 2 && process.env.VITEST !== 'true') {
+    const { oneShot, resolveReviewChoice } = await import('./learning.js');
+    const resolved = resolveReviewChoice(agent, effOverride);
     try {
-      const { oneShot } = await import('./learning.js');
-      const out = await oneShot(agent, buildDreamLlmPrompt(rawCandidates, existingMemory, existingUser));
+      const out = await oneShot(
+        agent,
+        buildDreamLlmPrompt(rawCandidates, existingMemory, existingUser),
+        undefined,
+        effOverride
+      );
       const strArr = (v: unknown, max: number) =>
         Array.isArray(v)
           ? v
@@ -292,6 +309,7 @@ export async function dreamAgent(
               .slice(0, max)
           : [];
       mode = 'llm';
+      modelUsed = resolved.label;
       themes = strArr(out.themes, 6);
       toPromoteMemory = strArr(out.promoteMemory, 3);
       toPromoteUser = strArr(out.promoteUser, 2);
@@ -299,8 +317,9 @@ export async function dreamAgent(
       if (typeof out.narrative === 'string' && out.narrative.trim()) {
         llmNarrative = out.narrative.trim().slice(0, 500);
       }
-    } catch {
-      /* headless CLI unavailable or refused — stay on deterministic heuristic pipeline */
+    } catch (err) {
+      llmFallbackError = err instanceof Error ? err.message : String(err);
+      modelUsed = `heuristic (LLM fallback from ${resolved.label})`;
     }
   }
 
@@ -358,6 +377,7 @@ export async function dreamAgent(
   const entry: DreamEntry = {
     at: now,
     mode,
+    modelUsed,
     lightCandidates: rawCandidates.length,
     dedupedOut: heuristic.dedupedOut,
     remThemes: themes,
@@ -389,5 +409,21 @@ export async function dreamAgent(
     ),
   ].join('\n');
   await writeFileAtomic(dreamsMdPath(agentId), md);
+  const outputPaths = [
+    dreamsMdPath(agentId),
+    dreamsJsonPath(agentId),
+    ...(promotedMemory.length || prunedMemory.length ? [join(agentDir(agentId), 'MEMORY.md')] : []),
+  ];
+  recordDaemonRun({
+    daemon: 'dreaming',
+    at: now,
+    agentId,
+    status: 'success',
+    modelUsed,
+    summary: narrative,
+    outputPaths,
+    ...(llmFallbackError ? { error: `LLM fallback: ${llmFallbackError}` } : {}),
+    durationMs: Date.now() - startedAt,
+  });
   return entry;
 }

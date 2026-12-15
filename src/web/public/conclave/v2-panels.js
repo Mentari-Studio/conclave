@@ -254,8 +254,597 @@ export function DecisionGatesBanner({ workspaceId = '', compact = false }) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 2. Settings → Automations (Cron Jobs)
+// 2. Settings → Automations (Background Daemons, Cron Jobs, Heartbeat, Hooks)
 // ─────────────────────────────────────────────────────────────────────────────
+
+const DAEMON_META = [
+  {
+    id: 'dreaming',
+    title: 'Memory Dreaming',
+    desc: '3-phase memory consolidation (Light → REM → Deep Sleep) writing DREAMS.md, dreams.json & MEMORY.md.',
+    hasAgent: true,
+    defaultOutput: '~/.conclave/agents/<agent>/DREAMS.md',
+  },
+  {
+    id: 'curator',
+    title: 'Skill Curator',
+    desc: 'Idle skill maintenance: merges duplicates, rewrites vague skills, and archives stale ones.',
+    hasAgent: true,
+    defaultOutput: '~/.conclave/agents/<agent>/skills/',
+  },
+  {
+    id: 'heartbeat',
+    title: 'Proactive Heartbeat',
+    desc: 'Checks pending decisions, failed tasks, and review queue quietly on an interval.',
+    hasAgent: false,
+    defaultOutput: 'conclave.db (heartbeat)',
+  },
+  {
+    id: 'usageMonitor',
+    title: 'Usage Monitor',
+    desc: 'Refreshes CLI subscription & quota usage windows every 10 minutes.',
+    hasAgent: false,
+    defaultOutput: 'conclave.db (quota)',
+  },
+  {
+    id: 'quotaFailover',
+    title: 'Quota Failover Watcher',
+    desc: 'Detects quota/rate limits every 15s and switches Lead & workers to fallback/free models.',
+    hasAgent: false,
+    defaultOutput: 'conclave.db (quota, tasks)',
+  },
+];
+
+const DAEMON_CLI_FALLBACK = [
+  { id: 'claude', name: 'Claude Code', installed: true },
+  { id: 'codex', name: 'Codex', installed: true },
+  { id: 'antigravity', name: 'Antigravity', installed: true },
+  { id: 'opencode', name: 'OpenCode', installed: true },
+  { id: 'gemini', name: 'Gemini CLI', installed: true },
+  { id: 'copilot', name: 'GitHub Copilot', installed: false },
+];
+
+const daemonModelsCache = new Map();
+
+function daemonStatusBadge(status) {
+  if (status === 'success') return { cls: 'badge state-done', label: 'Success' };
+  if (status === 'failed') return { cls: 'badge state-failed', label: 'Failed' };
+  if (status === 'skipped') return { cls: 'badge warn', label: 'Skipped' };
+  return { cls: 'badge', label: 'Idle' };
+}
+
+function groupDaemonModels(models) {
+  const groups = new Map();
+  for (const m of models) {
+    const key = m.group || '';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(m);
+  }
+  return [...groups.entries()];
+}
+
+function DaemonModelPicker({
+  idPrefix,
+  cliValue,
+  modelValue,
+  onCliChange,
+  onModelChange,
+  cliOptions,
+  discoveredMap,
+  onRefreshModels,
+  refreshing,
+  disabled,
+}) {
+  const info = cliValue ? discoveredMap[cliValue] : null;
+  const models = Array.isArray(info?.models) ? info.models : [];
+  const grouped = groupDaemonModels(models);
+  const curModel = (modelValue || '').trim();
+  const loading = Boolean(cliValue) && !info;
+  const isKnown = !curModel || loading || models.some((m) => m.id === curModel);
+  const [customMode, setCustomMode] = useState(false);
+  const showCustom = Boolean(cliValue) && (customMode || (!loading && !isKnown));
+  const selectVal = showCustom ? '__custom__' : curModel;
+
+  return html`<div class="pg-form-grid">
+    <div class="field pg-col-full">
+      <label for=${`${idPrefix}-cli`}>CLI engine</label>
+      <select
+        id=${`${idPrefix}-cli`}
+        disabled=${disabled}
+        value=${cliValue}
+        onChange=${(e) => {
+          setCustomMode(false);
+          onCliChange(e.currentTarget.value);
+        }}
+      >
+        <option value="">Agent default (each agent's review CLI)</option>
+        ${cliOptions.map(
+          (c) =>
+            html`<option key=${c.id} value=${c.id}>
+              ${c.name || c.id}${c.installed === false ? ' (not installed)' : ''}
+            </option>`
+        )}
+      </select>
+    </div>
+    <div class="field pg-col-full">
+      <div class="pg-row-between">
+        <label for=${`${idPrefix}-model`}>Model</label>
+        ${cliValue &&
+        html`<button
+          type="button"
+          class="btn small"
+          disabled=${disabled || refreshing}
+          onClick=${() => onRefreshModels(cliValue)}
+        >
+          ${refreshing ? 'Loading models…' : 'Refresh models'}
+        </button>`}
+      </div>
+      ${!cliValue
+        ? html`<input
+            id=${`${idPrefix}-model`}
+            class="mono"
+            disabled=${true}
+            value="Uses each agent's own configured model"
+          />`
+        : html`<div class="stack">
+            <select
+              id=${`${idPrefix}-model`}
+              class="mono"
+              disabled=${disabled}
+              value=${selectVal}
+              onChange=${(e) => {
+                const v = e.currentTarget.value;
+                if (v === '__custom__') {
+                  setCustomMode(true);
+                } else {
+                  setCustomMode(false);
+                  onModelChange(v);
+                }
+              }}
+            >
+              <option value="">${loading ? 'Loading models from CLI…' : 'CLI default model'}</option>
+              ${grouped.map(([grp, list]) =>
+                grp
+                  ? html`<optgroup key=${grp} label=${grp}>
+                      ${list.map((m) => html`<option key=${m.id} value=${m.id}>${m.label || m.id}</option>`)}
+                    </optgroup>`
+                  : list.map((m) => html`<option key=${m.id} value=${m.id}>${m.label || m.id}</option>`)
+              )}
+              <option value="__custom__">Custom model ID…</option>
+            </select>
+            ${showCustom &&
+            html`<input
+              class="mono"
+              disabled=${disabled}
+              placeholder="e.g. opencode/deepseek-v4.1-flash-free"
+              value=${modelValue}
+              onInput=${(e) => onModelChange(e.currentTarget.value)}
+            />`}
+          </div>`}
+    </div>
+  </div>`;
+}
+
+function CopyPathRow({ pathValue }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(pathValue);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1400);
+    } catch {
+      /* ignore */
+    }
+  };
+  return html`<div class="code-copy-box">
+    <code title=${pathValue}>${pathValue}</code>
+    <button type="button" class="btn small" onClick=${copy}>${copied ? 'Copied' : 'Copy'}</button>
+  </div>`;
+}
+
+function BackgroundDaemonsSection({ onHeartbeatChange }) {
+  const [data, reload, loadErr] = useFetch('api/daemons?limit=30');
+  const [clisRes] = useFetch('api/clis');
+  const [agentsRes] = useFetch('api/agents');
+  const action = usePageAction();
+
+  // Form state synced from API
+  const [dreamEnabled, setDreamEnabled] = useState(true);
+  const [dreamMode, setDreamMode] = useState('llm');
+  const [dreamHours, setDreamHours] = useState('24');
+  const [dreamCli, setDreamCli] = useState('');
+  const [dreamModel, setDreamModel] = useState('');
+
+  const [curEnabled, setCurEnabled] = useState(true);
+  const [curHours, setCurHours] = useState('24');
+  const [curCli, setCurCli] = useState('');
+  const [curModel, setCurModel] = useState('');
+
+  const [hbEnabled, setHbEnabled] = useState(false);
+  const [usageEnabled, setUsageEnabled] = useState(true);
+  const [failoverEnabled, setFailoverEnabled] = useState(true);
+
+  const [selectedAgent, setSelectedAgent] = useState('');
+  const [runFilter, setRunFilter] = useState('all');
+  const [discoveredMap, setDiscoveredMap] = useState(() => Object.fromEntries(daemonModelsCache.entries()));
+  const [refreshingModels, setRefreshingModels] = useState(false);
+
+  const agents = Array.isArray(agentsRes) ? agentsRes : [];
+  const cliOptions = (() => {
+    const raw = Array.isArray(clisRes) ? clisRes.filter((c) => c.kind === 'agent') : [];
+    return raw.length ? raw : DAEMON_CLI_FALLBACK;
+  })();
+
+  useEffect(() => {
+    if (!selectedAgent && agents.length > 0) setSelectedAgent(agents[0].id);
+  }, [agentsRes]);
+
+  useEffect(() => {
+    if (!data?.config) return;
+    const c = data.config;
+    setDreamEnabled(c.dreaming?.enabled !== false);
+    setDreamMode(c.dreaming?.mode === 'heuristic' ? 'heuristic' : 'llm');
+    setDreamHours(String(c.dreaming?.intervalHours ?? 24));
+    setDreamCli(c.dreaming?.cli ?? '');
+    setDreamModel(c.dreaming?.model ?? '');
+
+    setCurEnabled(c.curator?.enabled !== false);
+    setCurHours(String(c.curator?.intervalHours ?? 24));
+    setCurCli(c.curator?.cli ?? '');
+    setCurModel(c.curator?.model ?? '');
+
+    setUsageEnabled(c.usageMonitor?.enabled !== false);
+    setFailoverEnabled(c.quotaFailover?.enabled !== false);
+    if (data.heartbeat) setHbEnabled(Boolean(data.heartbeat.enabled));
+  }, [data]);
+
+  const fetchModelsForCli = async (cliId, forceRefresh = false) => {
+    if (!cliId) return;
+    if (!forceRefresh && daemonModelsCache.has(cliId)) return;
+    if (forceRefresh) setRefreshingModels(true);
+    try {
+      const q = `ids=${enc(cliId)}${forceRefresh ? '&refresh=1' : ''}`;
+      const r = await api(`api/clis/models?${q}`);
+      const payload = unwrap(r);
+      if (payload && typeof payload === 'object') {
+        for (const [k, v] of Object.entries(payload)) daemonModelsCache.set(k, v);
+        setDiscoveredMap(Object.fromEntries(daemonModelsCache.entries()));
+      }
+    } finally {
+      if (forceRefresh) setRefreshingModels(false);
+    }
+  };
+
+  useEffect(() => {
+    if (dreamCli) void fetchModelsForCli(dreamCli, false);
+  }, [dreamCli]);
+
+  useEffect(() => {
+    if (curCli) void fetchModelsForCli(curCli, false);
+  }, [curCli]);
+
+  const saveConfig = (e) => {
+    e?.preventDefault?.();
+    void action.run('Saving daemon settings…', async () => {
+      await actionRequest(
+        'api/daemons',
+        {
+          method: 'PUT',
+          body: {
+            dreaming: {
+              enabled: dreamEnabled,
+              mode: dreamMode,
+              intervalHours: Math.max(1, Math.min(168, Number(dreamHours) || 24)),
+              cli: dreamCli,
+              model: dreamCli ? dreamModel : '',
+            },
+            curator: {
+              enabled: curEnabled,
+              intervalHours: Math.max(1, Math.min(168, Number(curHours) || 24)),
+              cli: curCli,
+              model: curCli ? curModel : '',
+            },
+            usageMonitor: { enabled: usageEnabled },
+            quotaFailover: { enabled: failoverEnabled },
+          },
+        },
+        'Could not save daemon settings.'
+      );
+      if (data?.heartbeat && Boolean(data.heartbeat.enabled) !== hbEnabled) {
+        await actionRequest(
+          'api/heartbeat',
+          {
+            method: 'PUT',
+            body: { enabled: hbEnabled, intervalMinutes: data.heartbeat.intervalMinutes ?? 30 },
+          },
+          'Could not save Heartbeat toggle.'
+        );
+        onHeartbeatChange?.();
+      }
+      await reload();
+      return 'Background daemon settings saved.';
+    });
+  };
+
+  const quickToggle = (daemonId, checked) => {
+    if (daemonId === 'dreaming') setDreamEnabled(checked);
+    else if (daemonId === 'curator') setCurEnabled(checked);
+    else if (daemonId === 'heartbeat') setHbEnabled(checked);
+    else if (daemonId === 'usageMonitor') setUsageEnabled(checked);
+    else if (daemonId === 'quotaFailover') setFailoverEnabled(checked);
+
+    void action.run(`${checked ? 'Enabling' : 'Disabling'} ${daemonId}…`, async () => {
+      if (daemonId === 'heartbeat') {
+        await actionRequest('api/heartbeat', {
+          method: 'PUT',
+          body: { enabled: checked, intervalMinutes: data?.heartbeat?.intervalMinutes ?? 30 },
+        });
+        onHeartbeatChange?.();
+      } else {
+        await actionRequest('api/daemons', {
+          method: 'PUT',
+          body: { [daemonId]: { enabled: checked } },
+        });
+      }
+      await reload();
+      return `${daemonId} ${checked ? 'enabled' : 'disabled'}.`;
+    });
+  };
+
+  const runDaemonNow = (daemonId, label) => {
+    void action.run(`Running ${label}…`, async () => {
+      const body =
+        (daemonId === 'dreaming' || daemonId === 'curator') && selectedAgent ? { agentId: selectedAgent } : {};
+      await actionRequest(`api/daemons/${enc(daemonId)}/run`, { method: 'POST', body }, `${label} run failed.`);
+      await reload();
+      if (daemonId === 'heartbeat') onHeartbeatChange?.();
+      return `${label} finished. Check Recent Daemon Runs for model & output.`;
+    });
+  };
+
+  const latest = data?.latest ?? {};
+  const allRuns = Array.isArray(data?.runs) ? data.runs : [];
+  const filteredRuns = runFilter === 'all' ? allRuns : allRuns.filter((r) => r.daemon === runFilter);
+
+  const isEnabled = (id) => {
+    if (id === 'dreaming') return dreamEnabled;
+    if (id === 'curator') return curEnabled;
+    if (id === 'heartbeat') return hbEnabled;
+    if (id === 'usageMonitor') return usageEnabled;
+    return failoverEnabled;
+  };
+
+  const configuredModelLabel = (id) => {
+    if (id === 'dreaming') {
+      if (dreamMode === 'heuristic') return 'heuristic (no LLM, $0)';
+      if (dreamCli) return `${dreamCli}${dreamModel ? ` · ${dreamModel}` : ' · default'}`;
+      return 'Agent default CLI/model';
+    }
+    if (id === 'curator') {
+      if (curCli) return `${curCli}${curModel ? ` · ${curModel}` : ' · default'}`;
+      return 'Agent default CLI/model';
+    }
+    if (id === 'heartbeat') return 'system (no LLM)';
+    if (id === 'usageMonitor') return 'system (quota poll)';
+    return 'system (failover watcher)';
+  };
+
+  return html`<section class="pg-box stack" aria-labelledby="daemons-h">
+    <div class="pg-row-between">
+      <div>
+        <h2 id="daemons-h">Background Daemons</h2>
+        <p class="hint">
+          Enable or disable Conclave background loops, choose exact CLI & model for Dreaming / Skill Curator, and track
+          every run's status, model used, and output files.
+        </p>
+      </div>
+      <div class="pg-actions">
+        ${agents.length > 0 &&
+        html`<select
+          aria-label="Target agent for manual Dreaming or Curator runs"
+          value=${selectedAgent}
+          onChange=${(e) => setSelectedAgent(e.currentTarget.value)}
+        >
+          ${agents.map((a) => html`<option key=${a.id} value=${a.id}>Agent: ${a.name || a.id}</option>`)}
+        </select>`}
+        <button type="button" class="btn small" disabled=${!!action.busy} onClick=${reload}>Refresh</button>
+      </div>
+    </div>
+
+    <${ActionStatus} action=${action} />
+    <${LoadStatus} error=${loadErr} />
+
+    <ul class="pg-grid-2 fill-last plain">
+      ${DAEMON_META.map((d) => {
+        const last = latest[d.id];
+        const enabled = isEnabled(d.id);
+        const st = daemonStatusBadge(last?.status);
+        return html`<li key=${d.id} class="panel stack">
+          <div class="pg-row-between">
+            <strong>${d.title}</strong>
+            <div class="pg-actions">
+              <span class=${st.cls}>${st.label}</span>
+              <span class=${'badge' + (enabled ? '' : ' warn')}>${enabled ? 'On' : 'Off'}</span>
+            </div>
+          </div>
+          <p class="meta">${d.desc}</p>
+          <div class="stack">
+            <span class="meta">
+              <strong>Configured:</strong> <code class="mono">${configuredModelLabel(d.id)}</code>
+            </span>
+            ${last
+              ? html`<span class="meta">
+                    <strong>Last model:</strong> <code class="mono">${last.modelUsed}</code>
+                    ${last.agentId ? ` · agent ${last.agentId}` : ''} · ${new Date(last.at).toLocaleString()} ·
+                    ${last.durationMs}ms
+                  </span>
+                  <span class="meta"><strong>Result:</strong> ${last.summary}</span>
+                  ${last.error && html`<span class="meta"><strong>Error:</strong> ${last.error}</span>`}
+                  ${Array.isArray(last.outputPaths) &&
+                  last.outputPaths.length > 0 &&
+                  html`<span class="meta">
+                    <strong>Output:</strong> <code class="mono">${last.outputPaths.join(', ')}</code>
+                  </span>`}`
+              : html`<span class="meta">
+                  No recorded run yet. Output location: <code class="mono">${d.defaultOutput}</code>
+                </span>`}
+          </div>
+          <div class="pg-row-between">
+            <label class="pg-check-chip">
+              <input
+                type="checkbox"
+                checked=${enabled}
+                disabled=${!!action.busy}
+                onChange=${(e) => quickToggle(d.id, e.currentTarget.checked)}
+              />
+              <span>${enabled ? 'Enabled' : 'Disabled'}</span>
+            </label>
+            <button
+              type="button"
+              class="btn small primary"
+              disabled=${!!action.busy}
+              onClick=${() => runDaemonNow(d.id, d.title)}
+            >
+              Run now
+            </button>
+          </div>
+        </li>`;
+      })}
+    </ul>
+
+    <form class="stack" onSubmit=${saveConfig}>
+      <div class="panel stack">
+        <div class="pg-row-between">
+          <strong>Memory Dreaming model & schedule</strong>
+          <span class="badge mono">${dreamMode === 'heuristic' ? '$0 Heuristic' : dreamCli || 'Agent default'}</span>
+        </div>
+        <div class="pg-form-grid">
+          <div class="field">
+            <label for="dream-mode">Consolidation mode</label>
+            <select
+              id="dream-mode"
+              disabled=${!!action.busy}
+              value=${dreamMode}
+              onChange=${(e) => setDreamMode(e.currentTarget.value)}
+            >
+              <option value="llm">LLM synthesis (falls back to heuristic on error)</option>
+              <option value="heuristic">Heuristic only ($0, no LLM call)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="dream-hours">Interval (hours)</label>
+            <input
+              id="dream-hours"
+              type="number"
+              min="1"
+              max="168"
+              disabled=${!!action.busy}
+              value=${dreamHours}
+              onInput=${(e) => setDreamHours(e.currentTarget.value)}
+            />
+          </div>
+        </div>
+        ${dreamMode === 'llm' &&
+        html`<${DaemonModelPicker}
+          idPrefix="dream"
+          cliValue=${dreamCli}
+          modelValue=${dreamModel}
+          onCliChange=${(v) => {
+            setDreamCli(v);
+            setDreamModel('');
+          }}
+          onModelChange=${setDreamModel}
+          cliOptions=${cliOptions}
+          discoveredMap=${discoveredMap}
+          onRefreshModels=${(id) => fetchModelsForCli(id, true)}
+          refreshing=${refreshingModels}
+          disabled=${!!action.busy}
+        />`}
+      </div>
+
+      <div class="panel stack">
+        <div class="pg-row-between">
+          <strong>Skill Curator model & schedule</strong>
+          <span class="badge mono">${curCli || 'Agent default'}</span>
+        </div>
+        <div class="pg-form-grid">
+          <div class="field">
+            <label for="cur-hours">Interval (hours)</label>
+            <input
+              id="cur-hours"
+              type="number"
+              min="1"
+              max="168"
+              disabled=${!!action.busy}
+              value=${curHours}
+              onInput=${(e) => setCurHours(e.currentTarget.value)}
+            />
+          </div>
+        </div>
+        <${DaemonModelPicker}
+          idPrefix="cur"
+          cliValue=${curCli}
+          modelValue=${curModel}
+          onCliChange=${(v) => {
+            setCurCli(v);
+            setCurModel('');
+          }}
+          onModelChange=${setCurModel}
+          cliOptions=${cliOptions}
+          discoveredMap=${discoveredMap}
+          onRefreshModels=${(id) => fetchModelsForCli(id, true)}
+          refreshing=${refreshingModels}
+          disabled=${!!action.busy}
+        />
+      </div>
+
+      <div class="pg-actions">
+        <button class="btn primary" disabled=${!!action.busy}>${action.busy || 'Save daemon settings'}</button>
+      </div>
+    </form>
+
+    <div class="stack">
+      <div class="pg-row-between">
+        <h3>Recent Daemon Runs & Output Log (${filteredRuns.length})</h3>
+        <select
+          aria-label="Filter daemon runs"
+          value=${runFilter}
+          onChange=${(e) => setRunFilter(e.currentTarget.value)}
+        >
+          <option value="all">All daemons</option>
+          ${DAEMON_META.map((d) => html`<option key=${d.id} value=${d.id}>${d.title}</option>`)}
+        </select>
+      </div>
+      ${filteredRuns.length === 0
+        ? html`<p class="pg-none">No daemon runs recorded yet. Click "Run now" on any daemon above to test it.</p>`
+        : html`<ul class="list">
+            ${filteredRuns.slice(0, 20).map((run) => {
+              const st = daemonStatusBadge(run.status);
+              const meta = DAEMON_META.find((d) => d.id === run.daemon);
+              return html`<li key=${run.id} class="panel stack">
+                <div class="pg-row-between">
+                  <div class="pg-actions">
+                    <strong>${meta?.title || run.daemon}</strong>
+                    ${run.agentId && html`<span class="badge mono">${run.agentId}</span>`}
+                    <span class=${st.cls}>${st.label}</span>
+                  </div>
+                  <span class="meta">${new Date(run.at).toLocaleString()} · ${run.durationMs}ms</span>
+                </div>
+                <div class="meta"><strong>Model used:</strong> <code class="mono">${run.modelUsed}</code></div>
+                <p class="meta">${run.summary}</p>
+                ${run.error && html`<p class="meta"><strong>Error:</strong> ${run.error}</p>`}
+                ${Array.isArray(run.outputPaths) &&
+                run.outputPaths.length > 0 &&
+                html`<div class="stack">
+                  <span class="meta"><strong>Output location:</strong></span>
+                  ${run.outputPaths.map((p) => html`<${CopyPathRow} key=${p} pathValue=${p} />`)}
+                </div>`}
+              </li>`;
+            })}
+          </ul>`}
+    </div>
+  </section>`;
+}
 
 export function CronSettings() {
   const [jobsRes, reloadJobs, err] = useFetch('api/cron/jobs');
@@ -404,6 +993,8 @@ export function CronSettings() {
     });
 
   return html`<div class="stack">
+    <${BackgroundDaemonsSection} onHeartbeatChange=${reloadHb} />
+
     <section class="pg-box stack" aria-labelledby="cron-new-h">
       <h2 id="cron-new-h">New scheduled automation</h2>
       <p class="hint">Run recurring agent prompts on a cron schedule (local time).</p>
@@ -3082,14 +3673,12 @@ export function WorkspaceV2Panels({ ws }) {
       <ul class="pg-cards grid narrow">
         ${topologies.map(
           (t) =>
-            html`<li key=${t.id} class="panel pg-card">
-              <div class="pg-row-between">
-                <strong>${t.name}</strong>
-                ${t.suggestedVerify && html`<span class="badge mono">${t.suggestedVerify}</span>`}
-              </div>
+            html`<li key=${t.id} class="panel pg-card topo-card">
+              <strong>${t.name}</strong>
+              ${t.suggestedVerify && html`<span class="badge mono">${t.suggestedVerify}</span>`}
               <p class="meta">${t.tagline} — ${t.bestFor}</p>
-              <span class="meta">Roles: ${t.members.map((m) => m.label).join(', ')}</span>
-              <div class="pg-actions">
+              <p class="meta">Roles: ${t.members.map((m) => m.label).join(', ')}</p>
+              <div class="pg-actions topo-foot">
                 <button type="button" class="btn small" disabled=${!!action.busy} onClick=${() => applyTopology(t)}>
                   Apply preset
                 </button>

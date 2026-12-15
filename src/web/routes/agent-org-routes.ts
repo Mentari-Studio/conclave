@@ -31,6 +31,18 @@ import { dedupeChoices } from '../../agents/auto-router.js';
 import { getDataDir } from '../../config/instance.js';
 import { readCustomModelHosts } from '../../custom-model-hosts.js';
 import { readPaBriefSchedule, runScheduledPaBriefs, writePaBriefSchedule } from '../../cron/pa-brief-scheduler.js';
+import { readHeartbeatConfig, runHeartbeatCheck } from '../../cron/heartbeat.js';
+import {
+  DaemonConfigPatchSchema,
+  latestRunByDaemon,
+  listDaemonRuns,
+  readDaemonConfig,
+  recordDaemonRun,
+  writeDaemonConfig,
+  type DaemonId,
+} from '../../agents/daemon-settings.js';
+import { dreamAgent } from '../../agents/memory-dreaming.js';
+import { runCurator } from '../../agents/learning.js';
 import {
   getCollabState,
   joinCollabSession,
@@ -110,13 +122,55 @@ export function registerAgentOrgRoutes(
   deps: DelegationDeps,
   monitor?: UsageMonitor,
   broadcast?: (event: string, data: unknown) => void,
-  notifyLead?: (workspaceId: string, leadAgentId: string, prompt: string) => Promise<void>
+  notifyLead?: (workspaceId: string, leadAgentId: string, prompt: string) => Promise<void>,
+  checkChatFailovers?: () => Promise<string[]>
 ): void {
+  const runUsageRefresh = async () => {
+    if (!monitor) return [];
+    const startedAt = Date.now();
+    try {
+      const readings = await monitor.refresh();
+      recordDaemonRun({
+        daemon: 'usageMonitor',
+        at: Date.now(),
+        status: 'success',
+        modelUsed: 'system (quota poll)',
+        summary: `Refreshed ${readings.length} quota source(s): ${readings
+          .map((r) => `${r.source}${r.remainingPct !== undefined ? ` ${Math.round(r.remainingPct)}%` : ''}`)
+          .join(', ')}.`,
+        outputPaths: ['conclave.db (quota)'],
+        durationMs: Date.now() - startedAt,
+      });
+      return readings;
+    } catch (err) {
+      recordDaemonRun({
+        daemon: 'usageMonitor',
+        at: Date.now(),
+        status: 'failed',
+        modelUsed: 'system (quota poll)',
+        summary: 'Quota usage refresh failed.',
+        outputPaths: ['conclave.db (quota)'],
+        error: err instanceof Error ? err.message : String(err),
+        durationMs: Date.now() - startedAt,
+      });
+      throw err;
+    }
+  };
+
   if (!process.env.VITEST) {
-    const timer = setInterval(() => void tick(deps).catch(() => {}), 15_000);
+    const timer = setInterval(() => {
+      if (!readDaemonConfig().quotaFailover.enabled) return;
+      void tick(deps).catch(() => {});
+    }, 15_000);
     // Human decision 2026-11-29: every quota source every 10 min, first read shortly after boot.
-    const usage = setInterval(() => void monitor?.refresh().catch(() => {}), 10 * 60_000);
-    const first = setTimeout(() => void monitor?.refresh().catch(() => {}), 3_000);
+    const usage = setInterval(() => {
+      if (!readDaemonConfig().usageMonitor.enabled) return;
+      void runUsageRefresh().catch(() => {});
+    }, 10 * 60_000);
+    const first = setTimeout(() => {
+      if (!readDaemonConfig().usageMonitor.enabled) return;
+      void runUsageRefresh().catch(() => {});
+    }, 3_000);
     for (const t of [timer, usage, first]) t.unref();
     app.addHook('onClose', async () => {
       clearInterval(timer);
@@ -124,6 +178,96 @@ export function registerAgentOrgRoutes(
       clearTimeout(first);
     });
   }
+
+  // Centralized Background Daemons control plane (enable/disable, model selection, status & output log).
+  app.get('/api/daemons', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    const q = (req.query ?? {}) as { daemon?: string; limit?: string };
+    const daemonFilter = (['dreaming', 'curator', 'heartbeat', 'usageMonitor', 'quotaFailover'] as const).includes(
+      q.daemon as DaemonId
+    )
+      ? (q.daemon as DaemonId)
+      : undefined;
+    const limit = Math.max(1, Math.min(60, Number(q.limit) || 30));
+    return {
+      success: true,
+      data: {
+        config: readDaemonConfig(),
+        heartbeat: readHeartbeatConfig(),
+        latest: latestRunByDaemon(),
+        runs: listDaemonRuns({ daemon: daemonFilter, limit }),
+      },
+    };
+  });
+
+  app.put('/api/daemons', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      humanOnly(req, 'changes daemon settings');
+      const patch = DaemonConfigPatchSchema.parse(req.body ?? {});
+      const config = writeDaemonConfig(patch);
+      return { success: true, data: { config, latest: latestRunByDaemon() } };
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
+
+  app.post<{ Params: { name: string } }>('/api/daemons/:name/run', async (req, reply) => {
+    if (!agentGate(req, reply)) return;
+    try {
+      humanOnly(req, 'runs a background daemon');
+      const name = req.params.name as DaemonId;
+      const body = z
+        .object({ agentId: z.string().min(1).max(80).optional() })
+        .strict()
+        .parse(req.body ?? {});
+      if (name === 'dreaming') {
+        const agents = await listAgents();
+        const target = body.agentId ? agents.find((a) => a.id === body.agentId) : agents[0];
+        if (!target) throw new AgentStoreError('No agent found to run Dreaming on', 'not_found');
+        const entry = await dreamAgent(target.id);
+        return { success: true, data: { entry, latest: latestRunByDaemon(), runs: listDaemonRuns({ limit: 30 }) } };
+      }
+      if (name === 'curator') {
+        const agents = await listAgents();
+        const target = body.agentId ? agents.find((a) => a.id === body.agentId) : agents[0];
+        if (!target) throw new AgentStoreError('No agent found to run Skill Curator on', 'not_found');
+        const result = await runCurator(target);
+        return { success: true, data: { result, latest: latestRunByDaemon(), runs: listDaemonRuns({ limit: 30 }) } };
+      }
+      if (name === 'heartbeat') {
+        const report = await runHeartbeatCheck({ forceNotify: false });
+        return { success: true, data: { report, latest: latestRunByDaemon(), runs: listDaemonRuns({ limit: 30 }) } };
+      }
+      if (name === 'usageMonitor') {
+        const readings = await runUsageRefresh();
+        return { success: true, data: { readings, latest: latestRunByDaemon(), runs: listDaemonRuns({ limit: 30 }) } };
+      }
+      if (name === 'quotaFailover') {
+        const startedAt = Date.now();
+        const [taskChanged, chatSwitched] = await Promise.all([
+          tick(deps).catch(() => [] as string[]),
+          checkChatFailovers ? checkChatFailovers().catch(() => [] as string[]) : Promise.resolve([] as string[]),
+        ]);
+        const run = recordDaemonRun({
+          daemon: 'quotaFailover',
+          at: Date.now(),
+          status: 'success',
+          modelUsed: 'system (failover watcher)',
+          summary:
+            taskChanged.length || chatSwitched.length
+              ? `Switched ${chatSwitched.length} chat/Lead session(s) and updated ${taskChanged.length} task(s).`
+              : 'All active agent sessions healthy — no quota failover needed.',
+          outputPaths: ['conclave.db (quota, tasks)'],
+          durationMs: Date.now() - startedAt,
+        });
+        return { success: true, data: { run, latest: latestRunByDaemon(), runs: listDaemonRuns({ limit: 30 }) } };
+      }
+      throw new AgentStoreError(`Unknown daemon "${name}"`, 'invalid');
+    } catch (err) {
+      return agentErrorReply(reply, err);
+    }
+  });
 
   app.get('/api/agents/usage', async (req, reply) => {
     if (!agentGate(req, reply)) return;
