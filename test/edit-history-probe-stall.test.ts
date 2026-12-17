@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const DEAD = '/mnt/dead-nas';
 
 vi.hoisted(() => {
-  process.env.CONCLAVE_PATH_PROBE_TIMEOUT_MS = '100';
+  process.env.CONCLAVEHUB_PATH_PROBE_TIMEOUT_MS = '100';
 });
 
 vi.mock('node:fs/promises', async (importOriginal) => {

@@ -1,7 +1,7 @@
 /**
- * @fileoverview Conclave hub side of hub + members (BRAINSTORM.md P3 §6, human decision 2026-11-29).
+ * @fileoverview Hub side of hub + members (BRAINSTORM.md P3 §6, human decision 2026-11-29).
  *
- * - Members: conclave.db (kind `member`), one record per computer: id, name, SHA-256 of its token.
+ * - Members: conclavehub.db (kind `member`), one record per computer: id, name, SHA-256 of its token.
  *   The token (`amm_` + 32 random bytes) is shown once at creation; revoking deletes the record. Synchronous
  *   reads, because the auth middleware verifies a token on every member request.
  * - Presence (memory only): last seen, the CLIs and case names the member allows, its e-stop.
@@ -13,7 +13,7 @@
  */
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { AgentStoreError } from './agent-store.js';
-import { deleteDoc, listDocs, putDoc } from './conclave-db.js';
+import { deleteDoc, listDocs, putDoc } from './conclavehub-db.js';
 
 export const MEMBER_TOKEN_PREFIX = 'amm_';
 const MEMBER_ID_RE = /^mb-[a-z0-9]{8}$/;

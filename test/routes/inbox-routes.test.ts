@@ -1,7 +1,7 @@
 /**
  * @fileoverview Agent inbox routes (src/web/routes/inbox-routes.ts) via app.inject().
  *
- * The caller is whoever `X-Conclave-Parent-Session` resolves to (live session, same
+ * The caller is whoever `X-ConclaveHub-Parent-Session` resolves to (live session, same
  * owner as the receiver). These tests pin what that decides: who a post is from,
  * whether a read marks seen or is a peek, and who may ack. Plus the wait rule (parks
  * while nothing is UNSEEN), the full-inbox 409 and the owner-scoped summary.
@@ -53,7 +53,7 @@ async function createHarness(): Promise<Harness> {
   return { app, ctx };
 }
 
-const as = (caller?: string) => (caller ? { 'x-conclave-parent-session': caller } : {});
+const as = (caller?: string) => (caller ? { 'x-conclavehub-parent-session': caller } : {});
 
 describe('agent inbox routes', () => {
   let h: Harness;
@@ -69,7 +69,7 @@ describe('agent inbox routes', () => {
   beforeEach(async () => {
     agentInbox.resetForTests();
     currentUser = undefined;
-    delete process.env.CONCLAVE_MULTIUSER;
+    delete process.env.CONCLAVEHUB_MULTIUSER;
     h = await createHarness();
   });
 
@@ -77,7 +77,7 @@ describe('agent inbox routes', () => {
     for (const id of [RX, TX, OTHER]) sessionWaits.cancelAll(id);
     await h.app.close();
     agentInbox.resetForTests();
-    delete process.env.CONCLAVE_MULTIUSER;
+    delete process.env.CONCLAVEHUB_MULTIUSER;
   });
 
   describe('from', () => {
@@ -102,7 +102,7 @@ describe('agent inbox routes', () => {
     });
 
     it('multi-user, admin: may act as any session of the receiver’s owner (admins see everything)', async () => {
-      process.env.CONCLAVE_MULTIUSER = '1';
+      process.env.CONCLAVEHUB_MULTIUSER = '1';
       currentUser = { username: 'root', role: 'admin' };
       (h.ctx.sessions.get(RX) as unknown as { owner: string }).owner = 'bob';
       (h.ctx.sessions.get(TX) as unknown as { owner: string }).owner = 'bob';
@@ -111,7 +111,7 @@ describe('agent inbox routes', () => {
     });
 
     it('multi-user: a session of another owner never resolves as the sender', async () => {
-      process.env.CONCLAVE_MULTIUSER = '1';
+      process.env.CONCLAVEHUB_MULTIUSER = '1';
       currentUser = { username: 'alice', role: 'admin' };
       (h.ctx.sessions.get(RX) as unknown as { owner: string }).owner = 'alice';
       (h.ctx.sessions.get(TX) as unknown as { owner: string }).owner = 'bob';

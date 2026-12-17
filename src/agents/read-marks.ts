@@ -3,7 +3,7 @@
  * `(username, ws, channel)` in `channel_reads`, so marking a channel read is an O(1) single-row upsert
  * instead of rewriting a giant per-user JSON blob.
  */
-import { db, tx } from './conclave-db.js';
+import { db, tx } from './conclavehub-db.js';
 
 export type ReadMarks = Record<string, Record<string, number>>;
 

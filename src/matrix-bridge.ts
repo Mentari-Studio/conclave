@@ -1,12 +1,12 @@
 /**
  * @fileoverview Matrix Client-Server API messaging bridge (zero external native dependencies).
  *
- * Sends outbound Conclave alerts to configured Matrix rooms and optionally polls `/sync`
+ * Sends outbound ConclaveHub alerts to configured Matrix rooms and optionally polls `/sync`
  * for inbound replies from allowlisted rooms.
  */
 import { randomUUID } from 'node:crypto';
 import { getDataDir } from './config/instance.js';
-import { getDoc, putDoc } from './agents/conclave-db.js';
+import { getDoc, putDoc } from './agents/conclavehub-db.js';
 import { openSecret, sealSecret } from './secret-box.js';
 import type { ChannelAdapter, ChannelAdapterStatus, GatewayMessage } from './messaging-gateway.js';
 
@@ -140,7 +140,7 @@ export class MatrixBridge implements ChannelAdapter {
     const cfg = this.readConfig();
     if (!cfg.enabled || cfg.roomIds.length === 0) return;
     if (cfg.scope === 'attention' && alert.urgency === 'info') return;
-    const body = `[Conclave] ${alert.title}\n${alert.body}`;
+    const body = `[ConclaveHub] ${alert.title}\n${alert.body}`;
     for (const room of cfg.roomIds) {
       await this.sendRoomMessage(room, body);
     }
@@ -154,7 +154,7 @@ export class MatrixBridge implements ChannelAdapter {
     if (cfg.roomIds.length === 0) return { ok: false, sent: 0, error: 'Add at least one Matrix room ID first.' };
     let sent = 0;
     for (const room of cfg.roomIds) {
-      if (await this.sendRoomMessage(room, 'Conclave Matrix bridge test succeeded.')) sent++;
+      if (await this.sendRoomMessage(room, 'ConclaveHub Matrix bridge test succeeded.')) sent++;
     }
     return { ok: sent > 0, sent, ...(sent === 0 && this.lastError ? { error: this.lastError } : {}) };
   }

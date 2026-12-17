@@ -2,13 +2,13 @@
  * @fileoverview Mark mode for previewed pages: the user clicks elements of the page and each one goes to
  * the agent with what it is (selector, box, text, a few computed styles, its HTML).
  *
- * The preview is sandboxed (opaque origin: html-view's CSP, the web-tab iframe's `sandbox`), so Conclave
- * cannot reach into its DOM. This script is injected into the page instead and talks to Conclave only by
- * `postMessage`: it stays idle until the parent frame sends `{ conclaveMark: 'on' }`, answers only its
+ * The preview is sandboxed (opaque origin: html-view's CSP, the web-tab iframe's `sandbox`), so ConclaveHub
+ * cannot reach into its DOM. This script is injected into the page instead and talks to ConclaveHub only by
+ * `postMessage`: it stays idle until the parent frame sends `{ conclavehubMark: 'on' }`, answers only its
  * parent, and sends nothing but the picked element's description.
  */
 
-export const MARK_SCRIPT = `<script>(function(){if(window.__conclaveMark||window.parent===window)return;window.__conclaveMark=1;
+export const MARK_SCRIPT = `<script>(function(){if(window.__conclavehubMark||window.parent===window)return;window.__conclavehubMark=1;
 var on=false,box,tag,pins=[],layer;
 function css(e,s){for(var k in s)e.style.setProperty(k,s[k],'important');return e}
 function mk(){if(box)return;
@@ -23,7 +23,7 @@ var par=e.parentElement;if(par){var same=[].filter.call(par.children,function(x)
 p.unshift(s);e=par;if(e===document.body)break}return p.join(' > ')}
 function info(e){var r=e.getBoundingClientRect(),cs=getComputedStyle(e),st={};
 ['color','background-color','font-size','font-weight','line-height','padding','margin','display','gap','border-radius'].forEach(function(k){var v=cs.getPropertyValue(k);if(v&&v!=='normal'&&v!=='0px'&&v!=='rgba(0, 0, 0, 0)')st[k]=v});
-var h=e.outerHTML;return{conclaveMark:'pick',selector:sel(e),tag:e.tagName.toLowerCase(),
+var h=e.outerHTML;return{conclavehubMark:'pick',selector:sel(e),tag:e.tagName.toLowerCase(),
 rect:{x:Math.round(r.left+scrollX),y:Math.round(r.top+scrollY),width:Math.round(r.width),height:Math.round(r.height)},
 viewport:{width:innerWidth,height:innerHeight},text:(e.innerText||'').trim().replace(/\\s+/g,' ').slice(0,160),
 html:h.length>1500?h.slice(0,1500)+'…':h,styles:st,page:location.pathname+location.search}}
@@ -36,13 +36,13 @@ d.textContent=p.n;layer.append(d);
 var o=css(document.createElement('div'),{position:'absolute',left:(r.left+scrollX)+'px',top:(r.top+scrollY)+'px',width:r.width+'px',height:r.height+'px',outline:'2px dashed #f0b44c','border-radius':'3px'});layer.append(o)})}
 function move(ev){if(on)show(ev.target)}
 function click(ev){if(!on)return;ev.preventDefault();ev.stopPropagation();parent.postMessage(info(ev.target),'*')}
-function key(ev){if(on&&ev.key==='Escape'){parent.postMessage({conclaveMark:'cancel'},'*')}}
-addEventListener('message',function(ev){if(ev.source!==parent||!ev.data)return;var m=ev.data.conclaveMark;
+function key(ev){if(on&&ev.key==='Escape'){parent.postMessage({conclavehubMark:'cancel'},'*')}}
+addEventListener('message',function(ev){if(ev.source!==parent||!ev.data)return;var m=ev.data.conclavehubMark;
 if(m==='on'||m==='off'){mk();on=m==='on';document.documentElement.style.cursor=on?'crosshair':'';if(!on)show(null)}
 if(m==='pins'){mk();pins=ev.data.pins||[];draw()}});
 addEventListener('mousemove',move,true);addEventListener('click',click,true);addEventListener('keydown',key,true);
 addEventListener('scroll',function(){if(on)show(null)},true);addEventListener('resize',draw);
-parent.postMessage({conclaveMark:'ready'},'*')})();</script>`;
+parent.postMessage({conclavehubMark:'ready'},'*')})();</script>`;
 
 /** Inserts the Mark script at the end of the document's `<head>` (or its start, without one). */
 export function injectMarkScript(html: string): string {

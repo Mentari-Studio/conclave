@@ -1,5 +1,5 @@
 /** Reported input and output tokens attributed to the thread that initiated the work. */
-import { getDoc, putDoc, tx } from './conclave-db.js';
+import { getDoc, putDoc, tx } from './conclavehub-db.js';
 import type { TaskOrigin } from './task-store.js';
 
 interface Usage {

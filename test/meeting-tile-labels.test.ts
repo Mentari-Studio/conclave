@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error browser module without types
-import { compactCount, modelLabel, toolLabel } from '../src/web/public/conclave/meeting-activity.js';
+import { compactCount, modelLabel, toolLabel } from '../src/web/public/conclavehub/meeting-activity.js';
 
 describe('meeting tile labels', () => {
   it('names tool calls in words', () => {
-    expect(toolLabel({ name: 'mcp__conclave__meeting_say' }).label).toBe('Speaking');
+    expect(toolLabel({ name: 'mcp__conclavehub__meeting_say' }).label).toBe('Speaking');
     expect(toolLabel({ name: 'Bash' })).toEqual({ label: 'Terminal', icon: 'term' });
     expect(toolLabel({ name: 'Bash', step: 'Testing' }).label).toBe('Testing');
     expect(toolLabel({ name: 'Read' }).label).toBe('Reading');

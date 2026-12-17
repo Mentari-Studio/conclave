@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { createAgent } from '../src/agents/agent-store.js';
-import { HAIR, PRESETS, randomRecipe, recipeForId } from '../src/web/public/conclave/character/presets.js';
-import { AGENT_TOKEN_HEADER } from '../src/web/conclave-auth.js';
+import { HAIR, PRESETS, randomRecipe, recipeForId } from '../src/web/public/conclavehub/character/presets.js';
+import { AGENT_TOKEN_HEADER } from '../src/web/conclavehub-auth.js';
 import { registerAgentRoutes } from '../src/web/routes/agent-routes.js';
 import { createRouteTestHarness } from './routes/_route-test-utils.js';
 
@@ -128,7 +128,7 @@ describe('agent characters', () => {
       }
       expect((await put(body, '/api/agents/wrong-id/character')).statusCode).toBe(404);
       expect((await put(body, '/api/agents/INVALID/character')).statusCode).toBe(400);
-      const token = { [AGENT_TOKEN_HEADER]: 'agent-session-token', 'x-conclave-parent-session': 'agent-session' };
+      const token = { [AGENT_TOKEN_HEADER]: 'agent-session-token', 'x-conclavehub-parent-session': 'agent-session' };
       for (const method of ['PUT', 'DELETE'] as const) {
         const denied = await app.inject({ method, url, headers: token });
         expect(denied.statusCode).toBe(403);
@@ -205,7 +205,7 @@ describe('agent characters', () => {
 
 describe('character player', () => {
   it('has one visible animation clock, and avatar-only and reduced motion only load the still', async () => {
-    const { create, SIZE } = await import('../src/web/public/conclave/character/player.js');
+    const { create, SIZE } = await import('../src/web/public/conclavehub/character/player.js');
     const loaded: string[] = [];
     const doc = Object.assign(new EventTarget(), { hidden: false });
     const motion = Object.assign(new EventTarget(), { matches: false });

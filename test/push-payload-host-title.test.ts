@@ -1,6 +1,6 @@
 /**
  * Verifies that web-push payloads include the hostname-aware `hostTitle`
- * field so service-worker OS notifications can disambiguate Conclave
+ * field so service-worker OS notifications can disambiguate ConclaveHub
  * instances on multiple machines (laptop / dev box / NAS).
  *
  * The in-page Notification path (notification-manager.js) prefixes with
@@ -76,7 +76,7 @@ describe('push payload hostTitle (Web Push hostname plumbing)', () => {
     setVapidDetails.mockClear();
   });
 
-  it('includes hostTitle = conclave:<titleHostname> in the payload', async () => {
+  it('includes hostTitle = conclavehub:<titleHostname> in the payload', async () => {
     const server = makeServerWithHost('laptop');
     await (
       server as unknown as {
@@ -88,7 +88,7 @@ describe('push payload hostTitle (Web Push hostname plumbing)', () => {
     });
 
     const payload = lastPayload();
-    expect(payload.hostTitle).toBe('conclave:laptop');
+    expect(payload.hostTitle).toBe('conclavehub:laptop');
     // The bare event title is preserved separately so the SW can compose them.
     expect(payload.title).toBe('Waiting for Input');
   });
@@ -106,8 +106,8 @@ describe('push payload hostTitle (Web Push hostname plumbing)', () => {
     });
 
     const payload = lastPayload();
-    expect(payload.hostTitle).toMatch(/^conclave:.+/);
-    expect(payload.hostTitle).not.toBe('conclave:');
+    expect(payload.hostTitle).toMatch(/^conclavehub:.+/);
+    expect(payload.hostTitle).not.toBe('conclavehub:');
     expect(payload.title).toBe('Permission Required');
   });
 
@@ -129,8 +129,8 @@ describe('push payload hostTitle (Web Push hostname plumbing)', () => {
     expect(sendNotification).toHaveBeenCalledTimes(2);
     const first = JSON.parse(sendNotification.mock.calls[0][1] as string) as PushPayload;
     const second = JSON.parse(sendNotification.mock.calls[1][1] as string) as PushPayload;
-    expect(first.hostTitle).toBe('conclave:host-a');
-    expect(second.hostTitle).toBe('conclave:host-b');
+    expect(first.hostTitle).toBe('conclavehub:host-a');
+    expect(second.hostTitle).toBe('conclavehub:host-b');
   });
 });
 
@@ -138,17 +138,17 @@ describe('push payload hostTitle (Web Push hostname plumbing)', () => {
 // The SW logic at sw.js:130 composes the OS notification title from the
 // payload. It's a 3-line conditional we mirror here so any future change
 // (e.g. swapping the separator) shows up in this test instead of being
-// caught only by users running multiple Conclave instances.
+// caught only by users running multiple ConclaveHub instances.
 
 function computeSwDisplayTitle(payload: { title?: string; hostTitle?: string }): string {
   const { title, hostTitle } = payload;
-  return hostTitle && title ? `${hostTitle}: ${title}` : title || hostTitle || 'Conclave';
+  return hostTitle && title ? `${hostTitle}: ${title}` : title || hostTitle || 'ConclaveHub';
 }
 
 describe('service worker displayTitle composition (mirrors sw.js)', () => {
   it('joins host and title with ": " when both present', () => {
-    expect(computeSwDisplayTitle({ hostTitle: 'conclave:laptop', title: 'Permission Required' })).toBe(
-      'conclave:laptop: Permission Required'
+    expect(computeSwDisplayTitle({ hostTitle: 'conclavehub:laptop', title: 'Permission Required' })).toBe(
+      'conclavehub:laptop: Permission Required'
     );
   });
 
@@ -157,11 +157,11 @@ describe('service worker displayTitle composition (mirrors sw.js)', () => {
   });
 
   it('falls back to hostTitle alone when title is missing', () => {
-    expect(computeSwDisplayTitle({ hostTitle: 'conclave:laptop' })).toBe('conclave:laptop');
+    expect(computeSwDisplayTitle({ hostTitle: 'conclavehub:laptop' })).toBe('conclavehub:laptop');
   });
 
-  it('defaults to "Conclave" when both missing', () => {
-    expect(computeSwDisplayTitle({})).toBe('Conclave');
+  it('defaults to "ConclaveHub" when both missing', () => {
+    expect(computeSwDisplayTitle({})).toBe('ConclaveHub');
   });
 });
 

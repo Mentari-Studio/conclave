@@ -6,7 +6,7 @@
  * The pane fixtures are verbatim captures (`tmux capture-pane -p`, rows shortened to their
  * tail) and verbatim tmux CLIENT stream chunks, both from a live jcode v0.98.1 pane driven
  * through real turns on 2026-10-16: a plain reply, a bash tool call, and a streamed answer.
- * The client stream matters because that is what Conclave's PTY reads, and tmux redraws only
+ * The client stream matters because that is what ConclaveHub's PTY reads, and tmux redraws only
  * the cells that changed, so the composer glyph has to survive that diffing.
  *
  * Port: none (pure functions plus a Session with a scripted fake pane).
@@ -50,7 +50,7 @@ const atRest =
   `   21s · 199.6 tps · ↑17k ↓2k\n${FOOTER_REST}`;
 
 /**
- * The tmux client stream (what Conclave's PTY reads). Mid-turn it is the spinner cell being
+ * The tmux client stream (what ConclaveHub's PTY reads). Mid-turn it is the spinner cell being
  * repainted on its own; the turn's end repaints the composer row, and the only cell there
  * that changes is `…` turning into `>` (the prompt number is not resent).
  */
@@ -211,7 +211,7 @@ describe('jcode interactive idle detection', () => {
       workingDir: '/tmp',
       mode: 'jcode',
       mux,
-      muxSession: { muxName: 'conclave-test', sessionId: 'test', createdAt: Date.now() },
+      muxSession: { muxName: 'conclavehub-test', sessionId: 'test', createdAt: Date.now() },
     } as ConstructorParameters<typeof Session>[0]);
   }
 

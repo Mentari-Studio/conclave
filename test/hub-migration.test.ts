@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import http from 'node:http';
 import Fastify from 'fastify';
 import { createAgent } from '../src/agents/agent-store.js';
-import { db, putDoc, resetConclaveDbForTests } from '../src/agents/conclave-db.js';
+import { db, putDoc, resetConclaveHubDbForTests } from '../src/agents/conclavehub-db.js';
 import { createMember, resetHubForTests } from '../src/agents/hub-members.js';
 import { buildHubCandidates, discoverHub } from '../src/agents/hub-discovery.js';
 import { createMemberClient, readMemberConfig, writeMemberConfig } from '../src/agents/member-client.js';
@@ -66,7 +66,7 @@ async function seedOldHub(): Promise<void> {
 
 beforeEach(() => {
   resetHubForTests();
-  resetConclaveDbForTests();
+  resetConclaveHubDbForTests();
 });
 
 describe('hub-to-member migration', () => {
@@ -81,7 +81,7 @@ describe('hub-to-member migration', () => {
         payload: { hubUrl: 'http://127.0.0.1:9', token: 'amm_x', removeOldData: true },
       });
       expect(send.statusCode).toBe(403);
-      expect(send.json().error).toMatch(/Conclave Pro/);
+      expect(send.json().error).toMatch(/ConclaveHub Pro/);
       expect(db().prepare('SELECT COUNT(*) AS n FROM workspaces').get()?.n).toBe(1);
       expect(await readMemberConfig()).toBeUndefined();
 
@@ -166,7 +166,7 @@ describe('hub-to-member migration', () => {
       'http://192.168.1.50',
     ]);
     expect(buildHubCandidates('192.168.1.50', 4444)).toEqual(['http://192.168.1.50:4444', 'https://192.168.1.50:4444']);
-    expect(buildHubCandidates('myhub.conclave.cloud')[0]).toBe('https://myhub.conclave.cloud');
+    expect(buildHubCandidates('myhub.conclavehub.com')[0]).toBe('https://myhub.conclavehub.com');
 
     // Spin up a real hub endpoint on an ephemeral port and discover it using bare IP + custom port
     const server = http.createServer((req, res) => {

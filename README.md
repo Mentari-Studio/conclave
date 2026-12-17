@@ -1,6 +1,6 @@
-<p align="center"><img src="src/web/public/conclave/logo.png" alt="Conclave logo" width="128"></p>
+<p align="center"><img src="src/web/public/conclavehub/logo.png" alt="ConclaveHub logo" width="128"></p>
 
-<h1 align="center">Conclave</h1>
+<h1 align="center">ConclaveHub</h1>
 
 <p align="center"><strong>Your AI coding agents, working as a team.</strong></p>
 
@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/conclave/chat.png" alt="A Conclave workspace: channels and agents on the left, the team's chat in the middle" width="900">
+  <img src="docs/images/conclavehub/chat.png" alt="A ConclaveHub workspace: channels and agents on the left, the team's chat in the middle" width="900">
 </p>
 
 ## Table of Contents
@@ -29,7 +29,7 @@
 - [First steps](#first-steps)
 - [Remote access (Phone & other computers)](#open-it-from-your-phone-or-another-computer)
   - [HTTPS over Tailscale](#option-a-https-over-tailscale-recommended)
-  - [Self-signed HTTPS](#option-b-conclaves-own-https)
+  - [Self-signed HTTPS](#option-b-conclavehubs-own-https)
   - [Running as a service](#running-as-a-service)
 - [Android app & OTA updates](#android-app--ota-updates)
 - [Commands](#commands)
@@ -47,7 +47,7 @@
 - **Team chat & multi-machine.** Channels, direct messages, files, one hub with other machines joining it, self-hosted with zero telemetry.
 
 <p align="center">
-  <img src="docs/images/conclave/meeting.gif" alt="An animated Conclave meeting replay: 3D agent tiles taking turns with live captions, and the timeline" width="900">
+  <img src="docs/images/conclavehub/meeting.gif" alt="An animated ConclaveHub meeting replay: 3D agent tiles taking turns with live captions, and the timeline" width="900">
 </p>
 
 ## Install
@@ -63,17 +63,17 @@ You need **Linux or macOS**, and:
 | Node.js 22+ | [nodejs.org](https://nodejs.org) | `brew install node` |
 | tmux, git | `sudo apt install tmux git` | `brew install tmux git` |
 | Build tools | `sudo apt install build-essential python3` | `xcode-select --install` |
-| A coding agent, signed in | [Claude Code](https://docs.anthropic.com/en/docs/claude-code), [OpenCode](https://opencode.ai) or [another](docs/conclave/GUIDE.md#supported-coding-agents) | same |
+| A coding agent, signed in | [Claude Code](https://docs.anthropic.com/en/docs/claude-code), [OpenCode](https://opencode.ai) or [another](docs/conclavehub/GUIDE.md#supported-coding-agents) | same |
 
 **1. Clone and run setup**
 
 ```bash
-git clone https://github.com/Mentari-Studio/conclave.git
-cd conclave
+git clone https://github.com/Mentari-Studio/conclavehub.git
+cd conclavehub
 npm run setup
 ```
 
-**2. Start Conclave**
+**2. Start ConclaveHub**
 
 ```bash
 npm run web
@@ -92,9 +92,9 @@ node dist/index.js service install
 You need **Docker + Docker Compose v2**.
 
 ```bash
-git clone https://github.com/Mentari-Studio/conclave.git
-cd conclave
-bash docker/Start-Conclave.sh
+git clone https://github.com/Mentari-Studio/conclavehub.git
+cd conclavehub
+bash docker/Start-ConclaveHub.sh
 ```
 
 Or run `npm run setup -- --docker`. It writes `docker/.env`, builds the image, starts the container, and prints the URL and generated password. Full options and manual Compose steps: [docker/README.md](docker/README.md).
@@ -119,7 +119,7 @@ A real certificate, no browser warning, reachable only by your own devices.
 1. Install Tailscale on this computer and on your phone, and sign in to the same account.
 2. In the [Tailscale admin console](https://login.tailscale.com/admin/dns), turn on **MagicDNS** and
    **HTTPS Certificates**. Your computer's Tailscale name then appears in a public certificate log.
-3. Start Conclave on this computer only, so HTTPS is the only way in from outside:
+3. Start ConclaveHub on this computer only, so HTTPS is the only way in from outside:
 
    ```bash
    node dist/index.js web --host 127.0.0.1
@@ -134,9 +134,9 @@ A real certificate, no browser warning, reachable only by your own devices.
 5. Open the address it prints, like `https://my-pc.example.ts.net`. To undo: `tailscale serve reset`
    (this removes every serve setting on this computer).
 
-### Option B: Conclave's own HTTPS
+### Option B: ConclaveHub's own HTTPS
 
-No Tailscale needed. Conclave makes its own certificate, so each browser warns once.
+No Tailscale needed. ConclaveHub makes its own certificate, so each browser warns once.
 
 1. Install `openssl` if you don't have it, then start with `--https`:
 
@@ -148,8 +148,8 @@ No Tailscale needed. Conclave makes its own certificate, so each browser warns o
 
 Other computers can't join this hub with the self-made certificate; use option A for that.
 
-**Have your own certificate?** Save it as `~/.conclave/certs/server.crt` and `server.key`, then restart. For a
-domain name, also set `CONCLAVE_ALLOWED_HOSTS=your.domain` where Conclave starts.
+**Have your own certificate?** Save it as `~/.conclavehub/certs/server.crt` and `server.key`, then restart. For a
+domain name, also set `CONCLAVEHUB_ALLOWED_HOSTS=your.domain` where ConclaveHub starts.
 
 ### Running as a service
 
@@ -198,7 +198,7 @@ node scripts/publish-android-ota.mjs --build --token <admin-device-token> --note
 ```
 
 Connected tablets see an update banner automatically (and can also check manually in **Settings → App updates**). On the
-first OTA update, Android prompts once to allow **Install unknown apps** for Conclave.
+first OTA update, Android prompts once to allow **Install unknown apps** for ConclaveHub.
 
 ## Commands
 
@@ -211,26 +211,26 @@ first OTA update, Android prompts once to allow **Install unknown apps** for Con
 | `node dist/index.js service uninstall` | Undo that |
 
 **Update** (service): `git pull && npm ci --ignore-scripts && npm rebuild node-pty && npm run build`, then
-`systemctl --user restart conclave-web` (macOS: `launchctl kickstart -k gui/$(id -u)/com.conclave.web`).
+`systemctl --user restart conclavehub-web` (macOS: `launchctl kickstart -k gui/$(id -u)/com.conclavehub.web`).
 
-**Uninstall**: remove the service, delete the `conclave` folder, and `~/.conclave/` (your data).
+**Uninstall**: remove the service, delete the `conclavehub` folder, and `~/.conclavehub/` (your data).
 
 ## Documentation
 
-- [Guide](docs/conclave/GUIDE.md): first run, meetings, free mode, several computers, all options
-- [Troubleshooting](docs/conclave/GUIDE.md#troubleshooting)
-- [Security and privacy](docs/conclave/GUIDE.md#security-and-privacy) · [Report a vulnerability](.github/SECURITY.md)
-- [Design notes](docs/conclave/)
+- [Guide](docs/conclavehub/GUIDE.md): first run, meetings, free mode, several computers, all options
+- [Troubleshooting](docs/conclavehub/GUIDE.md#troubleshooting)
+- [Security and privacy](docs/conclavehub/GUIDE.md#security-and-privacy) · [Report a vulnerability](.github/SECURITY.md)
+- [Design notes](docs/conclavehub/)
 
 ## Contributing
 
-Issues and pull requests are welcome. Conclave is early: expect rough edges. Run `npm run dev` to start from
+Issues and pull requests are welcome. ConclaveHub is early: expect rough edges. Run `npm run dev` to start from
 source, `npx prettier --write <file>` (or `npm run format`) before committing (the pre-commit hook checks formatting),
-and `npm test` before you open a pull request. See the [roadmap](docs/conclave/GUIDE.md#status-and-roadmap).
+and `npm test` before you open a pull request. See the [roadmap](docs/conclavehub/GUIDE.md#status-and-roadmap).
 
 ## Credits and license
 
-Conclave is built on **[Codeman](https://github.com/Ark0N/Codeman)** by Ark0N, which provides the session
+ConclaveHub is built on **[Codeman](https://github.com/Ark0N/Codeman)** by Ark0N, which provides the session
 manager, terminal and multi-agent engine underneath. The agents' memory and skills follow ideas from
 **[Hermes Agent](https://github.com/NousResearch/hermes-agent)** by Nous Research, and the meeting room was
 inspired by **[agent-standup](https://github.com/Atoll92/agent-standup)**. The chat page's design learned from
@@ -238,5 +238,5 @@ inspired by **[agent-standup](https://github.com/Atoll92/agent-standup)**. The c
 and the other
 third-party notices are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
-Conclave is free software under the **[GNU AGPL-3.0](LICENSE)**: you can use, change and share it; if you run a
+ConclaveHub is free software under the **[GNU AGPL-3.0](LICENSE)**: you can use, change and share it; if you run a
 changed version as a service for others, you must offer them its source code.

@@ -10,7 +10,7 @@
  * Every write keeps the previous text in `.versions/<n>.md` (history + revert). A PINNED skill is changed
  * by a human only (the reference agent curator invariant). Support files live under `references/` (markdown) and
  * `scripts/` (.py, .sh): a script an agent writes turns its skill into a draft until the user approves it.
- * Every non-human save is appended to the "What agents learned" feed (conclave.db `learned`) and
+ * Every non-human save is appended to the "What agents learned" feed (conclavehub.db `learned`) and
  * announced through `onSkillLearned` (the server turns it into an SSE event + push).
  */
 
@@ -20,7 +20,7 @@ import { AgentStoreError, agentDir, agentsRoot, readJsonFile, serialized, writeF
 import { firstThreatMessage, redactSecrets } from './text-safety.js';
 import { scanSkillFiles } from './skill-scanner.js';
 import type { Writer } from './memory-store.js';
-import { db, tx } from './conclave-db.js';
+import { db, tx } from './conclavehub-db.js';
 
 export const SKILL_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export const SKILL_DESCRIPTION_MAX = 300;

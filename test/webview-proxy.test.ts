@@ -156,7 +156,7 @@ describe('isFramableCrossOrigin', () => {
 
   it('allows a wildcard or explicit host', () => {
     expect(isFramableCrossOrigin(undefined, 'frame-ancestors *')).toBe(true);
-    expect(isFramableCrossOrigin(undefined, 'frame-ancestors https://conclave.example')).toBe(true);
+    expect(isFramableCrossOrigin(undefined, 'frame-ancestors https://conclavehub.example')).toBe(true);
   });
 });
 
@@ -194,7 +194,7 @@ describe('rewriteSetCookie', () => {
     expect(rewriteSetCookie('sid=abc; HttpOnly', CAP, true)).toContain(`Path=${PREFIX}`);
   });
 
-  it('drops Secure when Conclave itself is serving plain HTTP', () => {
+  it('drops Secure when ConclaveHub itself is serving plain HTTP', () => {
     // A Secure cookie over http is silently discarded by the browser.
     expect(rewriteSetCookie('sid=abc; Path=/; Secure', CAP, false)).not.toMatch(/secure/i);
     expect(rewriteSetCookie('sid=abc; Path=/; Secure', CAP, true)).toMatch(/Secure/);
@@ -206,26 +206,26 @@ describe('rewriteSetCookie', () => {
 });
 
 describe('filterCookieHeader', () => {
-  it("removes Conclave's own session cookie and keeps the dashboard's", () => {
-    expect(filterCookieHeader('conclave_session=SECRET; dash=1; other=2', ['conclave_session'])).toBe(
+  it("removes ConclaveHub's own session cookie and keeps the dashboard's", () => {
+    expect(filterCookieHeader('conclavehub_session=SECRET; dash=1; other=2', ['conclavehub_session'])).toBe(
       'dash=1; other=2'
     );
   });
 
   it('returns undefined when nothing survives', () => {
-    expect(filterCookieHeader('conclave_session=SECRET', ['conclave_session'])).toBeUndefined();
-    expect(filterCookieHeader(undefined, ['conclave_session'])).toBeUndefined();
+    expect(filterCookieHeader('conclavehub_session=SECRET', ['conclavehub_session'])).toBeUndefined();
+    expect(filterCookieHeader(undefined, ['conclavehub_session'])).toBeUndefined();
   });
 });
 
 describe('buildUpstreamRequestHeaders', () => {
   const upstream = new URL('http://127.0.0.1:4000/panel');
 
-  it('NEVER forwards Conclave credentials to the dashboard', () => {
+  it('NEVER forwards ConclaveHub credentials to the dashboard', () => {
     const headers = buildUpstreamRequestHeaders(
-      { authorization: 'Basic CONCLAVECREDS', cookie: 'conclave_session=SECRET; dash=1', accept: '*/*' },
+      { authorization: 'Basic CONCLAVEHUBCREDS', cookie: 'conclavehub_session=SECRET; dash=1', accept: '*/*' },
       upstream,
-      { forwardCookies: false, sessionCookieName: 'conclave_session' }
+      { forwardCookies: false, sessionCookieName: 'conclavehub_session' }
     );
     expect(headers.authorization).toBeUndefined();
     expect(headers.cookie).toBeUndefined();
@@ -233,9 +233,9 @@ describe('buildUpstreamRequestHeaders', () => {
   });
 
   it('forwards the dashboard cookies but strips the session cookie in trusted mode', () => {
-    const headers = buildUpstreamRequestHeaders({ cookie: 'conclave_session=SECRET; dash=1' }, upstream, {
+    const headers = buildUpstreamRequestHeaders({ cookie: 'conclavehub_session=SECRET; dash=1' }, upstream, {
       forwardCookies: true,
-      sessionCookieName: 'conclave_session',
+      sessionCookieName: 'conclavehub_session',
     });
     expect(headers.cookie).toBe('dash=1');
     expect(headers.authorization).toBeUndefined();
@@ -246,21 +246,21 @@ describe('buildUpstreamRequestHeaders', () => {
   // The supervisor holds it instead. The managed tab is trusted, so the browser's
   // other dsh cookies are still present and must be kept alongside it.
   it('puts the server-held credential ahead of the filtered browser cookies', () => {
-    const headers = buildUpstreamRequestHeaders({ cookie: 'conclave_session=SECRET; dash=1' }, upstream, {
+    const headers = buildUpstreamRequestHeaders({ cookie: 'conclavehub_session=SECRET; dash=1' }, upstream, {
       forwardCookies: true,
-      sessionCookieName: 'conclave_session',
+      sessionCookieName: 'conclavehub_session',
       injectedCookie: 'dsh-auth-p=v1.payload.sig',
     });
     expect(headers.cookie).toBe('dsh-auth-p=v1.payload.sig; dash=1');
   });
 
-  it('keeps every non-Conclave browser cookie when injecting the server credential', () => {
+  it('keeps every non-ConclaveHub browser cookie when injecting the server credential', () => {
     const headers = buildUpstreamRequestHeaders(
-      { cookie: 'dsh-ui=dark; conclave_session=SECRET; dsh-settings=z' },
+      { cookie: 'dsh-ui=dark; conclavehub_session=SECRET; dsh-settings=z' },
       upstream,
       {
         forwardCookies: true,
-        sessionCookieName: 'conclave_session',
+        sessionCookieName: 'conclavehub_session',
         injectedCookie: 'dsh-auth-p=v1.payload.sig',
       }
     );
@@ -274,7 +274,7 @@ describe('buildUpstreamRequestHeaders', () => {
   it('keeps the server credential in front of a stale browser copy of the same name', () => {
     const headers = buildUpstreamRequestHeaders({ cookie: 'dsh-auth-p=STALE; dsh-ui=dark' }, upstream, {
       forwardCookies: true,
-      sessionCookieName: 'conclave_session',
+      sessionCookieName: 'conclavehub_session',
       injectedCookie: 'dsh-auth-p=FRESH',
     });
     // The stale copy is still forwarded behind it (dropping it would need its own
@@ -285,16 +285,16 @@ describe('buildUpstreamRequestHeaders', () => {
   it('sends the server-held credential even when browser cookies are not forwarded', () => {
     const headers = buildUpstreamRequestHeaders({}, upstream, {
       forwardCookies: false,
-      sessionCookieName: 'conclave_session',
+      sessionCookieName: 'conclavehub_session',
       injectedCookie: 'dsh-auth-p=v1.payload.sig',
     });
     expect(headers.cookie).toBe('dsh-auth-p=v1.payload.sig');
   });
 
   it('presents Origin/Referer as if the browser talked to the dashboard directly', () => {
-    const headers = buildUpstreamRequestHeaders({ origin: 'https://conclave.local' }, upstream, {
+    const headers = buildUpstreamRequestHeaders({ origin: 'https://conclavehub.local' }, upstream, {
       forwardCookies: false,
-      sessionCookieName: 'conclave_session',
+      sessionCookieName: 'conclavehub_session',
     });
     expect(headers.origin).toBe('http://127.0.0.1:4000');
     expect(headers.referer).toBe('http://127.0.0.1:4000/panel');
@@ -302,9 +302,9 @@ describe('buildUpstreamRequestHeaders', () => {
 
   it('drops hop-by-hop headers, and a length that a transfer-encoding contradicts', () => {
     const headers = buildUpstreamRequestHeaders(
-      { host: 'conclave.local', connection: 'keep-alive', 'transfer-encoding': 'chunked', 'content-length': '5' },
+      { host: 'conclavehub.local', connection: 'keep-alive', 'transfer-encoding': 'chunked', 'content-length': '5' },
       upstream,
-      { forwardCookies: false, sessionCookieName: 'conclave_session', relayBodyLength: true }
+      { forwardCookies: false, sessionCookieName: 'conclavehub_session', relayBodyLength: true }
     );
     expect(headers.host).toBeUndefined();
     expect(headers.connection).toBeUndefined();
@@ -318,13 +318,13 @@ describe('buildUpstreamRequestHeaders', () => {
     const headers = buildUpstreamRequestHeaders(
       { 'content-length': '16', 'content-type': 'application/json' },
       upstream,
-      { forwardCookies: false, sessionCookieName: 'conclave_session', relayBodyLength: true }
+      { forwardCookies: false, sessionCookieName: 'conclavehub_session', relayBodyLength: true }
     );
     expect(headers['content-length']).toBe('16');
   });
 
   it('never relays a content-length without a body, or one that is not a plain number', () => {
-    const opts = { forwardCookies: false, sessionCookieName: 'conclave_session' };
+    const opts = { forwardCookies: false, sessionCookieName: 'conclavehub_session' };
     expect(buildUpstreamRequestHeaders({ 'content-length': '16' }, upstream, opts)['content-length']).toBeUndefined();
     expect(
       buildUpstreamRequestHeaders({ 'content-length': '16' }, upstream, { ...opts, relayBodyLength: false })[
@@ -399,7 +399,7 @@ describe('rewriteHtml', () => {
   });
 
   // A Vite build ships `<base href="./">`, and the runtime shim rewrites the
-  // document URL to strip the prefix — so "./" would resolve to Conclave's root
+  // document URL to strip the prefix — so "./" would resolve to ConclaveHub's root
   // and every module script would 404 behind an otherwise-painted page.
   it('resolves a page-relative <base> against the prefix before the shim masks the URL', () => {
     const out = rewriteHtml('<html><head><base href="./"></head></html>', CAP);
@@ -445,7 +445,7 @@ describe('rewriteHtml', () => {
 
   // SvelteKit's inline bootstrap does `import("/_app/…")`. A dynamic import is
   // neither an attribute nor a fetch(), so `<base>` and the runtime shim both
-  // miss it and the module loads from Conclave's root — the app then sits on its
+  // miss it and the module loads from ConclaveHub's root — the app then sits on its
   // own spinner forever.
   it('rewrites root-absolute dynamic import() specifiers', () => {
     const dq = rewriteHtml('<head><script>import("/_app/entry.js")</script></head>', CAP);
@@ -521,8 +521,8 @@ describe('buildProxyCorsHeaders', () => {
   });
 
   it('allows credentials for a real origin (trusted mode)', () => {
-    const h = buildProxyCorsHeaders('https://conclave.local');
-    expect(h['access-control-allow-origin']).toBe('https://conclave.local');
+    const h = buildProxyCorsHeaders('https://conclavehub.local');
+    expect(h['access-control-allow-origin']).toBe('https://conclavehub.local');
     expect(h['access-control-allow-credentials']).toBe('true');
   });
 
@@ -556,7 +556,7 @@ describe('runtimeUrlShim', () => {
    * Execute the shim against a fake window and return the patched globals, so the
    * rewrite logic is tested for real rather than by reading the source.
    */
-  function runShim(host = 'conclave.local') {
+  function runShim(host = 'conclavehub.local') {
     const calls: string[] = [];
     const win: Record<string, unknown> = {
       fetch: (input: unknown) => {
@@ -615,8 +615,8 @@ describe('runtimeUrlShim', () => {
 
   it('rewrites a same-origin ABSOLUTE URL built from location', () => {
     const { win, calls } = runShim();
-    (win.fetch as (u: string) => void)('https://conclave.local/api/data');
-    expect(calls[0]).toBe(`https://conclave.local${PREFIX}api/data`);
+    (win.fetch as (u: string) => void)('https://conclavehub.local/api/data');
+    expect(calls[0]).toBe(`https://conclavehub.local${PREFIX}api/data`);
   });
 
   it('patches XMLHttpRequest.open', () => {
@@ -643,7 +643,7 @@ describe('runtimeUrlShim', () => {
  * The bug being pinned: a dashboard rendering `<img src="/api/hero?slug=x">` from
  * page script escapes `<base>` (which never applies to root-absolute URLs) and
  * escapes `rewriteHtml()` (which only sees the initial document), so every image
- * 404s on Conclave's own root while the dashboard's fetch-driven data loads fine.
+ * 404s on ConclaveHub's own root while the dashboard's fetch-driven data loads fine.
  *
  * Node environment on purpose, like test/markdown-sanitizer.test.ts: a per-file
  * jsdom environment directive would externalize node builtins under vite. The
@@ -658,7 +658,7 @@ describe('runtimeUrlShim DOM sinks', () => {
 
   function newDom() {
     const dom = new JSDOM('<!doctype html><html><head></head><body><div id="box"></div></body></html>', {
-      url: `https://conclave.local${PREFIX}page`,
+      url: `https://conclavehub.local${PREFIX}page`,
       runScripts: 'outside-only',
     });
     dom.window.eval(body);
@@ -845,7 +845,7 @@ describe('referrer policy on proxied responses', () => {
 });
 
 describe('reverse-proxy base path', () => {
-  const BASE = '/conclave';
+  const BASE = '/conclavehub';
   const BASED_PREFIX = `${BASE}/webview/${CAP}/`;
 
   it('rides the mount into the iframe prefix', () => {
@@ -874,7 +874,7 @@ describe('reverse-proxy base path', () => {
   it('extracts the capability from a browser Referer that carries the mount prefix', () => {
     expect(capabilityFromReferer(`https://box.ts.net${BASED_PREFIX}page`, BASE)).toBe(CAP);
     // A same-named sibling path must not be mistaken for the mount.
-    expect(capabilityFromReferer(`https://box.ts.net/conclave-docs/webview/${CAP}/page`, BASE)).toBeNull();
+    expect(capabilityFromReferer(`https://box.ts.net/conclavehub-docs/webview/${CAP}/page`, BASE)).toBeNull();
     // Without the base arg the prefixed Referer no longer matches (documents why the arg exists).
     expect(capabilityFromReferer(`https://box.ts.net${BASED_PREFIX}page`)).toBeNull();
   });
@@ -903,18 +903,18 @@ describe('runtimeUrlShim route masking', () => {
   }
 
   it('masks the proxy prefix off the document URL so the router sees its own path', () => {
-    const win = boot(`https://conclave.local${PREFIX}pages/report?tab=2#top`);
+    const win = boot(`https://conclavehub.local${PREFIX}pages/report?tab=2#top`);
     expect(win.location.pathname).toBe('/pages/report');
     expect(win.location.search).toBe('?tab=2');
     expect(win.location.hash).toBe('#top');
   });
 
   it('maps the landing page to /', () => {
-    expect(boot(`https://conclave.local${PREFIX}`).location.pathname).toBe('/');
+    expect(boot(`https://conclavehub.local${PREFIX}`).location.pathname).toBe('/');
   });
 
   it('keeps rewriting root-absolute URLs into the prefix after masking', () => {
-    const win = boot(`https://conclave.local${PREFIX}`);
+    const win = boot(`https://conclavehub.local${PREFIX}`);
     const calls: string[] = [];
     // Patched fetch is a closure over the ORIGINAL window.fetch; jsdom has none,
     // so exercise the same rewrite through an <a> href, which is a patched sink.
@@ -925,12 +925,12 @@ describe('runtimeUrlShim route masking', () => {
   });
 
   it('leaves a document that is not under the prefix alone', () => {
-    const win = boot('https://conclave.local/somewhere/else');
+    const win = boot('https://conclavehub.local/somewhere/else');
     expect(win.location.pathname).toBe('/somewhere/else');
   });
 
   it('patches window.open so a popup stays inside the prefix', () => {
-    const win = boot(`https://conclave.local${PREFIX}`);
+    const win = boot(`https://conclavehub.local${PREFIX}`);
     const opened: string[] = [];
     // The shim wrapped the original; swap the original out from under it by
     // re-running against a stub is not possible, so verify the wrapper shape.
@@ -964,7 +964,7 @@ describe('lost-frame recovery', () => {
   it('serves a page whose only script posts the lost path to the parent, and hashes it in the CSP', async () => {
     const page = lostWebviewFramePage();
     const script = /<script>([\s\S]*?)<\/script>/.exec(page)?.[1] ?? '';
-    expect(script).toContain("postMessage({type:'conclave:webview-lost',path:path},'*')");
+    expect(script).toContain("postMessage({type:'conclavehub:webview-lost',path:path},'*')");
     const { createHash } = await import('node:crypto');
     const hash = createHash('sha256').update(script, 'utf8').digest('base64');
     expect(LOST_FRAME_PAGE_CSP).toContain(`'sha256-${hash}'`);
@@ -975,13 +975,13 @@ describe('lost-frame recovery', () => {
 
   it('tells a credential-free request (a sandboxed frame reloading on /) from one that could authenticate', () => {
     const has = (headers: Record<string, string | string[] | undefined>) =>
-      carriesAuthCredentials(headers, 'conclave_session');
+      carriesAuthCredentials(headers, 'conclavehub_session');
     expect(has({})).toBe(false);
-    expect(has({ cookie: 'theme=dark; conclave_sessions=lookalike' })).toBe(false);
+    expect(has({ cookie: 'theme=dark; conclavehub_sessions=lookalike' })).toBe(false);
     expect(has({ authorization: '' })).toBe(false);
-    expect(has({ cookie: 'conclave_session=abc' })).toBe(true);
-    expect(has({ cookie: 'theme=dark; conclave_session=abc' })).toBe(true);
-    expect(has({ cookie: ['theme=dark', 'conclave_session=abc'] })).toBe(true);
+    expect(has({ cookie: 'conclavehub_session=abc' })).toBe(true);
+    expect(has({ cookie: 'theme=dark; conclavehub_session=abc' })).toBe(true);
+    expect(has({ cookie: ['theme=dark', 'conclavehub_session=abc'] })).toBe(true);
     expect(has({ authorization: 'Basic YWRtaW46eA==' })).toBe(true);
   });
 });
@@ -992,8 +992,8 @@ describe('escapedWebviewAssetPath: naming a 404 a web tab caused', () => {
     url: '/_app/immutable/entry/start.js',
     ...over,
     headers: {
-      host: 'conclave.example:3001',
-      referer: 'http://conclave.example:3001/',
+      host: 'conclavehub.example:3001',
+      referer: 'http://conclavehub.example:3001/',
       'sec-fetch-dest': 'script',
       ...((over.headers as Record<string, string | string[] | undefined> | undefined) ?? {}),
     },
@@ -1012,13 +1012,13 @@ describe('escapedWebviewAssetPath: naming a 404 a web tab caused', () => {
     expect(
       escapedWebviewAssetPath(req({ headers: { host: 'h', referer: 'http://h/', 'sec-fetch-dest': 'document' } }))
     ).toBeNull();
-    // Conclave's own missing files say nothing about a web tab.
+    // ConclaveHub's own missing files say nothing about a web tab.
     expect(
       escapedWebviewAssetPath(
         req({ url: '/favicon.ico', headers: { host: 'h', referer: 'http://h/', 'sec-fetch-dest': 'image' } })
       )
     ).toBeNull();
-    // A real Conclave page's assets resolve; only a masked landing (`/`) is this shape.
+    // A real ConclaveHub page's assets resolve; only a masked landing (`/`) is this shape.
     expect(
       escapedWebviewAssetPath(req({ headers: { host: 'h', referer: 'http://h/settings', 'sec-fetch-dest': 'script' } }))
     ).toBeNull();

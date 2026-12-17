@@ -18,13 +18,13 @@ function loadTabOverflowHelper() {
   vm.runInContext(source, context, { filename: 'constants.js' });
   return (
     context.window as {
-      ConclaveTabOverflow: {
+      ConclaveHubTabOverflow: {
         shouldAutoWrapTabs: (input: unknown) => boolean;
         computeTabScrollLeft: (input: ScrollInput) => number;
         TAB_SCROLL_REVEAL_PX: number;
       };
     }
-  ).ConclaveTabOverflow;
+  ).ConclaveHubTabOverflow;
 }
 
 describe('tab overflow layout policy', () => {

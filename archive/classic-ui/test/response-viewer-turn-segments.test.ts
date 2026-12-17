@@ -1,5 +1,5 @@
 /**
- * @fileoverview Response-viewer turn segmentation (`ConclaveApp._buildResponseViewerMessage`).
+ * @fileoverview Response-viewer turn segmentation (`ConclaveHubApp._buildResponseViewerMessage`).
  *
  * The server now emits one message per model message instead of concatenating a
  * human turn's replies into one card, so a long autonomous run arrives as tens
@@ -40,7 +40,7 @@ interface MessageBuilder {
   activeSessionId?: string;
 }
 
-function loadConclaveAppClass() {
+function loadConclaveHubAppClass() {
   const constants = readFileSync(resolve(import.meta.dirname, '../src/web/public/constants.js'), 'utf8');
   const source = readFileSync(resolve(import.meta.dirname, '../src/web/public/app.js'), 'utf8');
   const context = vm.createContext({
@@ -59,16 +59,16 @@ function loadConclaveAppClass() {
     window: { addEventListener: vi.fn(), removeEventListener: vi.fn() },
     MobileDetection: {},
   });
-  vm.runInContext(`${constants}\n${source}\nglobalThis.__ConclaveApp = ConclaveApp;`, context);
+  vm.runInContext(`${constants}\n${source}\nglobalThis.__ConclaveHubApp = ConclaveHubApp;`, context);
   // The context is returned too: app.js closes over the context's own `fetch`, so a
   // test that drives loadFullContext has to replace THAT binding, not globalThis'.
-  return { ConclaveApp: (context as { __ConclaveApp: { prototype: MessageBuilder } }).__ConclaveApp, context };
+  return { ConclaveHubApp: (context as { __ConclaveHubApp: { prototype: MessageBuilder } }).__ConclaveHubApp, context };
 }
 
-const { ConclaveApp, context: appContext } = loadConclaveAppClass();
+const { ConclaveHubApp, context: appContext } = loadConclaveHubAppClass();
 
 function build(text: string, role: string, meta?: unknown): HTMLElement {
-  const app = Object.create(ConclaveApp.prototype) as MessageBuilder;
+  const app = Object.create(ConclaveHubApp.prototype) as MessageBuilder;
   return app._buildResponseViewerMessage(text, role, 'Claude', meta);
 }
 
@@ -129,7 +129,7 @@ describe('response viewer empty full-context state', () => {
     document.body.append(body, title, more);
     body.textContent = 'No response yet — send a message in this session first.';
 
-    const app = Object.create(ConclaveApp.prototype) as MessageBuilder;
+    const app = Object.create(ConclaveHubApp.prototype) as MessageBuilder;
     app.activeSessionId = 's1';
     (appContext as { fetch: unknown }).fetch = vi.fn(async () => ({
       json: async () => ({ data: { messages: [] } }),

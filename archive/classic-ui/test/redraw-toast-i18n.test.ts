@@ -27,7 +27,7 @@ function translator(language: string) {
     url: 'http://localhost/',
   });
   vm.runInContext(I18N, dom.getInternalVMContext(), { filename: 'i18n.js' });
-  const api = (dom.window as unknown as { ConclaveI18n: Api }).ConclaveI18n;
+  const api = (dom.window as unknown as { ConclaveHubI18n: Api }).ConclaveHubI18n;
   api.configure({ language });
   return { api, dom };
 }

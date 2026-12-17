@@ -1,7 +1,7 @@
 /**
- * @fileoverview Scheduled Team PA Briefs & Executive Digest scheduler stub (Conclave Pro feature).
+ * @fileoverview Scheduled Team PA Briefs & Executive Digest scheduler stub (ConclaveHub Pro feature).
  *
- * Full implementation lives in `conclave-pro/src/cron/pa-brief-scheduler.ts` (`scheduled-briefs`).
+ * Full implementation lives in `conclavehub-pro/src/cron/pa-brief-scheduler.ts` (`scheduled-briefs`).
  */
 import { AgentStoreError } from '../agents/agent-store.js';
 
@@ -13,7 +13,7 @@ export interface PaBriefSchedule {
   lastRunAt?: number;
 }
 
-const proRequired = () => new AgentStoreError('Scheduled Team PA Briefs require Conclave Pro', 'forbidden');
+const proRequired = () => new AgentStoreError('Scheduled Team PA Briefs require ConclaveHub Pro', 'forbidden');
 
 export function readPaBriefSchedule(): PaBriefSchedule {
   throw proRequired();

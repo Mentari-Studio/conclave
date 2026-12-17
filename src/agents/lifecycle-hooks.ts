@@ -2,13 +2,13 @@
  * @fileoverview Extensible Lifecycle Hook Registry (OpenClaw-style event hooks).
  *
  * Allows users/admins to register webhook or local shell hooks triggered asynchronously
- * on key Conclave runtime events (`task:done`, `task:failed`, `task:review`,
- * `decision:created`, `session:ended`). Persisted in `conclave.db`.
+ * on key ConclaveHub runtime events (`task:done`, `task:failed`, `task:review`,
+ * `decision:created`, `session:ended`). Persisted in `conclavehub.db`.
  */
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { z } from 'zod';
-import { getDoc, putDoc } from './conclave-db.js';
+import { getDoc, putDoc } from './conclavehub-db.js';
 import { webviewFetch } from '../web/webview-egress.js';
 
 export const LIFECYCLE_HOOK_EVENTS = [
@@ -88,7 +88,7 @@ async function runOneHook(hook: LifecycleHook, payload: Record<string, unknown>)
   if (hook.kind === 'webhook') {
     await webviewFetch(new URL(hook.target), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Conclave-Hook-Event': hook.event },
+      headers: { 'Content-Type': 'application/json', 'X-ConclaveHub-Hook-Event': hook.event },
       body,
       signal: AbortSignal.timeout(HOOK_TIMEOUT_MS),
     }).catch(() => undefined);
@@ -97,7 +97,7 @@ async function runOneHook(hook: LifecycleHook, payload: Record<string, unknown>)
   await new Promise<void>((resolve) => {
     const child = spawn('sh', ['-lc', hook.target], {
       stdio: ['pipe', 'ignore', 'ignore'],
-      env: { ...process.env, CONCLAVE_HOOK_EVENT: hook.event, CONCLAVE_HOOK_NAME: hook.name },
+      env: { ...process.env, CONCLAVEHUB_HOOK_EVENT: hook.event, CONCLAVEHUB_HOOK_NAME: hook.name },
     });
     const timer = setTimeout(() => {
       child.kill('SIGTERM');

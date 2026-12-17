@@ -290,8 +290,8 @@ const BLOCKED_ENV_KEYS = new Set([
   'LD_PRELOAD',
   'LD_LIBRARY_PATH',
   'NODE_OPTIONS',
-  'CONCLAVE_MUX_NAME',
-  'CONCLAVE_TMUX',
+  'CONCLAVEHUB_MUX_NAME',
+  'CONCLAVEHUB_TMUX',
   'OPENCODE_SERVER_PASSWORD', // Security-sensitive: server auth password
 ]);
 
@@ -650,7 +650,7 @@ export const DeepSeekWebStartSchema = z
 /**
  * The session that spawned the one being created — pure UI decoration, drawn as a
  * lineage line between the two tabs. Accepted here and, equivalently, as the
- * `X-Conclave-Parent-Session` header (the agent skill sets that once on its shared
+ * `X-ConclaveHub-Parent-Session` header (the agent skill sets that once on its shared
  * curl invocation so every spawn recipe carries it); the body wins when both are
  * present. `resolveParentSessionId()` in route-helpers.ts re-checks it against live
  * sessions and DROPS anything it cannot resolve — a bad value must never fail a
@@ -715,9 +715,9 @@ export const CreateSessionSchema = z.object({
     .optional(),
   /**
    * COD-105 — attach to an EXISTING remote tmux session discovered via
-   * `GET /api/remote-hosts/:hostId/sessions` (one this Conclave didn't create).
+   * `GET /api/remote-hosts/:hostId/sessions` (one this ConclaveHub didn't create).
    * The resulting session is NON-owned (closing it detaches, never kills the
-   * remote). `remoteSessionName` is a discovered `conclave-*` tmux session name.
+   * remote). `remoteSessionName` is a discovered `conclavehub-*` tmux session name.
    */
   attachRemoteSession: z
     .object({
@@ -726,7 +726,7 @@ export const CreateSessionSchema = z.object({
         .string()
         .min(1)
         .max(200)
-        .regex(/^conclave-[a-zA-Z0-9._-]+$/, 'remoteSessionName must be a conclave-* tmux session name'),
+        .regex(/^conclavehub-[a-zA-Z0-9._-]+$/, 'remoteSessionName must be a conclavehub-* tmux session name'),
     })
     .optional(),
 });
@@ -752,9 +752,9 @@ export const ResizeSchema = z.object({
 
 /**
  * Schema for POST /api/status-telemetry
- * Claude Code statusline payload forwarded by the Conclave-managed statusLine
+ * Claude Code statusline payload forwarded by the ConclaveHub-managed statusLine
  * exporter (see hooks-config.generateStatusLineCommand). Validates only the
- * subset Conclave displays; unknown keys (session_id, transcript_path, cwd, …)
+ * subset ConclaveHub displays; unknown keys (session_id, transcript_path, cwd, …)
  * are stripped by z.object. Auth-exempt like /api/hook-event.
  */
 // NOTE: every modeled field is `.nullish()` (not `.optional()`) on purpose.
@@ -1008,7 +1008,7 @@ export const RemoteHostSchema = z.object({
     .optional(),
   // Wake-on-LAN MAC address(es), comma-separated. Structural: only hex pairs with
   // `:`/`-` separators, so nothing here can be a shell token even by accident (the
-  // value never reaches a shell — Conclave builds the magic packet itself).
+  // value never reaches a shell — ConclaveHub builds the magic packet itself).
   wakeMac: z
     .string()
     .min(11)
@@ -1324,8 +1324,8 @@ export const QuickStartSchema = z.object({
   /** Claude advisor model (soft default via --settings, switchable in-session via /advisor) */
   advisorModel: advisorModelSchema,
   /**
-   * Who is spawning this worker (`conclave-skill` from the packaged agent skill), or,
-   * equivalently, the `X-Conclave-Agent-Origin` header; the body wins when both are
+   * Who is spawning this worker (`conclavehub-skill` from the packaged agent skill), or,
+   * equivalently, the `X-ConclaveHub-Agent-Origin` header; the body wins when both are
    * present. Used ONLY to label a case directory this request CREATES as an agent
    * scratch workspace, so it can be found and cleaned up later — see
    * `src/agent-case-marker.ts`. Never a permission signal, and an unrecognised token
@@ -1354,14 +1354,14 @@ export const QuickStartSchema = z.object({
     })
     .strict()
     .optional(),
-  /** Conclave: start this session as the persistent agent with this id (src/agents/). */
+  /** ConclaveHub: start this session as the persistent agent with this id (src/agents/). */
   agentId: z
     .string()
     .regex(/^[a-z0-9][a-z0-9-]{0,39}$/, 'Invalid agent id')
     .optional(),
-  /** Conclave: a delegated task's first prompt (with `agentId` only). */
+  /** ConclaveHub: a delegated task's first prompt (with `agentId` only). */
   agentFirstPrompt: z.string().min(1).max(30_000).optional(),
-  /** Conclave member mode: a hub job (snapshot built by the hub). Accepted only while this computer is a member. */
+  /** ConclaveHub member mode: a hub job (snapshot built by the hub). Accepted only while this computer is a member. */
   memberAgent: z
     .object({
       // `offline`: a session the user started on the member from the cached snapshot (no hub job, no task).
@@ -1518,7 +1518,7 @@ export const RebootRestoreRequestSchema = z
 export const SettingsUpdateSchema = z
   .object({
     // User-facing product branding. This changes browser/UI copy only; package,
-    // CLI, API, storage, and protocol identifiers remain Conclave.
+    // CLI, API, storage, and protocol identifiers remain ConclaveHub.
     displayName: z
       .string()
       .trim()
@@ -1559,7 +1559,7 @@ export const SettingsUpdateSchema = z
     ultracodeFloatingWindows: z.boolean().optional(),
     imageWatcherEnabled: z.boolean().optional(),
     /**
-     * Inject the Conclave agent skill (`skills/conclave`) into each new session's case, in
+     * Inject the ConclaveHub agent skill (`skills/conclavehub`) into each new session's case, in
      * the directory its CLI scans for skills (`capabilities.agentSkillDir`), so an agent
      * inside the session can drive the API (see docs/agent-control-plan.md §2). SYNCED,
      * default ON since 1.50.0: an absent key is on, only an explicit false is off, and a
@@ -1569,14 +1569,14 @@ export const SettingsUpdateSchema = z
      */
     agentSkillEnabled: z.boolean().optional(),
     /**
-     * Install Conclave's hooks block into the workspace of every Claude session,
-     * not only into cases Conclave scaffolded itself. SYNCED, default ON: without
+     * Install ConclaveHub's hooks block into the workspace of every Claude session,
+     * not only into cases ConclaveHub scaffolded itself. SYNCED, default ON: without
      * it a linked case or an existing repo runs with no hooks at all, and each
      * hook-driven surface is silently dead there (tab alert, Approvals Inbox,
      * push, respawn's definitive idle signals, the wait endpoints' stop/blocked).
-     * Turning it OFF restores the older, narrower behavior — a Conclave hooks
+     * Turning it OFF restores the older, narrower behavior — a ConclaveHub hooks
      * block that is already present is still refreshed when stale, but one is
-     * never added — for a user who wants Conclave to leave their repos alone.
+     * never added — for a user who wants ConclaveHub to leave their repos alone.
      */
     workspaceHooksEnabled: z.boolean().optional(),
     /**
@@ -1655,7 +1655,7 @@ export const SettingsUpdateSchema = z
     /**
      * CLI management (docs/cli-enable-disable-plan.md): the Settings UI section that
      * lets an admin enable/disable a stock CLI, trigger its install, and add/edit/
-     * remove custom CLI entries — all previously hand-edit-only via ~/.conclave/clis.json.
+     * remove custom CLI entries — all previously hand-edit-only via ~/.conclavehub/clis.json.
      * SYNCED, default OFF: this is a machine-configuration surface (like Custom Model
      * Endpoints), not a display preference, and enabling it is what makes the write
      * endpoints (PUT/POST/DELETE /api/clis...) answer instead of refusing outright.
@@ -1688,7 +1688,7 @@ export const SettingsUpdateSchema = z
     agentInboxPersistEnabled: z.boolean().optional(),
     /**
      * Experimental agent coordination (src/web/routes/agent-session-routes.ts): bounded
-     * inspection and the guarded stage/submit routes behind `conclave agent inspect|stage|submit`.
+     * inspection and the guarded stage/submit routes behind `conclavehub agent inspect|stage|submit`.
      * SYNCED, default OFF: the routes are labeled experimental and may change in a minor or
      * patch release, so automation has to opt in. While OFF, all three routes answer 403.
      */
@@ -1701,9 +1701,9 @@ export const SettingsUpdateSchema = z
     readMyMindModel: z.string().max(100).optional(),
     tunnelEnabled: z.boolean().optional(),
     // Action field (NOT persisted): explicit per-request acknowledgment that the
-    // operator accepts exposing an UNAUTHENTICATED public tunnel (no CONCLAVE_PASSWORD).
+    // operator accepts exposing an UNAUTHENTICATED public tunnel (no CONCLAVEHUB_PASSWORD).
     // Lets the UI enable a tunnel after a confirm dialog without the
-    // CONCLAVE_ALLOW_UNAUTHENTICATED_TUNNEL opt-in. Stripped before persisting.
+    // CONCLAVEHUB_ALLOW_UNAUTHENTICATED_TUNNEL opt-in. Stripped before persisting.
     acknowledgeUnauthTunnel: z.boolean().optional(),
     tabTwoRows: z.boolean().optional(),
     /**
@@ -1718,7 +1718,7 @@ export const SettingsUpdateSchema = z
     tabRailDetail: z.enum(['simple', 'rich']).optional(),
     /**
      * Vertical rail row order. Display key (per-device).
-     * 'activity' = the home screens' order (ConclaveSessionOrder): blocked on a
+     * 'activity' = the home screens' order (ConclaveHubSessionOrder): blocked on a
      *              human first, then running longest-first, then quiet
      *              most-recently-quiet first.
      * 'manual'   = the user's tab order, and the only value that leaves the
@@ -2227,7 +2227,7 @@ export const CaseDefaultGroupSchema = z.object({
 /** PUT /api/session-order — global tab order (ordered sessionIds), COD-131 */
 export const SessionOrderUpdateSchema = z.object({
   // Bounded defensively: ids are uuid-ish (<=100 chars) and the client pushes only
-  // its open-tab order (max sessions is 50 by default, at most 462 via CONCLAVE_MAX_SESSIONS,
+  // its open-tab order (max sessions is 50 by default, at most 462 via CONCLAVEHUB_MAX_SESSIONS,
   // see MAX_CONCURRENT_SESSIONS_CEILING) — 500 leaves enough room while
   // keeping a hostile/buggy client from persisting megabytes into state.json.
   order: z.array(z.string().max(100)).max(500),
@@ -2395,7 +2395,7 @@ export const RalphLoopStartSchema = z.object({
   completionPhrase: z.string().max(100).default('COMPLETE'),
   maxIterations: z.number().int().min(0).max(1000).nullable().default(10),
   enableRespawn: z.boolean().default(false),
-  /** Conclave: run the loop as this persistent agent (its memory snapshot and tools). */
+  /** ConclaveHub: run the loop as this persistent agent (its memory snapshot and tools). */
   agentId: z
     .string()
     .regex(/^[a-z0-9][a-z0-9-]{0,39}$/, 'Invalid agent id')
@@ -2504,12 +2504,12 @@ const WebviewBaseSchema = z.object({
   embedMode: z.enum(['proxy', 'direct']).optional(),
   /**
    * Opt out of the iframe sandbox. Defaults to false: a proxied page is served
-   * from Conclave's own origin, so `allow-same-origin` would let it read this page
+   * from ConclaveHub's own origin, so `allow-same-origin` would let it read this page
    * and call the API that spawns agents.
    */
   trusted: z.boolean().optional(),
   /**
-   * Marks a record Conclave maintains itself. Declared here because a plain
+   * Marks a record ConclaveHub maintains itself. Declared here because a plain
    * `z.object` STRIPS undeclared keys, so an undeclared marker would be dropped
    * on the way in and the dedup it drives would never fire.
    */
@@ -2679,7 +2679,7 @@ export const CustomModelSelectionSchema = z.union([
   z.object({ clear: z.literal(true) }),
 ]);
 /**
- * Adopt a FOREIGN tmux session (one a human started outside Conclave).
+ * Adopt a FOREIGN tmux session (one a human started outside ConclaveHub).
  *
  * ⚠️ The body carries ONLY the opaque candidate id from `GET /api/mux/foreign`.
  * The socket path, session name and host are re-resolved server-side by re-running
@@ -2712,8 +2712,8 @@ export const AgentSubmitSchema = z
   .object({ stageId: z.string().uuid(), confirmSha: z.string().regex(/^[a-f0-9]{64}$/) })
   .strict();
 
-/** POST /api/conclave/setup-admin: the first admin, gated by the setup code printed on the server console. */
-export const ConclaveSetupAdminSchema = z.object({
+/** POST /api/conclavehub/setup-admin: the first admin, gated by the setup code printed on the server console. */
+export const ConclaveHubSetupAdminSchema = z.object({
   code: z.string().min(1).max(32),
   username: z.string().min(1).max(64),
   password: z.string().min(1).max(1024),

@@ -64,7 +64,7 @@ type RenderApp = {
   _buildResponseViewerMessage(text: string, role: string, agentLabel: string): HTMLElement;
 };
 
-function loadConclaveAppClass(): { prototype: RenderApp } {
+function loadConclaveHubAppClass(): { prototype: RenderApp } {
   const context = vm.createContext({
     console,
     performance,
@@ -85,14 +85,14 @@ function loadConclaveAppClass(): { prototype: RenderApp } {
     MobileDetection: {},
   });
   vm.runInContext(
-    `${publicFile('constants.js')}\n${publicFile('app.js')}\nglobalThis.__ConclaveApp = ConclaveApp;`,
+    `${publicFile('constants.js')}\n${publicFile('app.js')}\nglobalThis.__ConclaveHubApp = ConclaveHubApp;`,
     context
   );
-  return (context as { __ConclaveApp: { prototype: RenderApp } }).__ConclaveApp;
+  return (context as { __ConclaveHubApp: { prototype: RenderApp } }).__ConclaveHubApp;
 }
 
-const ConclaveApp = loadConclaveAppClass();
-const app = Object.create(ConclaveApp.prototype) as RenderApp;
+const ConclaveHubApp = loadConclaveHubAppClass();
+const app = Object.create(ConclaveHubApp.prototype) as RenderApp;
 
 /** Render markdown the way both viewers do (pipeline, linkifier, direction pass) and return the element. */
 function render(markdown: string, opts?: { breaks?: boolean }): HTMLElement {

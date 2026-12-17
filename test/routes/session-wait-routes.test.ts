@@ -62,7 +62,7 @@ afterEach(() => {
   // Pane-liveness state is module-level (one cache, one watcher per pane), so it has
   // to be reset or a cached probe leaks into the next test.
   _resetPaneLivenessState();
-  delete process.env.CONCLAVE_MULTIUSER;
+  delete process.env.CONCLAVEHUB_MULTIUSER;
 });
 
 /**
@@ -687,11 +687,11 @@ describe('a PTY exit releases waiters that did not ask for exit', () => {
 /**
  * Worker liveness for a tmux-backed session.
  *
- * `session.pid` is the local `tmux attach` CLIENT, not the worker. Conclave sets
+ * `session.pid` is the local `tmux attach` CLIENT, not the worker. ConclaveHub sets
  * `remain-on-exit on`, so when the command inside the pane exits tmux keeps the pane
  * (`pane_dead=1`), the tmux session survives, the attach client keeps running, `pid`
  * never goes null and NO exit event fires. Reproduced live on a shell worker killed
- * with `exit 42`: tmux said `pane_dead=1 status=42` while Conclave said
+ * with `exit 42`: tmux said `pane_dead=1 status=42` while ConclaveHub said
  * `pid=309406 status=idle` and the default wait answered
  * `{signal:"idle", immediate:true, waitedMs:0}` for a corpse.
  *

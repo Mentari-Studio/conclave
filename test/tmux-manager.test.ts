@@ -138,25 +138,25 @@ describe('TmuxManager (unit)', () => {
     // A tmux setenv survives respawn-pane, so the absence of a user statusline
     // must UNSET the variable rather than leave a stale one for the exporter
     // to wrap.
-    it('unsets CONCLAVE_USER_STATUSLINE_CMD when the user has no statusline', () => {
+    it('unsets CONCLAVEHUB_USER_STATUSLINE_CMD when the user has no statusline', () => {
       mockedExecSync.mockClear();
       (
         manager as unknown as { _configureStatusLineUserCommand: (m: string, c?: string) => void }
-      )._configureStatusLineUserCommand('conclave-abc', undefined);
+      )._configureStatusLineUserCommand('conclavehub-abc', undefined);
       const cmds = mockedExecSync.mock.calls.map((c) => String(c[0]));
-      expect(cmds.some((c) => c.includes("setenv -t 'conclave-abc' -u CONCLAVE_USER_STATUSLINE_CMD"))).toBe(true);
+      expect(cmds.some((c) => c.includes("setenv -t 'conclavehub-abc' -u CONCLAVEHUB_USER_STATUSLINE_CMD"))).toBe(true);
     });
 
-    it('sets CONCLAVE_USER_STATUSLINE_CMD, shell-escaped, when the user has one', () => {
+    it('sets CONCLAVEHUB_USER_STATUSLINE_CMD, shell-escaped, when the user has one', () => {
       mockedExecSync.mockClear();
       (
         manager as unknown as { _configureStatusLineUserCommand: (m: string, c?: string) => void }
-      )._configureStatusLineUserCommand('conclave-abc', `printf '%s' "$1" | jq -r .model`);
+      )._configureStatusLineUserCommand('conclavehub-abc', `printf '%s' "$1" | jq -r .model`);
       const cmds = mockedExecSync.mock.calls.map((c) => String(c[0]));
-      const setCmd = cmds.find((c) => c.includes('CONCLAVE_USER_STATUSLINE_CMD'));
+      const setCmd = cmds.find((c) => c.includes('CONCLAVEHUB_USER_STATUSLINE_CMD'));
       expect(setCmd).toBeDefined();
       expect(setCmd).not.toContain(' -u ');
-      expect(setCmd).toContain("setenv -t 'conclave-abc' CONCLAVE_USER_STATUSLINE_CMD ");
+      expect(setCmd).toContain("setenv -t 'conclavehub-abc' CONCLAVEHUB_USER_STATUSLINE_CMD ");
     });
   });
 
@@ -187,8 +187,8 @@ describe('TmuxManager (unit)', () => {
       expect(command).toContain('BatchMode=yes');
       expect(command).toContain('ubuntu@10.0.0.42');
       expect(command).toContain('/home/ubuntu/work');
-      // Dedicated socket + a name that fails a remote Conclave's SAFE_MUX_NAME_PATTERN.
-      expect(command).toContain('tmux -L conclave-remote new-session -A -s conclave-ssh-abc123de');
+      // Dedicated socket + a name that fails a remote ConclaveHub's SAFE_MUX_NAME_PATTERN.
+      expect(command).toContain('tmux -L conclavehub-remote new-session -A -s conclavehub-ssh-abc123de');
       expect(command).toContain('exec codx personal');
       // Session options are scoped per-session, never global (-g).
       expect(command).not.toContain('set -g');
@@ -234,7 +234,7 @@ describe('TmuxManager (unit)', () => {
       expect(command).toContain('claude --dangerously-skip-permissions');
     });
 
-    it('pins SSH-remote claude to the Conclave session id so a respawn resumes the same conversation', () => {
+    it('pins SSH-remote claude to the ConclaveHub session id so a respawn resumes the same conversation', () => {
       // Regression (2026-08-29): remote claude was launched as a bare `claude …`,
       // so every reattach/respawn after a pane death (user ctrl-d or ctrl-c exit)
       // started a NEW conversation. The launch now mirrors the docker-claude shape:
@@ -289,8 +289,8 @@ describe('TmuxManager (unit)', () => {
       // Shares the default ConnectTimeout so an unreachable host fails fast (never blocks kill).
       expect(command).toContain('-o ConnectTimeout=10');
       expect(command).toContain('ubuntu@10.0.0.42');
-      expect(command).toContain('tmux -L conclave-remote kill-session -t');
-      expect(command).toContain('conclave-ssh-abc123de');
+      expect(command).toContain('tmux -L conclavehub-remote kill-session -t');
+      expect(command).toContain('conclavehub-ssh-abc123de');
     });
   });
 
@@ -301,15 +301,15 @@ describe('TmuxManager (unit)', () => {
   });
 
   describe('getAttachArgs', () => {
-    it('should attach every session through the dedicated Conclave socket', () => {
-      const args = manager.getAttachArgs('conclave-abc12345');
-      expect(args).toEqual(['-L', 'conclave', 'attach-session', '-t', 'conclave-abc12345']);
+    it('should attach every session through the dedicated ConclaveHub socket', () => {
+      const args = manager.getAttachArgs('conclavehub-abc12345');
+      expect(args).toEqual(['-L', 'conclavehub', 'attach-session', '-t', 'conclavehub-abc12345']);
     });
 
     it('should attach registered sessions on the same dedicated socket (no per-session socket)', () => {
       manager.registerSession({
         sessionId: 'some-session',
-        muxName: 'conclave-abc12345',
+        muxName: 'conclavehub-abc12345',
         pid: 12345,
         createdAt: Date.now(),
         workingDir: '/tmp',
@@ -317,27 +317,27 @@ describe('TmuxManager (unit)', () => {
         attached: false,
       });
 
-      const args = manager.getAttachArgs('conclave-abc12345');
-      expect(args).toEqual(['-L', 'conclave', 'attach-session', '-t', 'conclave-abc12345']);
+      const args = manager.getAttachArgs('conclavehub-abc12345');
+      expect(args).toEqual(['-L', 'conclavehub', 'attach-session', '-t', 'conclavehub-abc12345']);
     });
   });
 
   describe('window sizing', () => {
     it('pins a tmux window to manual sizing before browser attach', () => {
-      expect(manager.setManualWindowSize('conclave-abc12345')).toBe(true);
+      expect(manager.setManualWindowSize('conclavehub-abc12345')).toBe(true);
 
       expect(mockedExecSync).toHaveBeenCalledWith(
-        "tmux -L 'conclave' set-window-option -t 'conclave-abc12345' window-size manual",
+        "tmux -L 'conclavehub' set-window-option -t 'conclavehub-abc12345' window-size manual",
         expect.objectContaining({ stdio: 'ignore' })
       );
     });
 
-    it('resizes the tmux window when Conclave accepts a desktop resize', () => {
-      expect(manager.resizeWindow('conclave-abc12345', 140, 42)).toBe(true);
+    it('resizes the tmux window when ConclaveHub accepts a desktop resize', () => {
+      expect(manager.resizeWindow('conclavehub-abc12345', 140, 42)).toBe(true);
 
       // Non-blocking exec (not execSync) on the interactive resize hot path.
       expect(mockedExec).toHaveBeenCalledWith(
-        "tmux -L 'conclave' resize-window -t 'conclave-abc12345' -x 140 -y 42",
+        "tmux -L 'conclavehub' resize-window -t 'conclavehub-abc12345' -x 140 -y 42",
         expect.objectContaining({ timeout: expect.any(Number) }),
         expect.any(Function)
       );
@@ -350,7 +350,7 @@ describe('TmuxManager (unit)', () => {
         manager as unknown as {
           buildEnvExports(sessionId: string, muxName: string, mode: string): string[];
         }
-      ).buildEnvExports('session-1', 'conclave-abc12345', mode);
+      ).buildEnvExports('session-1', 'conclavehub-abc12345', mode);
 
     it('keeps COLORTERM unset for OpenCode sessions', () => {
       expect(callBuildEnvExports('opencode')).toContain('unset COLORTERM');
@@ -363,29 +363,29 @@ describe('TmuxManager (unit)', () => {
       expect(callBuildEnvExports('claude')).toContain('export COLORTERM=truecolor');
     });
 
-    it('exports the server-stamped CONCLAVE_API_URL verbatim', () => {
-      const original = process.env.CONCLAVE_API_URL;
-      process.env.CONCLAVE_API_URL = 'https://127.0.0.1:3199';
+    it('exports the server-stamped CONCLAVEHUB_API_URL verbatim', () => {
+      const original = process.env.CONCLAVEHUB_API_URL;
+      process.env.CONCLAVEHUB_API_URL = 'https://127.0.0.1:3199';
       try {
-        expect(callBuildEnvExports('claude')).toContain('export CONCLAVE_API_URL=https://127.0.0.1:3199');
+        expect(callBuildEnvExports('claude')).toContain('export CONCLAVEHUB_API_URL=https://127.0.0.1:3199');
       } finally {
-        if (original === undefined) delete process.env.CONCLAVE_API_URL;
-        else process.env.CONCLAVE_API_URL = original;
+        if (original === undefined) delete process.env.CONCLAVEHUB_API_URL;
+        else process.env.CONCLAVEHUB_API_URL = original;
       }
     });
 
     // A hardcoded fallback exported the wrong scheme on HTTPS installs; unset must
     // stay unset so in-session guards fail closed instead of curling a bad URL.
-    it('exports no CONCLAVE_API_URL at all when the server has not stamped one', () => {
-      const original = process.env.CONCLAVE_API_URL;
-      delete process.env.CONCLAVE_API_URL;
+    it('exports no CONCLAVEHUB_API_URL at all when the server has not stamped one', () => {
+      const original = process.env.CONCLAVEHUB_API_URL;
+      delete process.env.CONCLAVEHUB_API_URL;
       try {
         const exports = callBuildEnvExports('claude');
-        expect(exports.some((line) => line.startsWith('export CONCLAVE_API_URL'))).toBe(false);
+        expect(exports.some((line) => line.startsWith('export CONCLAVEHUB_API_URL'))).toBe(false);
         expect(exports.join(' ')).not.toContain('localhost:3000');
       } finally {
-        if (original === undefined) delete process.env.CONCLAVE_API_URL;
-        else process.env.CONCLAVE_API_URL = original;
+        if (original === undefined) delete process.env.CONCLAVEHUB_API_URL;
+        else process.env.CONCLAVEHUB_API_URL = original;
       }
     });
   });
@@ -501,7 +501,7 @@ describe('TmuxManager (unit)', () => {
     beforeEach(() => {
       manager.registerSession({
         sessionId: 'test-id',
-        muxName: 'conclave-1e571234',
+        muxName: 'conclavehub-1e571234',
         pid: 12345,
         createdAt: Date.now(),
         workingDir: '/tmp',
@@ -535,7 +535,7 @@ describe('TmuxManager (unit)', () => {
     it('should return all registered sessions as alive', async () => {
       manager.registerSession({
         sessionId: 'alive-1',
-        muxName: 'conclave-a11ce111',
+        muxName: 'conclavehub-a11ce111',
         pid: 100,
         createdAt: Date.now(),
         workingDir: '/tmp',
@@ -571,7 +571,7 @@ describe('TmuxManager (unit)', () => {
     it('should remove session from memory in test mode', async () => {
       manager.registerSession({
         sessionId: 'kill-test',
-        muxName: 'conclave-5e1f1111',
+        muxName: 'conclavehub-5e1f1111',
         pid: 999,
         createdAt: Date.now(),
         workingDir: '/tmp',
@@ -584,14 +584,14 @@ describe('TmuxManager (unit)', () => {
       expect(manager.getSession('kill-test')).toBeUndefined();
     });
 
-    it('should allow kill when session does NOT match CONCLAVE_MUX_NAME', async () => {
-      const originalEnv = process.env.CONCLAVE_MUX_NAME;
-      process.env.CONCLAVE_MUX_NAME = 'conclave-0ther1111';
+    it('should allow kill when session does NOT match CONCLAVEHUB_MUX_NAME', async () => {
+      const originalEnv = process.env.CONCLAVEHUB_MUX_NAME;
+      process.env.CONCLAVEHUB_MUX_NAME = 'conclavehub-0ther1111';
 
       try {
         manager.registerSession({
           sessionId: 'other-kill-test',
-          muxName: 'conclave-d1ff1111',
+          muxName: 'conclavehub-d1ff1111',
           pid: 888,
           createdAt: Date.now(),
           workingDir: '/tmp',
@@ -609,21 +609,21 @@ describe('TmuxManager (unit)', () => {
         expect(manager.getSession('other-kill-test')).toBeUndefined();
       } finally {
         if (originalEnv === undefined) {
-          delete process.env.CONCLAVE_MUX_NAME;
+          delete process.env.CONCLAVEHUB_MUX_NAME;
         } else {
-          process.env.CONCLAVE_MUX_NAME = originalEnv;
+          process.env.CONCLAVEHUB_MUX_NAME = originalEnv;
         }
       }
     });
 
-    it('should allow kill when CONCLAVE_MUX_NAME is not set', async () => {
-      const originalEnv = process.env.CONCLAVE_MUX_NAME;
-      delete process.env.CONCLAVE_MUX_NAME;
+    it('should allow kill when CONCLAVEHUB_MUX_NAME is not set', async () => {
+      const originalEnv = process.env.CONCLAVEHUB_MUX_NAME;
+      delete process.env.CONCLAVEHUB_MUX_NAME;
 
       try {
         manager.registerSession({
           sessionId: 'no-env-test',
-          muxName: 'conclave-aaa11111',
+          muxName: 'conclavehub-aaa11111',
           pid: 777,
           createdAt: Date.now(),
           workingDir: '/tmp',
@@ -637,9 +637,9 @@ describe('TmuxManager (unit)', () => {
         expect(result).toBe(true);
       } finally {
         if (originalEnv === undefined) {
-          delete process.env.CONCLAVE_MUX_NAME;
+          delete process.env.CONCLAVEHUB_MUX_NAME;
         } else {
-          process.env.CONCLAVE_MUX_NAME = originalEnv;
+          process.env.CONCLAVEHUB_MUX_NAME = originalEnv;
         }
       }
     });
@@ -649,7 +649,7 @@ describe('TmuxManager (unit)', () => {
     beforeEach(() => {
       manager.registerSession({
         sessionId: 'meta-test',
-        muxName: 'conclave-ae1a1234',
+        muxName: 'conclavehub-ae1a1234',
         pid: 300,
         createdAt: Date.now(),
         workingDir: '/tmp',
@@ -712,7 +712,7 @@ describe('TmuxManager (unit)', () => {
     it('should return all registered sessions', () => {
       manager.registerSession({
         sessionId: 's1',
-        muxName: 'conclave-51111111',
+        muxName: 'conclavehub-51111111',
         pid: 1,
         createdAt: Date.now(),
         workingDir: '/tmp',
@@ -721,7 +721,7 @@ describe('TmuxManager (unit)', () => {
       });
       manager.registerSession({
         sessionId: 's2',
-        muxName: 'conclave-52222222',
+        muxName: 'conclavehub-52222222',
         pid: 2,
         createdAt: Date.now(),
         workingDir: '/tmp',
@@ -758,7 +758,7 @@ describe('TmuxManager (unit)', () => {
     return module.TmuxManager;
   }
 
-  describe('prefix table on the conclave socket', () => {
+  describe('prefix table on the conclavehub socket', () => {
     it("reduces the socket's prefix table to send-prefix before the agent starts", async () => {
       // Browser keystrokes reach the attach client; with the stock table Ctrl+B ) or s
       // would move a tab onto another session (the behavior itself: tmux-prefix-table.test.ts).
@@ -782,9 +782,9 @@ describe('TmuxManager (unit)', () => {
           mode: 'shell',
         });
         const commands = mockedExecSync.mock.calls.map(([cmd]) => String(cmd));
-        expect(commands).toContain(`tmux -L 'conclave' unbind-key -a -T prefix`);
-        const bind = commands.indexOf(`tmux -L 'conclave' bind-key -T prefix 'C-a' send-prefix`);
-        expect(bind).toBeGreaterThan(commands.indexOf(`tmux -L 'conclave' unbind-key -a -T prefix`));
+        expect(commands).toContain(`tmux -L 'conclavehub' unbind-key -a -T prefix`);
+        const bind = commands.indexOf(`tmux -L 'conclavehub' bind-key -T prefix 'C-a' send-prefix`);
+        expect(bind).toBeGreaterThan(commands.indexOf(`tmux -L 'conclavehub' unbind-key -a -T prefix`));
         expect(bind).toBeLessThan(commands.findIndex((c) => c.includes(' respawn-pane ')));
       } finally {
         nonTestManager.destroy();
@@ -805,16 +805,16 @@ describe('TmuxManager (unit)', () => {
     }
 
     it('reduces it at boot too, for sessions that survived an upgrade', async () => {
-      mockReconcileTmux('conclave-abc12345|4242|0||\n');
+      mockReconcileTmux('conclavehub-abc12345|4242|0||\n');
       const NonTestTmuxManager = await importWithTmuxCommandsEnabled();
       const nonTestManager = new NonTestTmuxManager();
 
       try {
         await nonTestManager.reconcileSessions();
         const commands = mockedExecSync.mock.calls.map(([cmd]) => String(cmd));
-        const unbind = commands.indexOf(`tmux -L 'conclave' unbind-key -a -T prefix`);
+        const unbind = commands.indexOf(`tmux -L 'conclavehub' unbind-key -a -T prefix`);
         expect(unbind).toBeGreaterThan(-1);
-        expect(commands.indexOf(`tmux -L 'conclave' bind-key -T prefix 'C-a' send-prefix`)).toBeGreaterThan(unbind);
+        expect(commands.indexOf(`tmux -L 'conclavehub' bind-key -T prefix 'C-a' send-prefix`)).toBeGreaterThan(unbind);
       } finally {
         nonTestManager.destroy();
       }
@@ -869,14 +869,14 @@ describe('TmuxManager (unit)', () => {
           ([cmd]) => typeof cmd === 'string' && cmd.includes(' new-session ')
         );
         expect(newSessionCall?.[0]).toBe(
-          `tmux -L 'conclave' set-option -g history-limit 250000 \\; new-session -ds "conclave-abc12345" -c /tmp \\; set-option -t "conclave-abc12345" history-limit 250000`
+          `tmux -L 'conclavehub' set-option -g history-limit 250000 \\; new-session -ds "conclavehub-abc12345" -c /tmp \\; set-option -t "conclavehub-abc12345" history-limit 250000`
         );
         expect(newSessionCall?.[1]).toEqual(expect.objectContaining({ cwd: '/tmp' }));
 
         const respawnCall = mockedExecSync.mock.calls.find(
           ([cmd]) => typeof cmd === 'string' && cmd.includes(' respawn-pane ')
         );
-        expect(respawnCall?.[0]).toContain(`tmux -L 'conclave' respawn-pane -k -c /tmp -t "conclave-abc12345"`);
+        expect(respawnCall?.[0]).toContain(`tmux -L 'conclavehub' respawn-pane -k -c /tmp -t "conclavehub-abc12345"`);
         expect(respawnCall?.[0]).toContain('cd \\"/mnt/gdrive/project with spaces\\" &&');
       } finally {
         nonTestManager.destroy();
@@ -885,7 +885,7 @@ describe('TmuxManager (unit)', () => {
 
     it('hands a remote launch to ssh with $HOME and $PATH unexpanded', async () => {
       // respawn-pane runs `bash -c <arg>` through the local sh. In double quotes that sh
-      // expanded withRemoteTmuxPath's `$HOME/…:$PATH` to the Conclave host's values, so a
+      // expanded withRemoteTmuxPath's `$HOME/…:$PATH` to the ConclaveHub host's values, so a
       // remote user with another home found no tmux and the pane exited 127.
       const NonTestTmuxManager = await importWithTmuxCommandsEnabled();
       const nonTestManager = new NonTestTmuxManager();
@@ -916,7 +916,7 @@ describe('TmuxManager (unit)', () => {
       const nonTestManager = new NonTestTmuxManager();
       nonTestManager.registerSession({
         sessionId: 'respawnremote2',
-        muxName: 'conclave-abcd8888',
+        muxName: 'conclavehub-abcd8888',
         pid: 1000,
         createdAt: Date.now(),
         workingDir: '/w',
@@ -956,8 +956,8 @@ describe('TmuxManager (unit)', () => {
             hostId: 'h',
             label: 'L',
             engine: 'docker',
-            image: 'conclave/agent:base',
-            containerName: 'conclave-case-x',
+            image: 'conclavehub/agent:base',
+            containerName: 'conclavehub-case-x',
             hostWorkspacePath: '/w',
             containerWorkdir: '/w',
             commands: { shell: 'echo CONTAINER_HOME=$HOME; exec sleep 30' },
@@ -982,7 +982,7 @@ describe('TmuxManager (unit)', () => {
       const foreign = {
         socketPath: "/tmp/it's\n$HOME/sock",
         targetSession: 'work',
-        viewSession: 'conclave-view-abc12345',
+        viewSession: 'conclavehub-view-abc12345',
       };
       const adoptions: [string, SessionAdopt][] = [
         ['local', { ...foreign, location: 'local' }],
@@ -1028,7 +1028,7 @@ describe('TmuxManager (unit)', () => {
         const nonTestManager = new NonTestTmuxManager();
         nonTestManager.registerSession({
           sessionId,
-          muxName: 'conclave-abcd7777',
+          muxName: 'conclavehub-abcd7777',
           pid: 1000,
           createdAt: Date.now(),
           workingDir: '/tmp',
@@ -1057,7 +1057,7 @@ describe('TmuxManager (unit)', () => {
         const historyCall = mockedExec.mock.calls.find(
           ([cmd]) => typeof cmd === 'string' && cmd.includes(' history-limit ')
         );
-        expect(historyCall?.[0]).toBe(`tmux -L 'conclave' set-option -g history-limit 200000`);
+        expect(historyCall?.[0]).toBe(`tmux -L 'conclavehub' set-option -g history-limit 200000`);
         expect(historyCall?.[0]).not.toContain(' -t ');
       } finally {
         nonTestManager.destroy();
@@ -1085,7 +1085,7 @@ describe('TmuxManager (unit)', () => {
           ([cmd]) => typeof cmd === 'string' && cmd.includes(' new-session ')
         );
         expect(newSessionCall?.[0]).toBe(
-          `tmux -L 'conclave' new-session -ds "conclave-def67890" -c /tmp \\; set-option -t "conclave-def67890" history-limit 250000`
+          `tmux -L 'conclavehub' new-session -ds "conclavehub-def67890" -c /tmp \\; set-option -t "conclavehub-def67890" history-limit 250000`
         );
         expect(newSessionCall?.[0]).not.toContain('set-option -g');
 
@@ -1094,7 +1094,9 @@ describe('TmuxManager (unit)', () => {
         const historyCall = mockedExec.mock.calls.find(
           ([cmd]) => typeof cmd === 'string' && cmd.includes(' history-limit ')
         );
-        expect(historyCall?.[0]).toBe(`tmux -L 'conclave' set-option -t 'conclave-def67890' history-limit 200000`);
+        expect(historyCall?.[0]).toBe(
+          `tmux -L 'conclavehub' set-option -t 'conclavehub-def67890' history-limit 200000`
+        );
         expect(historyCall?.[0]).not.toContain('set-option -g');
       } finally {
         nonTestManager.destroy();
@@ -1106,7 +1108,7 @@ describe('TmuxManager (unit)', () => {
       const nonTestManager = new NonTestTmuxManager();
       nonTestManager.registerSession({
         sessionId: 'respawn1234',
-        muxName: 'conclave-abcd1234',
+        muxName: 'conclavehub-abcd1234',
         pid: 1000,
         createdAt: Date.now(),
         workingDir: '/tmp',
@@ -1126,7 +1128,7 @@ describe('TmuxManager (unit)', () => {
         const respawnCall = vi
           .mocked(currentExec)
           .mock.calls.find(([cmd]) => typeof cmd === 'string' && cmd.includes(' respawn-pane '));
-        expect(respawnCall?.[0]).toContain(`tmux -L 'conclave' respawn-pane -k -c /tmp -t "conclave-abcd1234"`);
+        expect(respawnCall?.[0]).toContain(`tmux -L 'conclavehub' respawn-pane -k -c /tmp -t "conclavehub-abcd1234"`);
         expect(respawnCall?.[0]).toContain('cd \\"/mnt/gdrive/project\\" &&');
       } finally {
         nonTestManager.destroy();
@@ -1142,7 +1144,7 @@ describe('TmuxManager (unit)', () => {
       const nonTestManager = new NonTestTmuxManager();
       nonTestManager.registerSession({
         sessionId: 'respawn5678',
-        muxName: 'conclave-abcd5678',
+        muxName: 'conclavehub-abcd5678',
         pid: 1000,
         createdAt: Date.now(),
         workingDir: '/tmp',
@@ -1162,7 +1164,7 @@ describe('TmuxManager (unit)', () => {
 
         const setenvCalls = mockedExecSync.mock.calls
           .map(([cmd]) => cmd)
-          .filter((cmd): cmd is string => typeof cmd === 'string' && cmd.includes(" setenv -t 'conclave-abcd5678'"));
+          .filter((cmd): cmd is string => typeof cmd === 'string' && cmd.includes(" setenv -t 'conclavehub-abcd5678'"));
         const unsetBase = setenvCalls.findIndex((cmd) => cmd.endsWith(' -u ANTHROPIC_BASE_URL'));
         const unsetKey = setenvCalls.findIndex((cmd) => cmd.endsWith(' -u ANTHROPIC_API_KEY'));
         const setKeep = setenvCalls.findIndex((cmd) => cmd.includes(' CLAUDE_CODE_KEEP '));
@@ -1183,21 +1185,21 @@ describe('TmuxManager (unit)', () => {
       mockedExecSync.mockImplementation((cmd: string) => {
         if (typeof cmd === 'string' && cmd.includes(' list-panes ')) {
           return [
-            'conclave-aaaa1111|101|0||||/home/user/project-a',
+            'conclavehub-aaaa1111|101|0||||/home/user/project-a',
             // A hand-split session answers with the pane tmux lists first.
-            'conclave-bbbb2222|102|0||||/home/user/project-b',
-            'conclave-bbbb2222|103|0||||/home/user/project-b/sub',
+            'conclavehub-bbbb2222|102|0||||/home/user/project-b',
+            'conclavehub-bbbb2222|103|0||||/home/user/project-b/sub',
             // Set by whoever owns the pane, so it must pass the same check as any workingDir.
-            'conclave-cccc3333|104|0||||/home/user/$(touch pwned)',
+            'conclavehub-cccc3333|104|0||||/home/user/$(touch pwned)',
             // A tmux that reported no path.
-            'conclave-dddd4444|105|0||||',
+            'conclavehub-dddd4444|105|0||||',
             // The launch directory every pane starts in; a remote or docker pane never leaves it.
-            'conclave-eeee5555|106|0||||/tmp',
+            'conclavehub-eeee5555|106|0||||/tmp',
             // A directory deleted while its pane ran, as tmux 3.4 on Linux reports it. isValidPath()
             // rejects it for the parentheses; a relaxed path pattern must not adopt a dead directory.
-            'conclave-abcd7777|108|0||||/home/user/gone (deleted)',
+            'conclavehub-abcd7777|108|0||||/home/user/gone (deleted)',
             // Last row, path ending in a space: the output must not be trimmed.
-            'conclave-ffff6666|107|0||||/home/user/trailing ',
+            'conclavehub-ffff6666|107|0||||/home/user/trailing ',
           ].join('\n');
         }
         return '';
@@ -1218,13 +1220,13 @@ describe('TmuxManager (unit)', () => {
         ]);
         const dirs = Object.fromEntries(nonTestManager.getSessions().map((s) => [s.muxName, s.workingDir]));
         expect(dirs).toEqual({
-          'conclave-aaaa1111': '/home/user/project-a',
-          'conclave-bbbb2222': '/home/user/project-b',
-          'conclave-cccc3333': process.cwd(),
-          'conclave-dddd4444': process.cwd(),
-          'conclave-eeee5555': process.cwd(),
-          'conclave-abcd7777': process.cwd(),
-          'conclave-ffff6666': '/home/user/trailing ',
+          'conclavehub-aaaa1111': '/home/user/project-a',
+          'conclavehub-bbbb2222': '/home/user/project-b',
+          'conclavehub-cccc3333': process.cwd(),
+          'conclavehub-dddd4444': process.cwd(),
+          'conclavehub-eeee5555': process.cwd(),
+          'conclavehub-abcd7777': process.cwd(),
+          'conclavehub-ffff6666': '/home/user/trailing ',
         });
 
         // The directory comes from the same list-panes call, as its last field.
@@ -1245,7 +1247,7 @@ describe('TmuxManager (unit)', () => {
       realpathOverrides.set('/tmp', '/private/tmp');
       mockedExecSync.mockImplementation((cmd: string) => {
         if (typeof cmd === 'string' && cmd.includes(' list-panes ')) {
-          return ['conclave-aaaa1111|101|0||||/private/tmp', 'conclave-bbbb2222|102|0||||/tmp'].join('\n');
+          return ['conclavehub-aaaa1111|101|0||||/private/tmp', 'conclavehub-bbbb2222|102|0||||/tmp'].join('\n');
         }
         return '';
       });
@@ -1256,8 +1258,8 @@ describe('TmuxManager (unit)', () => {
           await nonTestManager.reconcileSessions();
           const dirs = Object.fromEntries(nonTestManager.getSessions().map((s) => [s.muxName, s.workingDir]));
           expect(dirs).toEqual({
-            'conclave-aaaa1111': process.cwd(),
-            'conclave-bbbb2222': process.cwd(),
+            'conclavehub-aaaa1111': process.cwd(),
+            'conclavehub-bbbb2222': process.cwd(),
           });
         } finally {
           nonTestManager.destroy();
@@ -1275,15 +1277,15 @@ describe('TmuxManager (unit)', () => {
     it('keeps a tracked session whose only pane is dead and has no pid', async () => {
       mockedExecSync.mockImplementation((cmd: string) => {
         if (typeof cmd === 'string' && cmd.includes(' list-panes ')) {
-          return ['conclave-dead1111||1|0||1795091616|', 'conclave-abcd2222|202|0||||/srv'].join('\n');
+          return ['conclavehub-dead1111||1|0||1795091616|', 'conclavehub-abcd2222|202|0||||/srv'].join('\n');
         }
         return '';
       });
       const NonTestTmuxManager = await importWithTmuxCommandsEnabled();
       const nonTestManager = new NonTestTmuxManager();
       for (const [sessionId, muxName, pid] of [
-        ['dead1111', 'conclave-dead1111', 101],
-        ['abcd2222', 'conclave-abcd2222', 102],
+        ['dead1111', 'conclavehub-dead1111', 101],
+        ['abcd2222', 'conclavehub-abcd2222', 102],
       ] as const) {
         nonTestManager.registerSession({
           sessionId,
@@ -1302,8 +1304,8 @@ describe('TmuxManager (unit)', () => {
         expect(dead).toEqual([]);
         const pids = Object.fromEntries(nonTestManager.getSessions().map((s) => [s.muxName, s.pid]));
         // The last pid known stays, as tmux itself reported it for a dead pane before 3.8.
-        expect(pids).toEqual({ 'conclave-dead1111': 101, 'conclave-abcd2222': 202 });
-        expect(nonTestManager.getPaneExit('conclave-dead1111')).toMatchObject({ status: 0 });
+        expect(pids).toEqual({ 'conclavehub-dead1111': 101, 'conclavehub-abcd2222': 202 });
+        expect(nonTestManager.getPaneExit('conclavehub-dead1111')).toMatchObject({ status: 0 });
       } finally {
         nonTestManager.destroy();
       }
@@ -1314,7 +1316,7 @@ describe('TmuxManager (unit)', () => {
     it('keeps the pid of the live pane when another pane of the session has none', async () => {
       mockedExecSync.mockImplementation((cmd: string) => {
         if (typeof cmd === 'string' && cmd.includes(' list-panes ')) {
-          return ['conclave-abcd5555|505|0||||/srv', 'conclave-abcd5555||1|0||1795091616|'].join('\n');
+          return ['conclavehub-abcd5555|505|0||||/srv', 'conclavehub-abcd5555||1|0||1795091616|'].join('\n');
         }
         return '';
       });
@@ -1322,7 +1324,7 @@ describe('TmuxManager (unit)', () => {
       const nonTestManager = new NonTestTmuxManager();
       nonTestManager.registerSession({
         sessionId: 'abcd5555',
-        muxName: 'conclave-abcd5555',
+        muxName: 'conclavehub-abcd5555',
         pid: 50,
         createdAt: Date.now(),
         workingDir: '/tmp',
@@ -1343,7 +1345,7 @@ describe('TmuxManager (unit)', () => {
       // A made-up pid would reach killSession()'s process-tree walk.
       mockedExecSync.mockImplementation((cmd: string) => {
         if (typeof cmd === 'string' && cmd.includes(' list-panes ')) {
-          return ['conclave-dead3333||1|0||1795091616|', 'conclave-abcd4444|404|0||||/srv'].join('\n');
+          return ['conclavehub-dead3333||1|0||1795091616|', 'conclavehub-abcd4444|404|0||||/srv'].join('\n');
         }
         return '';
       });
@@ -1380,7 +1382,7 @@ describe('TmuxManager (unit)', () => {
       const nonTestManager = new NonTestTmuxManager();
       nonTestManager.registerSession({
         sessionId: 'dead5555',
-        muxName: 'conclave-dead5555',
+        muxName: 'conclavehub-dead5555',
         pid: 4242,
         createdAt: Date.now(),
         workingDir: '/tmp',
@@ -1398,7 +1400,7 @@ describe('TmuxManager (unit)', () => {
             (cmd) => cmd.includes('display-message') && cmd.includes("'#{pane_dead}|#{pane_pid}|#{pane_dead_time}'")
           )
         ).toBe(true);
-        expect(commands.some((cmd) => cmd.includes('kill-session -t "conclave-dead5555"'))).toBe(true);
+        expect(commands.some((cmd) => cmd.includes('kill-session -t "conclavehub-dead5555"'))).toBe(true);
         expect(nonTestManager.getSession('dead5555')).toBeUndefined();
       } finally {
         kill.mockRestore();
@@ -1422,11 +1424,11 @@ describe('parsePaneRows', () => {
   const pids = (output: string) => new Map(parsePaneRows(output).map((row) => [row.sessionName, row.pid]));
 
   it('parses well-formed output into name → pid', () => {
-    const out = 'conclave-aaaa|1234\nconclave-bbbb|5678\nclaudeman-cccc|9999';
+    const out = 'conclavehub-aaaa|1234\nconclavehub-bbbb|5678\nclaudeman-cccc|9999';
     const result = pids(out);
     expect(result.size).toBe(3);
-    expect(result.get('conclave-aaaa')).toBe(1234);
-    expect(result.get('conclave-bbbb')).toBe(5678);
+    expect(result.get('conclavehub-aaaa')).toBe(1234);
+    expect(result.get('conclavehub-bbbb')).toBe(5678);
     expect(result.get('claudeman-cccc')).toBe(9999);
   });
 
@@ -1435,28 +1437,28 @@ describe('parsePaneRows', () => {
   });
 
   it('skips blank lines', () => {
-    const result = pids('\nconclave-aaaa|100\n\n\nconclave-bbbb|200\n');
+    const result = pids('\nconclavehub-aaaa|100\n\n\nconclavehub-bbbb|200\n');
     expect(result.size).toBe(2);
-    expect(result.get('conclave-aaaa')).toBe(100);
-    expect(result.get('conclave-bbbb')).toBe(200);
+    expect(result.get('conclavehub-aaaa')).toBe(100);
+    expect(result.get('conclavehub-bbbb')).toBe(200);
   });
 
   it('skips lines without the separator', () => {
-    const result = pids('conclave-aaaa 1234\nconclave-bbbb|5678');
+    const result = pids('conclavehub-aaaa 1234\nconclavehub-bbbb|5678');
     expect(result.size).toBe(1);
-    expect(result.get('conclave-bbbb')).toBe(5678);
+    expect(result.get('conclavehub-bbbb')).toBe(5678);
   });
 
   it('skips lines with a non-numeric pid', () => {
-    const result = pids('conclave-aaaa|notapid\nconclave-bbbb|5678');
+    const result = pids('conclavehub-aaaa|notapid\nconclavehub-bbbb|5678');
     expect(result.size).toBe(1);
-    expect(result.get('conclave-bbbb')).toBe(5678);
+    expect(result.get('conclavehub-bbbb')).toBe(5678);
   });
 
   it('skips lines with an empty session name', () => {
-    const result = pids('|1234\nconclave-bbbb|5678');
+    const result = pids('|1234\nconclavehub-bbbb|5678');
     expect(result.size).toBe(1);
-    expect(result.get('conclave-bbbb')).toBe(5678);
+    expect(result.get('conclavehub-bbbb')).toBe(5678);
   });
 
   it('treats a literal backslash-t in input as part of the session name, not a delimiter', () => {
@@ -1464,14 +1466,14 @@ describe('parsePaneRows', () => {
     // was emitting FORMAT '\t' as the two characters `\` + `t` rather than a
     // tab byte. With the '|' separator, such literals must not be silently
     // treated as a delimiter — the line is discarded because there is no '|'.
-    const literalBackslashT = 'conclave-aaaa\\t1234';
+    const literalBackslashT = 'conclavehub-aaaa\\t1234';
     expect(parsePaneRows(literalBackslashT)).toEqual([]);
   });
 
   it('keeps a row whose pane_dead fields are missing, and calls its deadness unknown', () => {
     // A tmux old enough to have shipped the previous two-field format, or one
     // that dropped the trailing fields, must still yield its pid.
-    const [row] = parsePaneRows('conclave-aaaa|1234');
+    const [row] = parsePaneRows('conclavehub-aaaa|1234');
     expect(row.pid).toBe(1234);
     expect(row.dead).toBeUndefined();
     expect(row.exitStatus).toBeUndefined();
@@ -1480,21 +1482,21 @@ describe('parsePaneRows', () => {
 
   it('reads a live pane as not dead, with no status or signal', () => {
     // Measured against tmux 3.2a: a live pane leaves both numeric fields blank.
-    const [row] = parsePaneRows('conclave-aaaa|1234|0||||1');
+    const [row] = parsePaneRows('conclavehub-aaaa|1234|0||||1');
     expect(row.dead).toBe(false);
     expect(row.exitStatus).toBeUndefined();
     expect(row.exitSignal).toBeUndefined();
   });
 
   it('reads a dead pane with its exit status', () => {
-    const [row] = parsePaneRows('conclave-aaaa|1234|1|7|');
+    const [row] = parsePaneRows('conclavehub-aaaa|1234|1|7|');
     expect(row.dead).toBe(true);
     expect(row.exitStatus).toBe(7);
     expect(row.exitSignal).toBeUndefined();
   });
 
   it('reads a dead pane with its killing signal', () => {
-    const [row] = parsePaneRows('conclave-aaaa|1234|1||9');
+    const [row] = parsePaneRows('conclavehub-aaaa|1234|1||9');
     expect(row.dead).toBe(true);
     expect(row.exitStatus).toBeUndefined();
     expect(row.exitSignal).toBe(9);
@@ -1502,48 +1504,48 @@ describe('parsePaneRows', () => {
 
   it('leaves a status of 0 as 0 rather than dropping it', () => {
     // The whole point of the field: a clean exit is the case part 2 acts on.
-    const [row] = parsePaneRows('conclave-aaaa|1234|1|0|');
+    const [row] = parsePaneRows('conclavehub-aaaa|1234|1|0|');
     expect(row.exitStatus).toBe(0);
   });
 
   it('still reads the pid when a trailing field is junk', () => {
     // Carried over from the retired parsePaneList case 'splits on the first separator only'.
-    expect(pids('conclave-aaaa|1234|extra-field').get('conclave-aaaa')).toBe(1234);
+    expect(pids('conclavehub-aaaa|1234|extra-field').get('conclavehub-aaaa')).toBe(1234);
   });
 
   it('calls a non-numeric dead flag unknown rather than false', () => {
-    const [row] = parsePaneRows('conclave-aaaa|1234|?||');
+    const [row] = parsePaneRows('conclavehub-aaaa|1234|?||');
     expect(row.dead).toBeUndefined();
   });
 
   it('reads the pane directory from the last field', () => {
-    const [row] = parsePaneRows('conclave-aaaa|1234|0||||/home/user/project');
+    const [row] = parsePaneRows('conclavehub-aaaa|1234|0||||/home/user/project');
     expect(row.pid).toBe(1234);
     expect(row.dead).toBe(false);
     expect(row.currentPath).toBe('/home/user/project');
   });
 
   it('keeps a pane directory that contains the separator whole', () => {
-    const [row] = parsePaneRows('conclave-aaaa|1234|0||||/home/user/a|b');
+    const [row] = parsePaneRows('conclavehub-aaaa|1234|0||||/home/user/a|b');
     expect(row.currentPath).toBe('/home/user/a|b');
   });
 
   it('leaves the pane directory undefined when tmux reported none', () => {
-    expect(parsePaneRows('conclave-aaaa|1234')[0].currentPath).toBeUndefined();
-    expect(parsePaneRows('conclave-aaaa|1234|0||||')[0].currentPath).toBeUndefined();
+    expect(parsePaneRows('conclavehub-aaaa|1234')[0].currentPath).toBeUndefined();
+    expect(parsePaneRows('conclavehub-aaaa|1234|0||||')[0].currentPath).toBeUndefined();
   });
 
   it('returns one row per pane of a split session, in tmux order', () => {
-    const rows = parsePaneRows('conclave-aaaa|100|0||||\nconclave-aaaa|200|1|0|');
+    const rows = parsePaneRows('conclavehub-aaaa|100|0||||\nconclavehub-aaaa|200|1|0|');
     expect(rows.map((row) => row.pid)).toEqual([100, 200]);
-    expect(rows.map((row) => row.sessionName)).toEqual(['conclave-aaaa', 'conclave-aaaa']);
+    expect(rows.map((row) => row.sessionName)).toEqual(['conclavehub-aaaa', 'conclavehub-aaaa']);
   });
 
   // Measured on tmux 3.8: once a pane's program exits, `#{pane_pid}` prints
   // blank. Skipping that row hid every exited agent from the watcher, so a
   // clean `/exit` left the session on the board as idle.
   it('keeps a dead pane whose pid tmux left blank', () => {
-    const [row] = parsePaneRows('conclave-aaaa||1|0||1795091616|');
+    const [row] = parsePaneRows('conclavehub-aaaa||1|0||1795091616|');
     expect(row).toBeDefined();
     expect(row.pid).toBeUndefined();
     expect(row.dead).toBe(true);
@@ -1557,7 +1559,7 @@ describe('parsePaneRows', () => {
   // exits (measured on tmux 3.4, where the pid stays and only that delay was
   // seen). A restart in that window must keep the session.
   it('keeps a pane whose pid went blank before tmux marked it dead', () => {
-    const [row] = parsePaneRows('conclave-aaaa||0||||/home/user/project');
+    const [row] = parsePaneRows('conclavehub-aaaa||0||||/home/user/project');
     expect(row).toBeDefined();
     expect(row.pid).toBeUndefined();
     expect(row.dead).toBe(false);
@@ -1565,16 +1567,16 @@ describe('parsePaneRows', () => {
   });
 
   it('still skips a row with neither a pid nor a dead flag, which is a bad read', () => {
-    expect(parsePaneRows('conclave-aaaa||')).toEqual([]);
-    expect(parsePaneRows('conclave-aaaa||||||/home/user/project')).toEqual([]);
+    expect(parsePaneRows('conclavehub-aaaa||')).toEqual([]);
+    expect(parsePaneRows('conclavehub-aaaa||||||/home/user/project')).toEqual([]);
   });
 
   it('reads the exit time, and leaves it undefined while the pane runs', () => {
-    expect(parsePaneRows('conclave-aaaa|1234|1|0||1795091616|/srv')[0]).toMatchObject({
+    expect(parsePaneRows('conclavehub-aaaa|1234|1|0||1795091616|/srv')[0]).toMatchObject({
       deadTime: 1795091616,
       currentPath: '/srv',
     });
-    expect(parsePaneRows('conclave-aaaa|1234|0||||/srv')[0].deadTime).toBeUndefined();
+    expect(parsePaneRows('conclavehub-aaaa|1234|0||||/srv')[0].deadTime).toBeUndefined();
   });
 });
 
@@ -1621,50 +1623,50 @@ describe('derivePaneExits', () => {
   const NOW = 1_700_000_000_000;
 
   it('reports a single dead pane with its exit status', () => {
-    const exits = derivePaneExits(parsePaneRows('conclave-aaaa|1234|1|0|'), NOW);
-    expect(exits.get('conclave-aaaa')).toEqual({ panePid: 1234, exit: { status: 0, at: NOW } });
+    const exits = derivePaneExits(parsePaneRows('conclavehub-aaaa|1234|1|0|'), NOW);
+    expect(exits.get('conclavehub-aaaa')).toEqual({ panePid: 1234, exit: { status: 0, at: NOW } });
   });
 
   it('reports a signalled death without inventing a status', () => {
     // Folding an absent status into 0 would turn an unexplained death into the
     // clean exit part 2 closes on sight.
-    const exits = derivePaneExits(parsePaneRows('conclave-aaaa|1234|1||9'), NOW);
-    expect(exits.get('conclave-aaaa')).toEqual({ panePid: 1234, exit: { signal: 9, at: NOW } });
+    const exits = derivePaneExits(parsePaneRows('conclavehub-aaaa|1234|1||9'), NOW);
+    expect(exits.get('conclavehub-aaaa')).toEqual({ panePid: 1234, exit: { signal: 9, at: NOW } });
   });
 
   it('reports a death tmux could not explain at all', () => {
     // Measured on tmux 3.2a: a SIGKILLed pane reports pane_dead=1 and nothing else.
-    const exits = derivePaneExits(parsePaneRows('conclave-aaaa|1234|1||'), NOW);
-    expect(exits.get('conclave-aaaa')).toEqual({ panePid: 1234, exit: { at: NOW } });
+    const exits = derivePaneExits(parsePaneRows('conclavehub-aaaa|1234|1||'), NOW);
+    expect(exits.get('conclavehub-aaaa')).toEqual({ panePid: 1234, exit: { at: NOW } });
   });
 
   it('says nothing about a live pane', () => {
-    const exits = derivePaneExits(parsePaneRows('conclave-aaaa|1234|0||||'), NOW);
-    expect(exits.has('conclave-aaaa')).toBe(false);
+    const exits = derivePaneExits(parsePaneRows('conclavehub-aaaa|1234|0||||'), NOW);
+    expect(exits.has('conclavehub-aaaa')).toBe(false);
   });
 
   it('says nothing about a pane whose deadness tmux did not report', () => {
-    expect(derivePaneExits(parsePaneRows('conclave-aaaa|1234'), NOW).size).toBe(0);
+    expect(derivePaneExits(parsePaneRows('conclavehub-aaaa|1234'), NOW).size).toBe(0);
   });
 
   it('says nothing about a session with more than one pane, even when all are dead', () => {
     // A session the user split by hand has no single "the agent" to report on,
     // and guessing which pane speaks for it could call a live session exited.
-    const exits = derivePaneExits(parsePaneRows('conclave-aaaa|100|1|0|\nconclave-aaaa|200|1|0|'), NOW);
+    const exits = derivePaneExits(parsePaneRows('conclavehub-aaaa|100|1|0|\nconclavehub-aaaa|200|1|0|'), NOW);
     expect(exits.size).toBe(0);
   });
 
   it("answers per session, so one session's split does not silence another", () => {
     const exits = derivePaneExits(
-      parsePaneRows('conclave-aaaa|100|1|0|\nconclave-bbbb|200|1|0|\nconclave-bbbb|201|0||||'),
+      parsePaneRows('conclavehub-aaaa|100|1|0|\nconclavehub-bbbb|200|1|0|\nconclavehub-bbbb|201|0||||'),
       NOW
     );
-    expect([...exits.keys()]).toEqual(['conclave-aaaa']);
+    expect([...exits.keys()]).toEqual(['conclavehub-aaaa']);
   });
 
   it('reports a clean exit from a dead pane whose pid tmux left blank', () => {
-    const exits = derivePaneExits(parsePaneRows('conclave-aaaa||1|0||1795091616|'), NOW);
-    expect(exits.get('conclave-aaaa')).toEqual({ deadTime: 1795091616, exit: { status: 0, at: NOW } });
+    const exits = derivePaneExits(parsePaneRows('conclavehub-aaaa||1|0||1795091616|'), NOW);
+    expect(exits.get('conclavehub-aaaa')).toEqual({ deadTime: 1795091616, exit: { status: 0, at: NOW } });
   });
 });
 
@@ -1673,30 +1675,30 @@ describe('TmuxManager pane-exit bookkeeping', () => {
 
   it('reports nothing before any tick has run', () => {
     const manager = new TmuxManager();
-    expect(manager.getPaneExit('conclave-aaaa')).toBeUndefined();
+    expect(manager.getPaneExit('conclavehub-aaaa')).toBeUndefined();
   });
 
   it('keeps the timestamp of the FIRST tick that saw an unchanged exit', () => {
     // The stamp says when the agent was found gone, so a pane that stays dead
     // must not have its age reset every two seconds.
     const manager = new TmuxManager();
-    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclave-aaaa|100|1|0|'), NOW));
-    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclave-aaaa|100|1|0|'), NOW + 2000));
-    expect(manager.getPaneExit('conclave-aaaa')).toEqual({ status: 0, at: NOW });
+    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclavehub-aaaa|100|1|0|'), NOW));
+    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclavehub-aaaa|100|1|0|'), NOW + 2000));
+    expect(manager.getPaneExit('conclavehub-aaaa')).toEqual({ status: 0, at: NOW });
   });
 
   it('starts a new observation when the exit status changes', () => {
     const manager = new TmuxManager();
-    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclave-aaaa|100|1|0|'), NOW));
-    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclave-aaaa|100|1|137|'), NOW + 2000));
-    expect(manager.getPaneExit('conclave-aaaa')).toEqual({ status: 137, at: NOW + 2000 });
+    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclavehub-aaaa|100|1|0|'), NOW));
+    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclavehub-aaaa|100|1|137|'), NOW + 2000));
+    expect(manager.getPaneExit('conclavehub-aaaa')).toEqual({ status: 137, at: NOW + 2000 });
   });
 
   it('forgets the exit once the same session reports a live pane', () => {
     const manager = new TmuxManager();
-    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclave-aaaa|100|1|0|'), NOW));
-    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclave-aaaa|101|0||||'), NOW + 2000));
-    expect(manager.getPaneExit('conclave-aaaa')).toBeUndefined();
+    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclavehub-aaaa|100|1|0|'), NOW));
+    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclavehub-aaaa|101|0||||'), NOW + 2000));
+    expect(manager.getPaneExit('conclavehub-aaaa')).toBeUndefined();
   });
 
   it('prunes an exit for a session an authoritative read did not mention', () => {
@@ -1706,78 +1708,78 @@ describe('TmuxManager pane-exit bookkeeping', () => {
     // killSession(). A FAILED or empty read never reaches here — refreshPaneExits
     // returns before calling this, which is the case the next test covers.
     const manager = new TmuxManager();
-    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclave-aaaa|100|1|0|'), NOW));
-    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclave-bbbb|200|1|0|'), NOW));
-    expect(manager.getPaneExit('conclave-aaaa')).toBeUndefined();
-    expect(manager.getPaneExit('conclave-bbbb')).toEqual({ status: 0, at: NOW });
+    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclavehub-aaaa|100|1|0|'), NOW));
+    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclavehub-bbbb|200|1|0|'), NOW));
+    expect(manager.getPaneExit('conclavehub-aaaa')).toBeUndefined();
+    expect(manager.getPaneExit('conclavehub-bbbb')).toEqual({ status: 0, at: NOW });
   });
 
   it('starts a new observation when the same status comes from a different pane pid', () => {
     // A second command in the same pane that also exited 0 is a NEW death, and
     // its `at` must say so. Only reachable when the respawn bypassed
-    // respawnPane() — a hand-run `tmux respawn-pane` — since every Conclave path
+    // respawnPane() — a hand-run `tmux respawn-pane` — since every ConclaveHub path
     // clears the entry outright.
     const manager = new TmuxManager();
-    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclave-aaaa|100|1|0|'), NOW));
-    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclave-aaaa|101|1|0|'), NOW + 60_000));
-    expect(manager.getPaneExit('conclave-aaaa')).toEqual({ status: 0, at: NOW + 60_000 });
+    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclavehub-aaaa|100|1|0|'), NOW));
+    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclavehub-aaaa|101|1|0|'), NOW + 60_000));
+    expect(manager.getPaneExit('conclavehub-aaaa')).toEqual({ status: 0, at: NOW + 60_000 });
   });
 
   it('forgets an exit on request, which is what a respawned pane needs', () => {
     const manager = new TmuxManager();
-    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclave-aaaa|100|1|0|'), NOW));
-    manager.clearPaneExit('conclave-aaaa');
-    expect(manager.getPaneExit('conclave-aaaa')).toBeUndefined();
-    expect(manager.getPaneExitReadCount('conclave-aaaa')).toBe(0);
+    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclavehub-aaaa|100|1|0|'), NOW));
+    manager.clearPaneExit('conclavehub-aaaa');
+    expect(manager.getPaneExit('conclavehub-aaaa')).toBeUndefined();
+    expect(manager.getPaneExitReadCount('conclavehub-aaaa')).toBe(0);
   });
 
   // The clean-exit sweep closes a session only once two reads agreed on its
-  // exit (arkiven4/conclave#446), so the count must rise only on an exact repeat.
+  // exit (Mentari-Studio/conclavehub#446), so the count must rise only on an exact repeat.
   it('counts the reads that agreed on one exit', () => {
     const manager = new TmuxManager();
-    expect(manager.getPaneExitReadCount('conclave-aaaa')).toBe(0);
-    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclave-aaaa|100|1|0|'), NOW));
-    expect(manager.getPaneExitReadCount('conclave-aaaa')).toBe(1);
-    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclave-aaaa|100|1|0|'), NOW + 2000));
-    expect(manager.getPaneExitReadCount('conclave-aaaa')).toBe(2);
+    expect(manager.getPaneExitReadCount('conclavehub-aaaa')).toBe(0);
+    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclavehub-aaaa|100|1|0|'), NOW));
+    expect(manager.getPaneExitReadCount('conclavehub-aaaa')).toBe(1);
+    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclavehub-aaaa|100|1|0|'), NOW + 2000));
+    expect(manager.getPaneExitReadCount('conclavehub-aaaa')).toBe(2);
   });
 
   it('starts the count again when the status or the pane pid changes', () => {
     const manager = new TmuxManager();
-    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclave-aaaa|100|1|0|'), NOW));
-    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclave-aaaa|100|1|0|'), NOW + 2000));
-    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclave-aaaa|100|1|1|'), NOW + 4000));
-    expect(manager.getPaneExitReadCount('conclave-aaaa')).toBe(1);
-    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclave-aaaa|101|1|1|'), NOW + 6000));
-    expect(manager.getPaneExitReadCount('conclave-aaaa')).toBe(1);
+    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclavehub-aaaa|100|1|0|'), NOW));
+    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclavehub-aaaa|100|1|0|'), NOW + 2000));
+    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclavehub-aaaa|100|1|1|'), NOW + 4000));
+    expect(manager.getPaneExitReadCount('conclavehub-aaaa')).toBe(1);
+    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclavehub-aaaa|101|1|1|'), NOW + 6000));
+    expect(manager.getPaneExitReadCount('conclavehub-aaaa')).toBe(1);
   });
 
   it('drops the count once a read sees the pane alive again', () => {
     const manager = new TmuxManager();
-    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclave-aaaa|100|1|0|'), NOW));
-    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclave-aaaa|101|0||||'), NOW + 2000));
-    expect(manager.getPaneExitReadCount('conclave-aaaa')).toBe(0);
-    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclave-aaaa|101|1|0|'), NOW + 4000));
-    expect(manager.getPaneExitReadCount('conclave-aaaa')).toBe(1);
+    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclavehub-aaaa|100|1|0|'), NOW));
+    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclavehub-aaaa|101|0||||'), NOW + 2000));
+    expect(manager.getPaneExitReadCount('conclavehub-aaaa')).toBe(0);
+    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclavehub-aaaa|101|1|0|'), NOW + 4000));
+    expect(manager.getPaneExitReadCount('conclavehub-aaaa')).toBe(1);
   });
 
   // tmux 3.8 blanks a dead pane's pid, so the exit time is what tells one
   // exit from the next there.
   it('counts repeated reads of one exit when tmux gave no pid', () => {
     const manager = new TmuxManager();
-    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclave-aaaa||1|0||1795091616|'), NOW));
-    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclave-aaaa||1|0||1795091616|'), NOW + 2000));
-    expect(manager.getPaneExitReadCount('conclave-aaaa')).toBe(2);
-    expect(manager.getPaneExit('conclave-aaaa')).toEqual({ status: 0, at: NOW });
+    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclavehub-aaaa||1|0||1795091616|'), NOW));
+    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclavehub-aaaa||1|0||1795091616|'), NOW + 2000));
+    expect(manager.getPaneExitReadCount('conclavehub-aaaa')).toBe(2);
+    expect(manager.getPaneExit('conclavehub-aaaa')).toEqual({ status: 0, at: NOW });
   });
 
   it('starts a new observation when the exit time changes and tmux gave no pid', () => {
     // A hand-run `tmux respawn-pane` whose command exited 0 again between two reads.
     const manager = new TmuxManager();
-    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclave-aaaa||1|0||1795091616|'), NOW));
-    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclave-aaaa||1|0||1795091620|'), NOW + 2000));
-    expect(manager.getPaneExitReadCount('conclave-aaaa')).toBe(1);
-    expect(manager.getPaneExit('conclave-aaaa')).toEqual({ status: 0, at: NOW + 2000 });
+    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclavehub-aaaa||1|0||1795091616|'), NOW));
+    manager.applyPaneExits(derivePaneExits(parsePaneRows('conclavehub-aaaa||1|0||1795091620|'), NOW + 2000));
+    expect(manager.getPaneExitReadCount('conclavehub-aaaa')).toBe(1);
+    expect(manager.getPaneExit('conclavehub-aaaa')).toEqual({ status: 0, at: NOW + 2000 });
   });
 });
 
@@ -1814,7 +1816,7 @@ describe('the pane-exit watcher tick', () => {
   const localSession = (sessionId = 's1'): MuxSession =>
     ({
       sessionId,
-      muxName: `conclave-${sessionId}`,
+      muxName: `conclavehub-${sessionId}`,
       pid: 100,
       createdAt: 0,
       workingDir: '/tmp',
@@ -1836,10 +1838,10 @@ describe('the pane-exit watcher tick', () => {
 
   it('reads tmux once a local session exists', async () => {
     const manager = withLocalSession();
-    manager.rows = parsePaneRows('conclave-s1|100|1|0|');
+    manager.rows = parsePaneRows('conclavehub-s1|100|1|0|');
     await manager.refreshPaneExits(NOW);
     expect(manager.reads).toBe(1);
-    expect(manager.getPaneExit('conclave-s1')).toEqual({ status: 0, at: NOW });
+    expect(manager.getPaneExit('conclavehub-s1')).toEqual({ status: 0, at: NOW });
   });
 
   it('suppresses a second read while one is still in flight', async () => {
@@ -1859,38 +1861,38 @@ describe('the pane-exit watcher tick', () => {
     // An empty read is "tmux did not answer". Retracting there would turn a
     // transient failure into a silent denial of a death already observed.
     const manager = withLocalSession();
-    manager.rows = parsePaneRows('conclave-s1|100|1|137|');
+    manager.rows = parsePaneRows('conclavehub-s1|100|1|137|');
     await manager.refreshPaneExits(NOW);
     manager.rows = [];
     await manager.refreshPaneExits(NOW + 2000);
-    expect(manager.getPaneExit('conclave-s1')).toEqual({ status: 137, at: NOW });
+    expect(manager.getPaneExit('conclavehub-s1')).toEqual({ status: 137, at: NOW });
   });
 
   it('does not count an empty read as confirming an exit', async () => {
     // The clean-exit sweep closes on the second agreeing read. A read tmux did
     // not answer agrees with nothing, so it must not supply that second read.
     const manager = withLocalSession();
-    manager.rows = parsePaneRows('conclave-s1|100|1|0|');
+    manager.rows = parsePaneRows('conclavehub-s1|100|1|0|');
     await manager.refreshPaneExits(NOW);
     manager.rows = [];
     await manager.refreshPaneExits(NOW + 2000);
-    expect(manager.getPaneExitReadCount('conclave-s1')).toBe(1);
-    manager.rows = parsePaneRows('conclave-s1|100|1|0|');
+    expect(manager.getPaneExitReadCount('conclavehub-s1')).toBe(1);
+    manager.rows = parsePaneRows('conclavehub-s1|100|1|0|');
     await manager.refreshPaneExits(NOW + 4000);
-    expect(manager.getPaneExitReadCount('conclave-s1')).toBe(2);
+    expect(manager.getPaneExitReadCount('conclavehub-s1')).toBe(2);
   });
 
   it('discards a read that started before the pane was cleared', async () => {
     // The guard that stops an in-flight read from republishing a death over
     // the pane that has just replaced it.
     const manager = withLocalSession();
-    manager.rows = parsePaneRows('conclave-s1|100|1|0|');
+    manager.rows = parsePaneRows('conclavehub-s1|100|1|0|');
     manager.hold = true;
     const pending = manager.refreshPaneExits(NOW);
-    manager.clearPaneExit('conclave-s1');
+    manager.clearPaneExit('conclavehub-s1');
     manager.releaseAll();
     await pending;
-    expect(manager.getPaneExit('conclave-s1')).toBeUndefined();
+    expect(manager.getPaneExit('conclavehub-s1')).toBeUndefined();
   });
 
   it('announces each tick so the server can publish it', async () => {
@@ -1899,14 +1901,14 @@ describe('the pane-exit watcher tick', () => {
     vi.useFakeTimers();
     try {
       const manager = withLocalSession();
-      manager.rows = parsePaneRows('conclave-s1|100|1||9');
+      manager.rows = parsePaneRows('conclavehub-s1|100|1||9');
       const updates: number[] = [];
       manager.on('paneExitsUpdated', () => updates.push(1));
       manager.startPaneExitWatcher(10);
       await vi.advanceTimersByTimeAsync(25);
       manager.stopPaneExitWatcher();
       expect(updates.length).toBeGreaterThan(0);
-      expect(manager.getPaneExit('conclave-s1')).toMatchObject({ signal: 9 });
+      expect(manager.getPaneExit('conclavehub-s1')).toMatchObject({ signal: 9 });
     } finally {
       vi.useRealTimers();
     }
@@ -1919,7 +1921,7 @@ describe('hasObservablePaneSession', () => {
   // predicate is what keeps that tick from exec'ing tmux to find out.
   const base = {
     sessionId: 's1',
-    muxName: 'conclave-aaaa',
+    muxName: 'conclavehub-aaaa',
     pid: 100,
     createdAt: 0,
     workingDir: '/tmp',
@@ -1968,7 +1970,7 @@ describe('hasObservablePaneSession', () => {
 });
 
 describe('an adopted wrapper whose pane died', () => {
-  const adopted = new Set(['conclave-aaaa1111']);
+  const adopted = new Set(['conclavehub-aaaa1111']);
 
   class WatchedManager extends TmuxManager {
     rows = '';
@@ -1982,7 +1984,7 @@ describe('an adopted wrapper whose pane died', () => {
     adopt(sessionId: string, adopt?: MuxSession['adopt']): void {
       const session = {
         sessionId,
-        muxName: `conclave-${sessionId}`,
+        muxName: `conclavehub-${sessionId}`,
         pid: 1,
         createdAt: 0,
         workingDir: '/tmp',
@@ -1997,31 +1999,31 @@ describe('an adopted wrapper whose pane died', () => {
     location: 'local',
     socketPath: '/tmp/s',
     targetSession: 'work',
-    viewSession: 'conclave-view-aaaa1111',
+    viewSession: 'conclavehub-view-aaaa1111',
   } as MuxSession['adopt'];
 
   it('reads as ended only with a dead pane and a client still on it', () => {
-    expect(endedAdoptedAttaches('1 1 conclave-aaaa1111\n', adopted)).toEqual(['conclave-aaaa1111']);
-    expect(endedAdoptedAttaches('1 2 conclave-aaaa1111', adopted)).toEqual(['conclave-aaaa1111']);
+    expect(endedAdoptedAttaches('1 1 conclavehub-aaaa1111\n', adopted)).toEqual(['conclavehub-aaaa1111']);
+    expect(endedAdoptedAttaches('1 2 conclavehub-aaaa1111', adopted)).toEqual(['conclavehub-aaaa1111']);
     // Nothing to detach: a second try would only print `no current client` every tick.
-    expect(endedAdoptedAttaches('1 0 conclave-aaaa1111', adopted)).toEqual([]);
-    expect(endedAdoptedAttaches('0 1 conclave-aaaa1111', adopted)).toEqual([]);
+    expect(endedAdoptedAttaches('1 0 conclavehub-aaaa1111', adopted)).toEqual([]);
+    expect(endedAdoptedAttaches('0 1 conclavehub-aaaa1111', adopted)).toEqual([]);
     expect(endedAdoptedAttaches('', adopted)).toEqual([]);
   });
 
   it("leaves every other session's dead pane alone, since that one is an agent's exit", () => {
-    expect(endedAdoptedAttaches('1 1 conclave-bbbb2222', adopted)).toEqual([]);
+    expect(endedAdoptedAttaches('1 1 conclavehub-bbbb2222', adopted)).toEqual([]);
   });
 
   it('detaches the client from a dead wrapper on the tick', async () => {
     const manager = new WatchedManager();
     manager.adopt('aaaa1111', adoption);
     manager.adopt('bbbb2222');
-    manager.rows = '1 1 conclave-aaaa1111\n1 1 conclave-bbbb2222\n';
+    manager.rows = '1 1 conclavehub-aaaa1111\n1 1 conclavehub-bbbb2222\n';
 
     await manager.detachEndedAdoptedAttaches();
 
-    expect(manager.detached).toEqual(['conclave-aaaa1111']);
+    expect(manager.detached).toEqual(['conclavehub-aaaa1111']);
   });
 
   it('does not read tmux while nothing is adopted', async () => {

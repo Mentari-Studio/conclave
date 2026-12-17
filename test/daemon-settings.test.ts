@@ -24,14 +24,14 @@ describe('Centralized background daemon settings & run ledger', () => {
   let prevDataDir: string | undefined;
 
   beforeEach(() => {
-    prevDataDir = process.env.CONCLAVE_DATA_DIR;
-    tmpDir = mkdtempSync(join(tmpdir(), 'conclave-daemons-'));
-    process.env.CONCLAVE_DATA_DIR = tmpDir;
+    prevDataDir = process.env.CONCLAVEHUB_DATA_DIR;
+    tmpDir = mkdtempSync(join(tmpdir(), 'conclavehub-daemons-'));
+    process.env.CONCLAVEHUB_DATA_DIR = tmpDir;
   });
 
   afterEach(() => {
-    if (prevDataDir === undefined) delete process.env.CONCLAVE_DATA_DIR;
-    else process.env.CONCLAVE_DATA_DIR = prevDataDir;
+    if (prevDataDir === undefined) delete process.env.CONCLAVEHUB_DATA_DIR;
+    else process.env.CONCLAVEHUB_DATA_DIR = prevDataDir;
     rmSync(tmpDir, { recursive: true, force: true });
   });
 
@@ -114,7 +114,7 @@ describe('Centralized background daemon settings & run ledger', () => {
       status: 'success',
       modelUsed: 'system (quota poll)',
       summary: 'Refreshed 3 quota source(s).',
-      outputPaths: ['conclave.db (usage)'],
+      outputPaths: ['conclavehub.db (usage)'],
       durationMs: 85,
     });
 
@@ -197,6 +197,6 @@ describe('Centralized background daemon settings & run ledger', () => {
     expect(latest).toBeDefined();
     expect(latest?.status).toBe('success');
     expect(latest?.modelUsed).toBe('system (no LLM)');
-    expect(latest?.outputPaths).toEqual(['conclave.db (heartbeat)']);
+    expect(latest?.outputPaths).toEqual(['conclavehub.db (heartbeat)']);
   });
 });

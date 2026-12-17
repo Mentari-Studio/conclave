@@ -1,10 +1,10 @@
-//! "Start Conclave on this Mac": `conclave web -d` through the user's login shell.
-//! The same login-shell machinery answers whether Conclave is installed
+//! "Start ConclaveHub on this Mac": `conclavehub web -d` through the user's login shell.
+//! The same login-shell machinery answers whether ConclaveHub is installed
 //! (`installed`) and hands its environment to the graphical install
 //! (`login_environment`); `exec_bounded` is the crate's bounded process runner.
 //!
 //! A double-clicked app gets launchd's bare PATH (`/usr/bin:/bin:...`), which
-//! finds neither `conclave` nor `node`, and the server inherits whatever
+//! finds neither `conclavehub` nor `node`, and the server inherits whatever
 //! environment it is started with: every session it spawns looks for
 //! claude/codex/tmux on that PATH and reads provider keys from it. So the
 //! command runs with the login shell's environment, picking up Homebrew and the
@@ -12,16 +12,16 @@
 //! that only extend PATH there (nvm in `.zshrc`). The URL's port and base path
 //! are passed as separate arguments (`"$@"`), never spliced into the script text.
 //!
-//! How depends on the shell, chosen by its basename as Conclave's own
+//! How depends on the shell, chosen by its basename as ConclaveHub's own
 //! `src/utils/shell-resolver.ts` does:
 //! - A POSIX shell (zsh, bash, sh, ...) runs `SCRIPT` itself:
-//!   `$SHELL -l [-i] -c SCRIPT conclave-desktop <args>`.
+//!   `$SHELL -l [-i] -c SCRIPT conclavehub-desktop <args>`.
 //! - Any other shell (fish, nu, xonsh, elvish, pwsh, tcsh) cannot parse
 //!   `SCRIPT`: fish has no `then`/`fi` and refuses `$@`. It is only asked to
 //!   print its environment between two markers, and `SCRIPT` then runs under
 //!   `/bin/sh` with exactly that environment.
 //!
-//! `conclave web -d` refuses to start a second server on the same data dir and
+//! `conclavehub web -d` refuses to start a second server on the same data dir and
 //! returns once the new one answers `/api/status`, so this is safe to call
 //! only after the probe found nothing listening.
 
@@ -42,18 +42,18 @@ const TIMEOUT: Duration = Duration::from_secs(60);
 /// as long as it runs; whatever arrived by then is used.
 const PIPE_GRACE: Duration = Duration::from_secs(2);
 
-/// Found on PATH first, then the `install.sh` clone at `~/.conclave/app`.
-const SCRIPT: &str = r#"if command -v conclave >/dev/null 2>&1; then exec conclave "$@"; fi
-if [ -f "$HOME/.conclave/app/dist/index.js" ] && command -v node >/dev/null 2>&1; then
-  exec node "$HOME/.conclave/app/dist/index.js" "$@"
+/// Found on PATH first, then the `install.sh` clone at `~/.conclavehub/app`.
+const SCRIPT: &str = r#"if command -v conclavehub >/dev/null 2>&1; then exec conclavehub "$@"; fi
+if [ -f "$HOME/.conclavehub/app/dist/index.js" ] && command -v node >/dev/null 2>&1; then
+  exec node "$HOME/.conclavehub/app/dist/index.js" "$@"
 fi
-echo "Could not find the conclave command or ~/.conclave/app. Install Conclave first: https://github.com/arkiven4/conclave#install" >&2
+echo "Could not find the conclavehub command or ~/.conclavehub/app. Install ConclaveHub first: https://github.com/Mentari-Studio/conclavehub#install" >&2
 exit 127"#;
 
 /// Bracket the environment a non-POSIX login shell prints, so whatever its
 /// profile writes to stdout before or after cannot be read as a variable.
-const ENV_BEGIN: &str = "__CONCLAVE_DESKTOP_ENV_BEGIN__";
-const ENV_END: &str = "__CONCLAVE_DESKTOP_ENV_END__";
+const ENV_BEGIN: &str = "__CONCLAVEHUB_DESKTOP_ENV_BEGIN__";
+const ENV_END: &str = "__CONCLAVEHUB_DESKTOP_ENV_END__";
 
 /// What a non-POSIX login shell runs to report its environment. The shell
 /// itself only parses a command path and one single-quoted word with no `;`,
@@ -78,7 +78,7 @@ enum Flavor {
     Posix,
     /// Only reports its environment. One entry per attempt, in order: a later
     /// one runs when the earlier one printed no environment or its environment
-    /// had no `conclave` (exit 127).
+    /// had no `conclavehub` (exit 127).
     Capture(&'static [&'static [&'static str]]),
 }
 
@@ -100,7 +100,7 @@ pub struct Output {
     pub stderr: String,
 }
 
-/// What `conclave` (or `SCRIPT` failing to find it) said, for the connect page.
+/// What `conclavehub` (or `SCRIPT` failing to find it) said, for the connect page.
 struct Run {
     code: Option<i32>,
     output: String,
@@ -152,7 +152,7 @@ fn exec(cmd: Command, deadline: Instant) -> Result<Output, String> {
     exec_bounded(
         cmd,
         deadline,
-        "Starting Conclave took longer than a minute; it was stopped.",
+        "Starting ConclaveHub took longer than a minute; it was stopped.",
     )
 }
 
@@ -304,7 +304,7 @@ pub fn login_environment() -> Option<Vec<(String, String)>> {
 }
 
 /// Run `cmd` in the home folder, where a terminal and the LaunchAgent start
-/// Conclave too. The server keeps the directory it was started in and uses it
+/// ConclaveHub too. The server keeps the directory it was started in and uses it
 /// as the default for a session that names none; an app opened from the Finder
 /// or the Dock runs in `/`.
 fn in_home(cmd: &mut Command) {
@@ -314,11 +314,11 @@ fn in_home(cmd: &mut Command) {
 }
 
 /// `script` (SCRIPT or FIND_SCRIPT) under `/bin/sh` with exactly the captured
-/// environment, so the server gets the profile's PATH, API keys and CONCLAVE_*
+/// environment, so the server gets the profile's PATH, API keys and CONCLAVEHUB_*
 /// settings and nothing of launchd's bare one.
 fn run_with_env(script: &str, env: &[(String, String)], args: &[String], deadline: Instant) -> Result<Run, String> {
     let mut cmd = Command::new("/bin/sh");
-    cmd.arg("-c").arg(script).arg("conclave-desktop").args(args);
+    cmd.arg("-c").arg(script).arg("conclavehub-desktop").args(args);
     cmd.env_clear().envs(env.iter().map(|(k, v)| (k, v)));
     in_home(&mut cmd);
     exec(cmd, deadline).map(Run::from)
@@ -337,13 +337,13 @@ fn run_in_shell(
     if interactive {
         cmd.arg("-i");
     }
-    cmd.arg("-c").arg(script).arg("conclave-desktop").args(args);
+    cmd.arg("-c").arg(script).arg("conclavehub-desktop").args(args);
     in_home(&mut cmd);
     exec(cmd, deadline).map(Run::from)
 }
 
 /// Run `script` the way the login shell allows (see the module docs). Exit
-/// 127 means "no conclave here" and moves on to the next way of asking; the
+/// 127 means "no conclavehub here" and moves on to the next way of asking; the
 /// interactive profile is asked only when `interactive` allows it.
 fn launch(script: &str, shell: &Path, args: &[String], deadline: Instant, interactive: bool) -> Result<Run, String> {
     let Flavor::Capture(attempts) = flavor(shell) else {
@@ -384,13 +384,13 @@ fn launch(script: &str, shell: &Path, args: &[String], deadline: Instant, intera
     }
 }
 
-/// Exit 0 when SCRIPT would find Conclave (the `conclave` command or the
+/// Exit 0 when SCRIPT would find ConclaveHub (the `conclavehub` command or the
 /// `install.sh` clone), 127 when it would not. Same lookup, nothing started.
-const FIND_SCRIPT: &str = r#"if command -v conclave >/dev/null 2>&1; then exit 0; fi
-if [ -f "$HOME/.conclave/app/dist/index.js" ] && command -v node >/dev/null 2>&1; then exit 0; fi
+const FIND_SCRIPT: &str = r#"if command -v conclavehub >/dev/null 2>&1; then exit 0; fi
+if [ -f "$HOME/.conclavehub/app/dist/index.js" ] && command -v node >/dev/null 2>&1; then exit 0; fi
 exit 127"#;
 
-/// How long one look at the login shell may take: whether Conclave is
+/// How long one look at the login shell may take: whether ConclaveHub is
 /// installed (the This Mac tab), or its environment for the graphical install.
 const FIND_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -402,8 +402,8 @@ fn installed_with(shell: &Path, interactive: bool) -> bool {
     )
 }
 
-/// Whether "Start Conclave on this Mac" would find Conclave: the `conclave`
-/// command on the login shell's PATH, or `~/.conclave/app` with `node`. Runs
+/// Whether "Start ConclaveHub on this Mac" would find ConclaveHub: the `conclavehub`
+/// command on the login shell's PATH, or `~/.conclavehub/app` with `node`. Runs
 /// the login shell, so never on the event loop. `interactive` also asks the
 /// interactive profile (nvm in `.zshrc`, say), whose side effects only a
 /// user's own click should set off.
@@ -416,15 +416,15 @@ fn start_with(shell: &Path, args: &[String]) -> Result<String, String> {
     let result = launch(SCRIPT, shell, args, Instant::now() + TIMEOUT, true)?;
     match result.code {
         Some(0) => Ok(result.output),
-        _ if result.output.is_empty() => Err("conclave web -d failed without saying why.".into()),
+        _ if result.output.is_empty() => Err("conclavehub web -d failed without saying why.".into()),
         _ => Err(result.output),
     }
 }
 
-/// Start a detached server for `url`. Ok carries what `conclave` printed.
+/// Start a detached server for `url`. Ok carries what `conclavehub` printed.
 pub fn start(url: &Url) -> Result<String, String> {
     if !policy::can_start_locally(url) {
-        return Err("Conclave can only be started here for http://127.0.0.1 or http://localhost on this Mac.".into());
+        return Err("ConclaveHub can only be started here for http://127.0.0.1 or http://localhost on this Mac.".into());
     }
     start_with(&login_shell(), &policy::start_args(url))
 }
@@ -459,8 +459,8 @@ mod tests {
         };
         // stdout that ends without a newline: stderr still starts a line of its own.
         assert_eq!(
-            said("Starting Conclave", "Error: port 3000 is in use\n"),
-            "Starting Conclave\nError: port 3000 is in use"
+            said("Starting ConclaveHub", "Error: port 3000 is in use\n"),
+            "Starting ConclaveHub\nError: port 3000 is in use"
         );
         assert_eq!(said("Starting\n", "Error\n"), "Starting\nError");
         assert_eq!(said("", "Error\n"), "Error");
@@ -474,31 +474,31 @@ mod tests {
     }
 
     /// The script passes its arguments through untouched and reports a missing
-    /// `conclave` with exit 127 (run with an empty PATH and HOME so nothing is found).
+    /// `conclavehub` with exit 127 (run with an empty PATH and HOME so nothing is found).
     #[test]
-    fn script_reports_missing_conclave() {
+    fn script_reports_missing_conclavehub() {
         let _serial = serial();
         let out = Command::new("/bin/sh")
             .arg("-c")
             .arg(SCRIPT)
-            .arg("conclave-desktop")
+            .arg("conclavehub-desktop")
             .args(["web", "-d", "--port", "3000"])
             .env("PATH", "/nonexistent")
             .env("HOME", "/nonexistent")
             .output()
             .unwrap();
         assert_eq!(out.status.code(), Some(127));
-        assert!(String::from_utf8_lossy(&out.stderr).contains("Could not find the conclave command"));
+        assert!(String::from_utf8_lossy(&out.stderr).contains("Could not find the conclavehub command"));
     }
 
     /// Arguments are data: a hostile-looking value is passed as one argv entry
-    /// to a fake `conclave`, never run by the shell.
+    /// to a fake `conclavehub`, never run by the shell.
     #[test]
     fn arguments_are_not_shell_text() {
         let _serial = serial();
-        let dir = std::env::temp_dir().join(format!("conclave-desktop-fake-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("conclavehub-desktop-fake-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let fake = dir.join("conclave");
+        let fake = dir.join("conclavehub");
         std::fs::write(&fake, "#!/bin/sh\nfor a in \"$@\"; do printf '[%s]' \"$a\"; done\n").unwrap();
         #[cfg(unix)]
         {
@@ -508,7 +508,7 @@ mod tests {
         let out = Command::new("/bin/sh")
             .arg("-c")
             .arg(SCRIPT)
-            .arg("conclave-desktop")
+            .arg("conclavehub-desktop")
             .args(["web", "--base-url", "/x; touch /tmp/pwned"])
             .env("PATH", format!("{}:/usr/bin:/bin", dir.display()))
             .output()
@@ -598,31 +598,31 @@ mod tests {
         let out = Command::new("/bin/sh")
             .arg("-c")
             .arg(&cmd)
-            .env("CONCLAVE_DESKTOP_PARSER_PROBE", "two\nlines")
+            .env("CONCLAVEHUB_DESKTOP_PARSER_PROBE", "two\nlines")
             .output()
             .unwrap();
         let env = parse_env(&String::from_utf8_lossy(&out.stdout)).expect("markers");
         assert!(env
             .iter()
-            .any(|(k, v)| k == "CONCLAVE_DESKTOP_PARSER_PROBE" && v == "two\nlines"));
+            .any(|(k, v)| k == "CONCLAVEHUB_DESKTOP_PARSER_PROBE" && v == "two\nlines"));
         assert!(env.iter().any(|(k, _)| k == "PATH"));
     }
 
-    /// A scratch directory with a fake `conclave` in `bin/` that prints its
+    /// A scratch directory with a fake `conclavehub` in `bin/` that prints its
     /// arguments, the profile's marker variable and the names of everything in
     /// its environment.
     struct Scratch(PathBuf);
 
     impl Scratch {
         fn new(name: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!("conclave-desktop-{name}-{}", std::process::id()));
+            let dir = std::env::temp_dir().join(format!("conclavehub-desktop-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(dir.join("bin")).unwrap();
             std::fs::create_dir_all(dir.join("home")).unwrap();
             let scratch = Scratch(dir);
             scratch.exe(
-                "bin/conclave",
-                "#!/bin/sh\nprintf '[%s]' \"$@\"; echo\necho \"profile: $CONCLAVE_DESKTOP_TEST\"\n\
+                "bin/conclavehub",
+                "#!/bin/sh\nprintf '[%s]' \"$@\"; echo\necho \"profile: $CONCLAVEHUB_DESKTOP_TEST\"\n\
                  printf 'names:'; env | cut -d= -f1 | tr '\\n' ' '; echo\n",
             );
             scratch
@@ -660,7 +660,7 @@ mod tests {
     /// A stand-in for fish: it refuses POSIX `then` and `$@` the way fish
     /// does, logs its flags, prints profile noise around whatever it runs, and
     /// its "profile" replaces the environment. On its interactive form only
-    /// when `INTERACTIVE_ONLY` is yes, PATH reaches the fake `conclave`.
+    /// when `INTERACTIVE_ONLY` is yes, PATH reaches the fake `conclavehub`.
     const FAKE_FISH: &str = r#"#!/bin/sh
 args=""
 for a in "$@"; do
@@ -674,7 +674,7 @@ echo "$args" >> "DIR/argv.log"
 bin="DIR/bin"
 case "INTERACTIVE_ONLY:$args" in yes:*-i*|no:*) ;; *) bin=/nonexistent;; esac
 echo "Welcome to fish, the friendly interactive shell"
-/usr/bin/env -i PATH="$bin:/usr/bin:/bin" HOME="DIR/home" CONCLAVE_DESKTOP_TEST="from the profile" /bin/sh -c "$cmd"
+/usr/bin/env -i PATH="$bin:/usr/bin:/bin" HOME="DIR/home" CONCLAVEHUB_DESKTOP_TEST="from the profile" /bin/sh -c "$cmd"
 echo "bye from the profile"
 "#;
 
@@ -692,10 +692,10 @@ echo "bye from the profile"
         assert_eq!(s.argv_log(), "-l -c \n");
 
         // env_clear: a variable this process has, but the profile did not
-        // export, must not reach conclave.
+        // export, must not reach conclavehub.
         let names: Vec<&str> = lines[2].trim_start_matches("names:").split_whitespace().collect();
-        assert!(names.contains(&"PATH") && names.contains(&"CONCLAVE_DESKTOP_TEST"));
-        let captured = ["PATH", "HOME", "CONCLAVE_DESKTOP_TEST", "PWD", "OLDPWD", "SHLVL", "_"];
+        assert!(names.contains(&"PATH") && names.contains(&"CONCLAVEHUB_DESKTOP_TEST"));
+        let captured = ["PATH", "HOME", "CONCLAVEHUB_DESKTOP_TEST", "PWD", "OLDPWD", "SHLVL", "_"];
         let leaked: Vec<String> = std::env::vars_os()
             .filter_map(|(k, _)| k.into_string().ok())
             .filter(|k| !captured.contains(&k.as_str()) && !k.starts_with("__CF"))
@@ -704,7 +704,7 @@ echo "bye from the profile"
         assert!(leaked.is_empty(), "leaked from the app: {leaked:?}");
     }
 
-    /// No conclave on the login PATH (exit 127): the environment is captured
+    /// No conclavehub on the login PATH (exit 127): the environment is captured
     /// again from the interactive profile, and that run finds it.
     #[test]
     fn non_posix_shell_retries_with_the_interactive_profile() {
@@ -726,7 +726,7 @@ echo "bye from the profile"
             r#"#!/bin/sh
 echo "$*" >> "DIR/argv.log"
 if [ "$#" != 2 ] || [ "$1" != -ic ]; then echo "tcsh: Unknown option: $1" >&2; exit 1; fi
-/usr/bin/env -i PATH="DIR/bin:/usr/bin:/bin" HOME="DIR/home" CONCLAVE_DESKTOP_TEST=tcsh /bin/sh -c "$2"
+/usr/bin/env -i PATH="DIR/bin:/usr/bin:/bin" HOME="DIR/home" CONCLAVEHUB_DESKTOP_TEST=tcsh /bin/sh -c "$2"
 "#,
         );
         let out = start_with(&tcsh, &hostile_args()).expect("started");
@@ -745,7 +745,7 @@ if [ "$#" != 2 ] || [ "$1" != -ic ]; then echo "tcsh: Unknown option: $1" >&2; e
             r#"#!/bin/sh
 echo "$1" >> "DIR/argv.log"
 case "$1" in -l|-i) echo "flag provided but not defined: $1" >&2; exit 2;; esac
-/usr/bin/env -i PATH="DIR/bin:/usr/bin:/bin" HOME="DIR/home" CONCLAVE_DESKTOP_TEST=plain /bin/sh -c "$2"
+/usr/bin/env -i PATH="DIR/bin:/usr/bin:/bin" HOME="DIR/home" CONCLAVEHUB_DESKTOP_TEST=plain /bin/sh -c "$2"
 "#,
         );
         let out = start_with(&shell, &hostile_args()).expect("started");
@@ -769,8 +769,8 @@ case "$1" in -l|-i) echo "flag provided but not defined: $1" >&2; exit 2;; esac
         assert!(!err.contains("sk-secret"), "{err}");
     }
 
-    /// POSIX shells keep running SCRIPT themselves: `-l -c SCRIPT conclave-desktop
-    /// args`, then `-l -i -c` when the login PATH had no conclave.
+    /// POSIX shells keep running SCRIPT themselves: `-l -c SCRIPT conclavehub-desktop
+    /// args`, then `-l -i -c` when the login PATH had no conclavehub.
     #[test]
     fn posix_shell_runs_script_itself_and_retries_interactive() {
         let _serial = serial();
@@ -793,13 +793,13 @@ exec /bin/sh -c "$@"
         let out = start_with(&zsh, &hostile_args()).expect("started");
         assert!(out.starts_with("[web][--base-url][/x; touch /tmp/pwned]\n"), "{out}");
         // $0 of the script, once per run: login, then interactive.
-        assert_eq!(s.argv_log(), "conclave-desktop\nconclave-desktop\n");
+        assert_eq!(s.argv_log(), "conclavehub-desktop\nconclavehub-desktop\n");
     }
 
     /// The installed check asks the same shells the same way and runs nothing:
     /// found on the interactive PATH here, after the login PATH had none.
     #[test]
-    fn installed_check_finds_conclave_without_running_it() {
+    fn installed_check_finds_conclavehub_without_running_it() {
         let _serial = serial();
         let s = Scratch::new("find-zsh");
         let zsh = s.exe(
@@ -817,23 +817,23 @@ export PATH HOME
 exec /bin/sh -c "$@"
 "#,
         );
-        // A conclave that would leave a mark if it ran.
-        s.exe("bin/conclave", "#!/bin/sh\ntouch DIR/ran\n");
+        // A conclavehub that would leave a mark if it ran.
+        s.exe("bin/conclavehub", "#!/bin/sh\ntouch DIR/ran\n");
         // Without the interactive profile: one login-shell look, not found.
         assert!(!installed_with(&zsh, false));
-        assert_eq!(s.argv_log(), "conclave-desktop\n");
+        assert_eq!(s.argv_log(), "conclavehub-desktop\n");
         assert!(installed_with(&zsh, true));
-        assert_eq!(s.argv_log(), "conclave-desktop\nconclave-desktop\nconclave-desktop\n");
-        assert!(!s.0.join("ran").exists(), "the installed check ran conclave");
+        assert_eq!(s.argv_log(), "conclavehub-desktop\nconclavehub-desktop\nconclavehub-desktop\n");
+        assert!(!s.0.join("ran").exists(), "the installed check ran conclavehub");
     }
 
-    /// Nothing on any PATH and no ~/.conclave/app: not installed. Through a
+    /// Nothing on any PATH and no ~/.conclavehub/app: not installed. Through a
     /// non-POSIX shell too, which only reports its environment.
     #[test]
-    fn installed_check_reports_missing_conclave() {
+    fn installed_check_reports_missing_conclavehub() {
         let _serial = serial();
         let s = Scratch::new("find-fish");
-        std::fs::remove_file(s.0.join("bin/conclave")).unwrap();
+        std::fs::remove_file(s.0.join("bin/conclavehub")).unwrap();
         let fish = s.exe("fish", &FAKE_FISH.replace("INTERACTIVE_ONLY", "no"));
         assert!(!installed_with(&fish, true));
         // The login-only look asks fish once, with -l and never -i.
@@ -842,7 +842,7 @@ exec /bin/sh -c "$@"
         assert_eq!(&s.argv_log()[before.len()..], "-l -c \n");
 
         // The install.sh clone counts once node is there.
-        let app = s.0.join("home/.conclave/app/dist");
+        let app = s.0.join("home/.conclavehub/app/dist");
         std::fs::create_dir_all(&app).unwrap();
         std::fs::write(app.join("index.js"), "").unwrap();
         s.exe("bin/node", "#!/bin/sh\nexit 0\n");

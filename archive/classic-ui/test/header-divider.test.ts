@@ -19,7 +19,7 @@ function load() {
     localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
   });
   vm.runInContext(read('header-divider.js'), context, { filename: 'header-divider.js' });
-  return window.ConclaveHeaderDivider as {
+  return window.ConclaveHubHeaderDivider as {
     clampWidth: (w: number, header: number, brand: number) => number;
     densityFor: (w: number) => string;
     MIN_WIDTH: number;

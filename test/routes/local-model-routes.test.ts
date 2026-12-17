@@ -154,7 +154,7 @@ const IDLE_VIEW: LocalModelInstallView = {
   running: false,
   developerTools: 'missing',
   runtime: { version: '0.40.15', installed: false, downloadBytes: 185971671, downloadGb: '0.2', unpackedGb: '0.6' },
-  folder: '/Users/me/.conclave/local-model',
+  folder: '/Users/me/.conclavehub/local-model',
   library: [],
   harnesses: [],
   actions: ['install'],
@@ -257,7 +257,7 @@ function snapshot(root: string): string[] {
 }
 
 afterEach(() => {
-  delete process.env.CONCLAVE_MULTIUSER;
+  delete process.env.CONCLAVEHUB_MULTIUSER;
   vi.restoreAllMocks();
 });
 
@@ -342,7 +342,7 @@ describe('GET /api/local-model', () => {
 
   describe('multi-user mode', () => {
     it('answers an admin', async () => {
-      process.env.CONCLAVE_MULTIUSER = '1';
+      process.env.CONCLAVEHUB_MULTIUSER = '1';
       const res = await get(fakes().deps, { username: 'root', role: 'admin' });
       expect(res.statusCode).toBe(200);
       expect(res.json().data.hardware.chip).toBe('Apple M5 Pro');
@@ -586,7 +586,7 @@ describe('the install verbs', () => {
     });
 
     it('multi-user mode: an admin is served', async () => {
-      process.env.CONCLAVE_MULTIUSER = '1';
+      process.env.CONCLAVEHUB_MULTIUSER = '1';
       const f = fakes();
       const { app } = await harness(f.deps, { username: 'root', role: 'admin' });
       expect((await call(app, verb)).statusCode).toBe(200);
@@ -1053,7 +1053,7 @@ describe('the library verbs', () => {
 
     it.each([
       ['no body', undefined],
-      ['a path', { modelId: '/Users/me/.conclave/local-model/models' }],
+      ['a path', { modelId: '/Users/me/.conclavehub/local-model/models' }],
       ['a path that climbs', { modelId: '../../etc/passwd' }],
       ['a name with a slash', { modelId: 'library/qwen3.8:27b' }],
       ['a name without a tag', { modelId: 'qwen3.8' }],

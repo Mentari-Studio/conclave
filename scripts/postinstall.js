@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 /**
- * Conclave postinstall verification script
+ * ConclaveHub postinstall verification script
  * Runs after `npm install` to check environment readiness
  */
 
@@ -125,7 +125,7 @@ function getTmuxInstallInstructions() {
 // Main Checks
 // ============================================================================
 
-console.log(colors.bold('Conclave postinstall check...'));
+console.log(colors.bold('ConclaveHub postinstall check...'));
 console.log('');
 
 let hasWarnings = false;
@@ -257,7 +257,7 @@ if (isGlobalInstall) {
         const { mkdirSync, copyFileSync } = await import('fs');
         mkdirSync(vendorDir, { recursive: true });
         execSync(
-            `npx esbuild "${join(import.meta.dirname, 'character-three.js')}" --bundle --minify --format=esm --outfile="${join(srcDir, 'web', 'public', 'conclave', 'vendor', 'character-three.js')}"`,
+            `npx esbuild "${join(import.meta.dirname, 'character-three.js')}" --bundle --minify --format=esm --outfile="${join(srcDir, 'web', 'public', 'conclavehub', 'vendor', 'character-three.js')}"`,
             { stdio: 'pipe' }
         );
         copyFileSync(join(xtermDir, 'css', 'xterm.css'), join(vendorDir, 'xterm.css'));
@@ -363,7 +363,7 @@ if (!isGlobalInstall) {
 
 // ----------------------------------------------------------------------------
 // 4b. Fetch gesture-overlay runtime assets (MediaPipe wasm + model) for dev mode
-//     (src/web/public/gesture/). Opt-in feature (CONCLAVE_GESTURE=1); non-fatal.
+//     (src/web/public/gesture/). Opt-in feature (CONCLAVEHUB_GESTURE=1); non-fatal.
 //     Large binaries kept out of git; the build copies them into dist/.
 // ----------------------------------------------------------------------------
 
@@ -409,7 +409,7 @@ fi
             if (action === 'write') {
                 console.log(colors.green('✓ Git pre-push hook installed') + colors.dim(' (static CI checks, ~10-40s)'));
             } else if (action === 'skip-foreign') {
-                console.log(colors.dim('  Existing pre-push hook left untouched (not Conclave-managed)'));
+                console.log(colors.dim('  Existing pre-push hook left untouched (not ConclaveHub-managed)'));
             }
         }
     } catch {
@@ -434,21 +434,21 @@ if (hasWarnings) {
 }
 
 // ----------------------------------------------------------------------------
-// Auto-start Conclave web server
+// Auto-start ConclaveHub web server
 // ----------------------------------------------------------------------------
 
 const port = parseInt(process.env.PORT || '3155', 10);
 const projectRoot = join(import.meta.dirname, '..');
 
-if (process.env.CI || process.env.CONCLAVE_NO_AUTOSTART) {
+if (process.env.CI || process.env.CONCLAVEHUB_NO_AUTOSTART) {
     // CI or explicit opt-out — just print next steps
     console.log(colors.bold('Next steps:'));
     if (isGlobalInstall) {
-        console.log(colors.dim('  1. Start:  ') + colors.cyan('conclave web'));
+        console.log(colors.dim('  1. Start:  ') + colors.cyan('conclavehub web'));
         console.log(colors.dim('  2. Open:   ') + colors.cyan(`http://localhost:${port}`));
     } else {
         console.log(colors.dim('  1. Build:  ') + colors.cyan('npm run build'));
-        console.log(colors.dim('  2. Start:  ') + colors.cyan('npx conclave web'));
+        console.log(colors.dim('  2. Start:  ') + colors.cyan('npx conclavehub web'));
         console.log(colors.dim('  3. Open:   ') + colors.cyan(`http://localhost:${port}`));
     }
     console.log('');
@@ -457,7 +457,7 @@ if (process.env.CI || process.env.CONCLAVE_NO_AUTOSTART) {
     const portInUse = await isPortBusy(port);
 
     if (portInUse) {
-        console.log(colors.green('✓ Conclave appears to be already running'));
+        console.log(colors.green('✓ ConclaveHub appears to be already running'));
         console.log('');
         console.log(colors.bold('  ┌──────────────────────────────────────────┐'));
         console.log(colors.bold(`  │  ${colors.cyan(`→ http://localhost:${port}`)}${' '.repeat(Math.max(0, 21 - String(port).length))}│`));
@@ -471,7 +471,7 @@ if (process.env.CI || process.env.CONCLAVE_NO_AUTOSTART) {
         if (!buildOk && !isGlobalInstall) {
             const hasTsc = existsSync(join(projectRoot, 'node_modules', '.bin', 'tsc'));
             if (hasTsc) {
-                console.log(colors.dim('  Building Conclave...'));
+                console.log(colors.dim('  Building ConclaveHub...'));
                 try {
                     execSync('npm run build', {
                         stdio: ['ignore', 'pipe', 'pipe'],
@@ -481,7 +481,7 @@ if (process.env.CI || process.env.CONCLAVE_NO_AUTOSTART) {
                     console.log(colors.green('✓ Build complete'));
                     buildOk = true;
                 } catch {
-                    console.log(colors.yellow('⚠ Build failed — start manually: npm run build && npx conclave web'));
+                    console.log(colors.yellow('⚠ Build failed — start manually: npm run build && npx conclavehub web'));
                 }
             } else {
                 console.log(colors.yellow('⚠ TypeScript not found — run: npm run build'));
@@ -489,7 +489,7 @@ if (process.env.CI || process.env.CONCLAVE_NO_AUTOSTART) {
         }
 
         if (buildOk) {
-            console.log(colors.dim('  Starting Conclave web server...'));
+            console.log(colors.dim('  Starting ConclaveHub web server...'));
             try {
                 const child = spawn('node', [join(projectRoot, 'dist', 'index.js'), 'web'], {
                     detached: true,
@@ -503,7 +503,7 @@ if (process.env.CI || process.env.CONCLAVE_NO_AUTOSTART) {
 
                 console.log('');
                 if (ready) {
-                    console.log(colors.green('✓ Conclave is running'));
+                    console.log(colors.green('✓ ConclaveHub is running'));
                 } else {
                     console.log(colors.yellow('⚠ Server may still be starting...'));
                 }
@@ -515,7 +515,7 @@ if (process.env.CI || process.env.CONCLAVE_NO_AUTOSTART) {
                 console.log('');
             } catch (err) {
                 console.log(colors.yellow(`⚠ Could not auto-start: ${err.message}`));
-                console.log(colors.dim('  Start manually: npx conclave web'));
+                console.log(colors.dim('  Start manually: npx conclavehub web'));
                 console.log('');
             }
         }
@@ -527,8 +527,8 @@ if (process.env.CI || process.env.CONCLAVE_NO_AUTOSTART) {
 // ----------------------------------------------------------------------------
 
 console.log(colors.bold('Security:'));
-console.log(colors.dim('  Conclave binds ') + colors.cyan('0.0.0.0:3155') + colors.dim(' (every network) and asks for a login. The first start prints a setup code.'));
-console.log(colors.dim('  This machine only: ') + colors.cyan('conclave web --host 127.0.0.1'));
+console.log(colors.dim('  ConclaveHub binds ') + colors.cyan('0.0.0.0:3155') + colors.dim(' (every network) and asks for a login. The first start prints a setup code.'));
+console.log(colors.dim('  This machine only: ') + colors.cyan('conclavehub web --host 127.0.0.1'));
 console.log(colors.dim('  With accounts off (--no-multiuser) it binds 127.0.0.1.'));
 console.log(colors.dim('  Details: docs/security-architecture.md'));
 console.log('');

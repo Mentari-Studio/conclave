@@ -40,7 +40,7 @@ describe('POST /api/sessions model', () => {
   let harness: Harness;
 
   beforeEach(async () => {
-    workingDir = await mkdtemp(join(tmpdir(), 'conclave-session-model-'));
+    workingDir = await mkdtemp(join(tmpdir(), 'conclavehub-session-model-'));
     harness = await createHarness();
   });
 
@@ -138,7 +138,7 @@ describe('POST /api/sessions model', () => {
       url: '/api/sessions',
       payload: {
         mode: 'claude',
-        attachRemoteSession: { hostId: 'h1', remoteSessionName: 'conclave-ssh-abc123' },
+        attachRemoteSession: { hostId: 'h1', remoteSessionName: 'conclavehub-ssh-abc123' },
         ...extra,
       },
     });

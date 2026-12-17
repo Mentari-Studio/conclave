@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Build script for Conclave.
+ * Build script for ConclaveHub.
  * Extracted from the package.json one-liner for readability and debuggability.
  *
  * Steps:
@@ -66,7 +66,7 @@ run('copy third-party notices', 'cp THIRD_PARTY_NOTICES.md dist/');
 // 3. Vendor bundles
 run(
   'character renderer',
-  'npx esbuild scripts/character-three.js --bundle --minify --format=esm --outfile=dist/web/public/conclave/vendor/character-three.js'
+  'npx esbuild scripts/character-three.js --bundle --minify --format=esm --outfile=dist/web/public/conclavehub/vendor/character-three.js'
 );
 run('xterm css', 'cp node_modules/@xterm/xterm/css/xterm.css dist/web/public/vendor/');
 run(
@@ -137,11 +137,11 @@ appendFileSync(
     '}\n'
 );
 
-// 4. Minify active Conclave frontend assets
+// 4. Minify active ConclaveHub frontend assets
 for (const rel of [
   'sanitize-html.js',
-  'conclave/style.css',
-  'conclave/page-layout.css',
+  'conclavehub/style.css',
+  'conclavehub/page-layout.css',
   'ui/tokens.css',
   'ui/components.css',
 ]) {
@@ -161,8 +161,8 @@ console.log('\n[build] content-hash cache busting');
   const HASHABLE = [
     'ui/tokens.css',
     'ui/components.css',
-    'conclave/style.css',
-    'conclave/page-layout.css',
+    'conclavehub/style.css',
+    'conclavehub/page-layout.css',
     'sanitize-html.js',
   ].filter((file) => existsSync(join(distPublic, file)));
   const manifest = {};
@@ -177,8 +177,8 @@ console.log('\n[build] content-hash cache busting');
     renameSync(filePath, join(distPublic, hashed));
     manifest[file] = hashed;
   }
-  // Rewrite active Conclave HTML shells to reference hashed filenames
-  for (const shell of ['conclave/index.html', 'conclave/terminal.html']) {
+  // Rewrite active ConclaveHub HTML shells to reference hashed filenames
+  for (const shell of ['conclavehub/index.html', 'conclavehub/terminal.html']) {
     const shellPath = join(distPublic, shell);
     if (!existsSync(shellPath)) continue;
     let html = readFileSync(shellPath, 'utf8');
@@ -224,13 +224,13 @@ console.log('\n[build] content-hash cache busting');
   for (const [orig, hashed] of Object.entries(manifest)) {
     console.log(`    ${orig} -> ${hashed}`);
   }
-  console.log(`  sw.js: cache bucket conclave-${buildId}, ${hashedAssets.length} precached assets`);
+  console.log(`  sw.js: cache bucket conclavehub-${buildId}, ${hashedAssets.length} precached assets`);
 }
 
 // 6. Compress with gzip + brotli
 run(
   'compress',
-  `for f in dist/web/public/*.js dist/web/public/conclave/*.js dist/web/public/conclave/*.css dist/web/public/conclave/*.html dist/web/public/ui/*.css dist/web/public/vendor/*.js dist/web/public/vendor/*.css; do` +
+  `for f in dist/web/public/*.js dist/web/public/conclavehub/*.js dist/web/public/conclavehub/*.css dist/web/public/conclavehub/*.html dist/web/public/ui/*.css dist/web/public/vendor/*.js dist/web/public/vendor/*.css; do` +
     ` [ -f "$f" ] && gzip -9 -k -f "$f" && { brotli -9 -k -f "$f" 2>/dev/null || true; }; done`
 );
 

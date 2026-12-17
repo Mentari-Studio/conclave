@@ -14,5 +14,5 @@ dependencyResolutionManagement {
         maven("https://jitpack.io") { content { includeGroup("com.github.termux.termux-app") } }
     }
 }
-rootProject.name = "Conclave"
+rootProject.name = "ConclaveHub"
 include(":app")

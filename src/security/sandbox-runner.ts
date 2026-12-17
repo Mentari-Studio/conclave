@@ -112,7 +112,7 @@ export function buildSandboxCommand(opts: {
   }
 
   if (chosen === 'docker') {
-    const image = opts.dockerImage?.trim() || process.env.CONCLAVE_SANDBOX_IMAGE?.trim() || 'node:22-bookworm-slim';
+    const image = opts.dockerImage?.trim() || process.env.CONCLAVEHUB_SANDBOX_IMAGE?.trim() || 'node:22-bookworm-slim';
     const mountSpec = `${absCwd}:/workspace${ro ? ':ro' : ''}`;
     const dockerArgs = [
       'run',

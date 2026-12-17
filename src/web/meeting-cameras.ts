@@ -16,7 +16,7 @@ import {
   type CameraPage,
   type CameraScene,
 } from './meeting-camera-renderer.js';
-import { buildReplay } from './public/conclave/meeting-replay-logic.js';
+import { buildReplay } from './public/conclavehub/meeting-replay-logic.js';
 
 export const CAMERA_VIEWERS = 4;
 export const CAMERA_CONTROL_BYTES = 8 * 1024;

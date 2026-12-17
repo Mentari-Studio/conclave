@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
-import { PRESETS } from '../web/public/conclave/character/presets.js';
+import { PRESETS } from '../web/public/conclavehub/character/presets.js';
 import {
   AgentStoreError,
   agentDir,

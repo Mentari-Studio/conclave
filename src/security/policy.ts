@@ -1,5 +1,5 @@
 /**
- * @fileoverview Unified Conclave Security Policy (Hermes + OpenClaw defense-in-depth).
+ * @fileoverview Unified ConclaveHub Security Policy (Hermes + OpenClaw defense-in-depth).
  *
  * Stored in `<dataDir>/security-policy.json` (0600). Works across all CLI agents:
  * - Hardline catastrophic blocklist (cannot be disabled even in `approvalMode: 'off'`)
@@ -183,8 +183,8 @@ export const SENSITIVE_WRITE_PATTERNS: readonly [RegExp, string][] = [
   [/\/\.docker\/config\.json$/, 'Docker auth config'],
   [/\/\.config\/(?:gh|gcloud|op)\//, 'CLI cloud credentials'],
   [
-    /\/\.conclave\/(?:webhook\.json|discord\.json|users\.json|security-policy\.json|auth\.json)$/,
-    'Conclave secret config',
+    /\/\.conclavehub\/(?:webhook\.json|discord\.json|users\.json|security-policy\.json|auth\.json)$/,
+    'ConclaveHub secret config',
   ],
   [/(?:^|\/)\.env(?:\.[a-zA-Z0-9_-]+)?$/, 'dotenv secret file'],
   [/(?:^|\/)auth\.json$/, 'auth token file'],
@@ -385,7 +385,7 @@ export function evaluateCommandSafety(
 
   for (const [re, label] of HARDLINE_COMMAND_PATTERNS) {
     if (re.test(cmd)) {
-      return { allowed: false, tier: 'hardline', reason: `Blocked by Conclave hardline safety net (${label})` };
+      return { allowed: false, tier: 'hardline', reason: `Blocked by ConclaveHub hardline safety net (${label})` };
     }
   }
 

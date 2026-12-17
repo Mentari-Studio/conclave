@@ -1,7 +1,7 @@
 /**
  * @fileoverview Read-only, virtualized XLSX preview for the file-preview overlay.
  *
- * `ConclaveSpreadsheetPreview.open({ container, url, size })` fetches the workbook
+ * `ConclaveHubSpreadsheetPreview.open({ container, url, size })` fetches the workbook
  * bytes (same-origin only, `?preview=true` so the server applies its 10 MB
  * preview cap), hands them to spreadsheet-preview-worker.js, and renders only
  * the visible tile of cells. Parsing happens entirely in the browser worker; the
@@ -13,7 +13,7 @@
  * terminates the worker; panels-ui.js calls it whenever the overlay is reused
  * or closed.
  *
- * @dependency constants.js (ConclaveBase.url for the worker URL under --base-url)
+ * @dependency constants.js (ConclaveHubBase.url for the worker URL under --base-url)
  * @loadorder 16.5 (after image-input.js; only defines a global, used on demand)
  */
 
@@ -67,7 +67,7 @@
   const UNSUPPORTED_FORMAT_PREFIX = 'Unsupported number format: ';
 
   function translate(text) {
-    return global.conclaveT?.(text) || text;
+    return global.conclavehubT?.(text) || text;
   }
 
   function own(map, key) {
@@ -447,7 +447,7 @@
       notice.className = 'spreadsheet-preview-notice';
       // Written already translated, item by item (renderWarnings), and it ends
       // with workbook text (a number format's code): the observer's t() over
-      // the whole line would rewrite a `{name}` or a "Conclave" in that code.
+      // the whole line would rewrite a `{name}` or a "ConclaveHub" in that code.
       notice.setAttribute('data-i18n-skip', '');
       notice.hidden = true;
       emptySheetState = document.createElement('div');
@@ -510,7 +510,7 @@
         previewUrl = safePreviewUrl(options.url);
         controller = new AbortController();
         // Root-absolute paths ignore <base href>; route through the mount prefix.
-        worker = new Worker(global.ConclaveBase?.url ? global.ConclaveBase.url(assets.workerUrl) : assets.workerUrl);
+        worker = new Worker(global.ConclaveHubBase?.url ? global.ConclaveHubBase.url(assets.workerUrl) : assets.workerUrl);
         const ready = new Promise((resolve, reject) => {
           worker.onerror = () => reject(new Error('Spreadsheet parser failed to start'));
           worker.onmessageerror = () => reject(new Error('Spreadsheet parser message failed'));
@@ -550,6 +550,6 @@
     return Object.freeze({ dispose, selectSheet, resize: requestTile });
   }
 
-  global.ConclaveSpreadsheetPreviewAssets = assets;
-  global.ConclaveSpreadsheetPreview = Object.freeze({ open, MAX_PREVIEW_BYTES });
+  global.ConclaveHubSpreadsheetPreviewAssets = assets;
+  global.ConclaveHubSpreadsheetPreview = Object.freeze({ open, MAX_PREVIEW_BYTES });
 })(window);

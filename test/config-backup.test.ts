@@ -70,7 +70,7 @@ describe('settings', () => {
 
   it('expands ~ and refuses anything that is not an absolute path', () => {
     expect(normalizeBackupDir('~/cfg', '/home/u')).toBe('/home/u/cfg');
-    expect(normalizeBackupDir('/mnt/backups/conclave', '/home/u')).toBe('/mnt/backups/conclave');
+    expect(normalizeBackupDir('/mnt/backups/conclavehub', '/home/u')).toBe('/mnt/backups/conclavehub');
     for (const bad of ['', '   ', 'relative/dir', './here', undefined, 42, '/x\0y']) {
       expect(normalizeBackupDir(bad as never, '/home/u'), String(bad)).toBeNull();
     }
@@ -222,7 +222,7 @@ describe('createConfigBackup', () => {
 
   it('keeps snapshots private: 0700 folder and 0600 files', () => {
     put('settings.json', '{}');
-    put('.env', 'CONCLAVE_PASSWORD=secret');
+    put('.env', 'CONCLAVEHUB_PASSWORD=secret');
     const r = createConfigBackup({ dataDir: data, backupDir: backups, reason: 'x', now: T0 });
     const id = (r as { id: string }).id;
     expect(statSync(join(backups, id)).mode & 0o777).toBe(0o700);

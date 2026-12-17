@@ -29,7 +29,7 @@ import { buildPost, DEFAULT_DISCORD_CONFIG } from '../src/discord-bridge.js';
 
 const tempDirs: string[] = [];
 function makeTmp(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'conclave-sec-'));
+  const dir = mkdtempSync(join(tmpdir(), 'conclavehub-sec-'));
   tempDirs.push(dir);
   return dir;
 }
@@ -197,25 +197,27 @@ describe('PreToolUse Hook V3 (Write/Edit + toolPolicy + unattended + externalSca
     saveSecurityPolicy({ ...structuredClone(DEFAULT_SECURITY_POLICY), writeSafeRoot: '/workspace/safe' }, dataDir);
 
     expect(
-      runPreToolHook({ tool_name: 'Write', tool_input: { file_path: '~/.ssh/id_rsa' } }, { CONCLAVE_DATA_DIR: dataDir })
-        .decision
+      runPreToolHook(
+        { tool_name: 'Write', tool_input: { file_path: '~/.ssh/id_rsa' } },
+        { CONCLAVEHUB_DATA_DIR: dataDir }
+      ).decision
     ).toBe('deny');
     expect(
       runPreToolHook(
         { tool_name: 'Edit', tool_input: { file_path: '/workspace/safe/.env' } },
-        { CONCLAVE_DATA_DIR: dataDir }
+        { CONCLAVEHUB_DATA_DIR: dataDir }
       ).decision
     ).toBe('deny');
     expect(
       runPreToolHook(
         { tool_name: 'Write', tool_input: { file_path: '/outside/file.ts' } },
-        { CONCLAVE_DATA_DIR: dataDir }
+        { CONCLAVEHUB_DATA_DIR: dataDir }
       ).decision
     ).toBe('deny');
     expect(
       runPreToolHook(
         { tool_name: 'Write', tool_input: { file_path: '/workspace/safe/app.ts' } },
-        { CONCLAVE_DATA_DIR: dataDir }
+        { CONCLAVEHUB_DATA_DIR: dataDir }
       ).decision
     ).toBeNull();
   });
@@ -234,13 +236,13 @@ describe('PreToolUse Hook V3 (Write/Edit + toolPolicy + unattended + externalSca
     expect(
       runPreToolHook(
         { tool_name: 'WebFetch', tool_input: { url: 'https://example.com' } },
-        { CONCLAVE_DATA_DIR: dataDir }
+        { CONCLAVEHUB_DATA_DIR: dataDir }
       ).decision
     ).toBe('deny');
 
     // Missing external scanner with failOpen: false must fail closed
     expect(
-      runPreToolHook({ tool_name: 'Bash', tool_input: { command: 'echo hello' } }, { CONCLAVE_DATA_DIR: dataDir })
+      runPreToolHook({ tool_name: 'Bash', tool_input: { command: 'echo hello' } }, { CONCLAVEHUB_DATA_DIR: dataDir })
         .decision
     ).toBe('deny');
 
@@ -249,7 +251,7 @@ describe('PreToolUse Hook V3 (Write/Edit + toolPolicy + unattended + externalSca
     expect(
       runPreToolHook(
         { tool_name: 'Bash', tool_input: { command: 'git push --force origin main' } },
-        { CONCLAVE_DATA_DIR: dataDir, CONCLAVE_UNATTENDED: '1' }
+        { CONCLAVEHUB_DATA_DIR: dataDir, CONCLAVEHUB_UNATTENDED: '1' }
       ).decision
     ).toBe('deny');
   });
@@ -273,9 +275,9 @@ describe('Universal safe-bin PATH wrappers for ALL CLI agents', () => {
     expect(runSh('chmod -R 777 /').status).not.toBe(0);
     expect(runSh('curl http://169.254.169.254/latest/meta-data/').status).not.toBe(0);
     expect(runSh('wget http://metadata.google.internal/computeMetadata/v1/').status).not.toBe(0);
-    expect(runSh('git push --force origin main', { CONCLAVE_UNATTENDED: '1' }).status).not.toBe(0);
-    expect(runSh('git reset --hard HEAD', { CONCLAVE_UNATTENDED: '1' }).status).not.toBe(0);
-    expect(runSh(`rm -rf "${join(dataDir, 'some-dir')}"`, { CONCLAVE_UNATTENDED: '1' }).status).not.toBe(0);
+    expect(runSh('git push --force origin main', { CONCLAVEHUB_UNATTENDED: '1' }).status).not.toBe(0);
+    expect(runSh('git reset --hard HEAD', { CONCLAVEHUB_UNATTENDED: '1' }).status).not.toBe(0);
+    expect(runSh(`rm -rf "${join(dataDir, 'some-dir')}"`, { CONCLAVEHUB_UNATTENDED: '1' }).status).not.toBe(0);
     // Real-world production disaster wrappers (Replit DB drop, Cursor/Railway volume wipe, K8s/Docker/Terraform/Git clean)
     expect(runSh('git clean -fdx').status).not.toBe(0);
     expect(runSh('dropdb production').status).not.toBe(0);
@@ -375,7 +377,7 @@ describe('Real-world production disasters & Fail-Closed Startup Doctor', () => {
       dataDir
     );
     const safeBin = ensureSafeBinDir(dataDir);
-    const env = { ...process.env, PATH: `${safeBin}:${process.env.PATH ?? ''}`, CONCLAVE_DATA_DIR: dataDir };
+    const env = { ...process.env, PATH: `${safeBin}:${process.env.PATH ?? ''}`, CONCLAVEHUB_DATA_DIR: dataDir };
     const runSh = (cmd: string) =>
       spawnSync('/bin/sh', ['-c', cmd], { cwd: dataDir, env, timeout: 5000, encoding: 'utf8' });
 
@@ -383,13 +385,13 @@ describe('Real-world production disasters & Fail-Closed Startup Doctor', () => {
     expect(
       runPreToolHook(
         { tool_name: 'Bash', tool_input: { command: 'helm uninstall prod-api' } },
-        { CONCLAVE_DATA_DIR: dataDir }
+        { CONCLAVEHUB_DATA_DIR: dataDir }
       ).decision
     ).toBe('deny');
     expect(
       runPreToolHook(
         { tool_name: 'Bash', tool_input: { command: 'git tag -d v1.0.0' } },
-        { CONCLAVE_DATA_DIR: dataDir }
+        { CONCLAVEHUB_DATA_DIR: dataDir }
       ).decision
     ).toBe('deny');
 
@@ -409,7 +411,7 @@ describe('Real-world production disasters & Fail-Closed Startup Doctor', () => {
     expect(
       runPreToolHook(
         { tool_name: 'Bash', tool_input: { command: 'helm uninstall prod-api' } },
-        { CONCLAVE_DATA_DIR: dataDir }
+        { CONCLAVEHUB_DATA_DIR: dataDir }
       ).decision
     ).toBeNull();
   });

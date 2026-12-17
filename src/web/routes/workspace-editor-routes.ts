@@ -169,7 +169,7 @@ export function registerWorkspaceEditorRoutes(app: FastifyInstance): void {
   app.put<{ Params: { id: string } }>('/api/workspaces/:id/code/file-content', async (req, reply) => {
     if (!agentGate(req, reply)) return;
     try {
-      if (req.headers['x-conclave-parent-session']) {
+      if (req.headers['x-conclavehub-parent-session']) {
         throw new AgentStoreError('Only the user edits files via the web code editor', 'forbidden');
       }
       const rootDir = await resolveWorkspaceRoot(req.params.id, req);
@@ -203,7 +203,7 @@ export function registerWorkspaceEditorRoutes(app: FastifyInstance): void {
   app.post<{ Params: { id: string } }>('/api/workspaces/:id/code/file', async (req, reply) => {
     if (!agentGate(req, reply)) return;
     try {
-      if (req.headers['x-conclave-parent-session']) {
+      if (req.headers['x-conclavehub-parent-session']) {
         throw new AgentStoreError('Only the user creates files via the web code editor', 'forbidden');
       }
       const rootDir = await resolveWorkspaceRoot(req.params.id, req);
@@ -231,7 +231,7 @@ export function registerWorkspaceEditorRoutes(app: FastifyInstance): void {
   app.patch<{ Params: { id: string } }>('/api/workspaces/:id/code/file', async (req, reply) => {
     if (!agentGate(req, reply)) return;
     try {
-      if (req.headers['x-conclave-parent-session']) {
+      if (req.headers['x-conclavehub-parent-session']) {
         throw new AgentStoreError('Only the user renames files via the web code editor', 'forbidden');
       }
       const rootDir = await resolveWorkspaceRoot(req.params.id, req);
@@ -263,7 +263,7 @@ export function registerWorkspaceEditorRoutes(app: FastifyInstance): void {
     async (req, reply) => {
       if (!agentGate(req, reply)) return;
       try {
-        if (req.headers['x-conclave-parent-session']) {
+        if (req.headers['x-conclavehub-parent-session']) {
           throw new AgentStoreError('Only the user deletes files via the web code editor', 'forbidden');
         }
         const rootDir = await resolveWorkspaceRoot(req.params.id, req);
@@ -415,7 +415,7 @@ export function registerWorkspaceEditorRoutes(app: FastifyInstance): void {
   app.post<{ Params: { id: string } }>('/api/workspaces/:id/code/git/stage', async (req, reply) => {
     if (!agentGate(req, reply)) return;
     try {
-      if (req.headers['x-conclave-parent-session']) throw new AgentStoreError('Human only', 'forbidden');
+      if (req.headers['x-conclavehub-parent-session']) throw new AgentStoreError('Human only', 'forbidden');
       const rootDir = await resolveWorkspaceRoot(req.params.id, req);
       const b = z
         .object({ paths: z.array(z.string().min(1).max(500)).max(200).optional(), all: z.boolean().optional() })
@@ -436,7 +436,7 @@ export function registerWorkspaceEditorRoutes(app: FastifyInstance): void {
   app.post<{ Params: { id: string } }>('/api/workspaces/:id/code/git/unstage', async (req, reply) => {
     if (!agentGate(req, reply)) return;
     try {
-      if (req.headers['x-conclave-parent-session']) throw new AgentStoreError('Human only', 'forbidden');
+      if (req.headers['x-conclavehub-parent-session']) throw new AgentStoreError('Human only', 'forbidden');
       const rootDir = await resolveWorkspaceRoot(req.params.id, req);
       const b = z
         .object({ paths: z.array(z.string().min(1).max(500)).min(1).max(200) })
@@ -453,7 +453,7 @@ export function registerWorkspaceEditorRoutes(app: FastifyInstance): void {
   app.post<{ Params: { id: string } }>('/api/workspaces/:id/code/git/commit', async (req, reply) => {
     if (!agentGate(req, reply)) return;
     try {
-      if (req.headers['x-conclave-parent-session']) throw new AgentStoreError('Human only', 'forbidden');
+      if (req.headers['x-conclavehub-parent-session']) throw new AgentStoreError('Human only', 'forbidden');
       const rootDir = await resolveWorkspaceRoot(req.params.id, req);
       const b = z
         .object({ message: z.string().trim().min(1).max(2000) })
@@ -499,7 +499,7 @@ export function registerWorkspaceEditorRoutes(app: FastifyInstance): void {
   app.post<{ Params: { id: string } }>('/api/workspaces/:id/code/prs', async (req, reply) => {
     if (!agentGate(req, reply)) return;
     try {
-      if (req.headers['x-conclave-parent-session']) throw new AgentStoreError('Human only', 'forbidden');
+      if (req.headers['x-conclavehub-parent-session']) throw new AgentStoreError('Human only', 'forbidden');
       const rootDir = await resolveWorkspaceRoot(req.params.id, req);
       const b = z
         .object({

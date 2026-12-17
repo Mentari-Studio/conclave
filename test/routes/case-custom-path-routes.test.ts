@@ -4,7 +4,7 @@
  * Port: N/A (app.inject()).
  *
  * This suite deletes and rewrites the linked-cases registry. Under test/setup.ts that file lives in a
- * throwaway HOME; a raw `npx vitest` (no setup) would reach the real ~/.conclave, so every test refuses
+ * throwaway HOME; a raw `npx vitest` (no setup) would reach the real ~/.conclavehub, so every test refuses
  * to start there. Each test's folders sit in a fresh mkdtemp dir, and everything is removed through
  * safeRmHomeTree, so a run can only ever delete what it created.
  */
@@ -28,7 +28,7 @@ import { dataPath } from '../../src/config/instance.js';
 import { isSandboxedHome, safeRmHomeTree } from '../mocks/index.js';
 
 const LINKED = () => dataPath('linked-cases.json');
-const CASES_DIR = () => join(homedir(), 'conclave-cases');
+const CASES_DIR = () => join(homedir(), 'conclavehub-cases');
 /** test/setup.ts's temp HOME (its prefix is pinned by test/test-env-isolation.test.ts). */
 const sandboxed = () => isSandboxedHome();
 let workDir = '';
@@ -47,7 +47,7 @@ beforeEach(() => {
   workDir = realpathSync(mkdtempSync(join(homedir(), 'case-custom-path-')));
 });
 afterEach(() => {
-  delete process.env.CONCLAVE_MULTIUSER;
+  delete process.env.CONCLAVEHUB_MULTIUSER;
   if (workDir) safeRmHomeTree(workDir);
   workDir = '';
   if (sandboxed()) safeRmHomeTree(LINKED());
@@ -83,10 +83,10 @@ describe('POST /api/cases with a custom path', () => {
     expect(existsSync(join(work(), 'empty-one', 'CLAUDE.md'))).toBe(true);
   });
 
-  it('leaves the cases directory alone: nothing is created under conclave-cases', async () => {
+  it('leaves the cases directory alone: nothing is created under conclavehub-cases', async () => {
     const { app } = await createRouteTestHarness(registerCaseRoutes);
     await create(app, { name: 'elsewhere', path: join(work(), 'elsewhere') });
-    expect(existsSync(join(homedir(), 'conclave-cases', 'elsewhere'))).toBe(false);
+    expect(existsSync(join(homedir(), 'conclavehub-cases', 'elsewhere'))).toBe(false);
   });
 
   it('refuses a folder that already has files (409) and touches nothing', async () => {
@@ -171,7 +171,7 @@ describe('POST /api/cases with a custom path', () => {
     const { app } = await createRouteTestHarness(registerCaseRoutes);
     const res = await create(app, { name: 'plain-case' });
     expect(res.statusCode).toBe(200);
-    expect(existsSync(join(homedir(), 'conclave-cases', 'plain-case', 'CLAUDE.md'))).toBe(true);
+    expect(existsSync(join(homedir(), 'conclavehub-cases', 'plain-case', 'CLAUDE.md'))).toBe(true);
     expect(linked()).toEqual({});
     safeRmHomeTree(join(CASES_DIR(), 'plain-case'));
   });

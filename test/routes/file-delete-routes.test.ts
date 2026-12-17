@@ -44,7 +44,7 @@ describe('DELETE /api/sessions/:id/files (real fs)', () => {
   beforeEach(async () => {
     harness = await createRouteTestHarness(registerFileRoutes);
     // realpath: tmpdir() can hold a symlinked component (macOS /tmp), and the fixtures compare paths.
-    base = realpathSync(mkdtempSync(join(tmpdir(), 'conclave-delete-')));
+    base = realpathSync(mkdtempSync(join(tmpdir(), 'conclavehub-delete-')));
     workDir = join(base, 'ws');
     outsideDir = join(base, 'outside');
     mkdirSync(workDir);
@@ -280,13 +280,13 @@ describe('DELETE /api/sessions/:id/files (real fs)', () => {
     let prevMultiUser: string | undefined;
 
     beforeEach(() => {
-      prevMultiUser = process.env.CONCLAVE_MULTIUSER;
-      process.env.CONCLAVE_MULTIUSER = '1';
+      prevMultiUser = process.env.CONCLAVEHUB_MULTIUSER;
+      process.env.CONCLAVEHUB_MULTIUSER = '1';
     });
 
     afterEach(() => {
-      if (prevMultiUser === undefined) delete process.env.CONCLAVE_MULTIUSER;
-      else process.env.CONCLAVE_MULTIUSER = prevMultiUser;
+      if (prevMultiUser === undefined) delete process.env.CONCLAVEHUB_MULTIUSER;
+      else process.env.CONCLAVEHUB_MULTIUSER = prevMultiUser;
     });
 
     it('lets the owner delete in their own session', async () => {

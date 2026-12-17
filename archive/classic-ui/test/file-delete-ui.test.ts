@@ -3,7 +3,7 @@
  *
  * #529 first rendered the button with an inline `onclick` that quoted the path inside
  * `decodeURIComponent('...')`. `encodeURIComponent` leaves `'` alone, so a file named
- * `x'-alert(1)-'.txt` ran script in Conclave's origin, and `it's.txt` was a syntax error whose
+ * `x'-alert(1)-'.txt` ran script in ConclaveHub's origin, and `it's.txt` was a syntax error whose
  * button did nothing. Workspace names come from agents and cloned repos, so the click is now
  * bound from the row's escaped `data-path`.
  *
@@ -62,9 +62,9 @@ function loadPanel(
     session?: Record<string, unknown>;
   } = {}
 ) {
-  const ConclaveApp = function ConclaveApp(this: unknown) {} as unknown as new () => Record<string, any>;
+  const ConclaveHubApp = function ConclaveHubApp(this: unknown) {} as unknown as new () => Record<string, any>;
   const context = vm.createContext({
-    ConclaveApp,
+    ConclaveHubApp,
     console,
     localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
     document: { getElementById: () => null, addEventListener: vi.fn() },
@@ -72,14 +72,14 @@ function loadPanel(
     // The search debounce, collapsed so the re-run lands on the next turn.
     setTimeout: (fn: () => void) => setTimeout(fn, 0),
     clearTimeout,
-    ConclaveBase: { url: (p: string) => p },
+    ConclaveHubBase: { url: (p: string) => p },
     confirm: vi.fn(options.confirm ?? (() => true)),
     fetch: vi.fn(options.fetch ?? (async () => reply({ success: true, data: {} }))),
   });
   vm.runInContext(ESCAPE_SRC, context, { filename: 'constants.js (escapeHtml)' });
   vm.runInContext(PANELS, context, { filename: 'panels-ui.js' });
 
-  const app = new ConclaveApp();
+  const app = new ConclaveHubApp();
   app.$ = (id: string) => document.getElementById(id);
   app.activeSessionId = SESSION;
   app.sessions = new Map([[SESSION, options.session ?? { id: SESSION }]]);

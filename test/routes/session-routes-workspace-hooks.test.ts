@@ -3,12 +3,12 @@
  *
  * Regression cover for the 2026-08-15 report: a session in a LINKED case (the user's
  * own repo, where most sessions live) ran with no hooks block at all, because
- * `writeHooksConfig` only fires when Conclave CREATES a case directory and the old
+ * `writeHooksConfig` only fires when ConclaveHub CREATES a case directory and the old
  * self-heal call deliberately never ADDED one. The visible symptom was an
  * AskUserQuestion dialog blocking the pane while the tab and the phone overview both
  * showed a calm `idle` — no hook event, so no pending-hook state, so no alert.
  *
- * Asserts bytes on disk (the real `ensureConclaveHooks`), not a spy call.
+ * Asserts bytes on disk (the real `ensureConclaveHubHooks`), not a spy call.
  * Uses app.inject(), so no real HTTP port is needed.
  *
  * Also covers the post-#304 follow-ups: the quick-start existing-case branch, the
@@ -41,12 +41,12 @@ interface HooksFile {
 }
 
 /**
- * A faithful PRE-SECRET Conclave hooks block (what a case created before COD-54
+ * A faithful PRE-SECRET ConclaveHub hooks block (what a case created before COD-54
  * contains): it targets /api/hook-event, so it is recognisably ours, but carries
- * no X-Conclave-Hook-Secret header and no -k. Used to prove the self-heal still
+ * no X-ConclaveHub-Hook-Secret header and no -k. Used to prove the self-heal still
  * runs with the setting OFF.
  */
-function staleConclaveHooks() {
+function staleConclaveHubHooks() {
   return {
     Stop: [
       {
@@ -56,8 +56,8 @@ function staleConclaveHooks() {
             type: 'command',
             command:
               "HOOK_DATA=$(cat 2>/dev/null || echo '{}'); " +
-              'printf \'{"event":"stop","sessionId":"%s","data":%s}\' "$CONCLAVE_SESSION_ID" "$HOOK_DATA" | ' +
-              'curl -s -X POST "$CONCLAVE_API_URL/api/hook-event" -H \'Content-Type: application/json\' --data @- 2>/dev/null || true',
+              'printf \'{"event":"stop","sessionId":"%s","data":%s}\' "$CONCLAVEHUB_SESSION_ID" "$HOOK_DATA" | ' +
+              'curl -s -X POST "$CONCLAVEHUB_API_URL/api/hook-event" -H \'Content-Type: application/json\' --data @- 2>/dev/null || true',
             timeout: 5,
           },
         ],
@@ -87,7 +87,7 @@ describe('POST /api/sessions workspace hooks', () => {
   };
 
   beforeEach(async () => {
-    workingDir = await mkdtemp(join(tmpdir(), 'conclave-workspace-hooks-'));
+    workingDir = await mkdtemp(join(tmpdir(), 'conclavehub-workspace-hooks-'));
     app = Fastify({ logger: false });
     await app.register(fastifyCookie);
     registerSessionRoutes(app, createMockRouteContext());
@@ -122,7 +122,7 @@ describe('POST /api/sessions workspace hooks', () => {
     const serialized = JSON.stringify(settings.hooks);
     // The two shapes that have historically shipped dead hooks: no secret header
     // (401 once the gate went unconditional) and no -k (exit 60 on HTTPS installs).
-    expect(serialized).toContain('X-Conclave-Hook-Secret');
+    expect(serialized).toContain('X-ConclaveHub-Hook-Secret');
     expect(serialized).toContain('curl -sk -X POST');
   });
 
@@ -171,10 +171,10 @@ describe('POST /api/sessions workspace hooks', () => {
     // remote attaches.
     // SAFETY (2026-08-29): write straight to `getDataDir()` — `test/setup.ts`
     // already sandboxes the data dir for the whole file (temp HOME, inherited
-    // CONCLAVE_DATA_DIR stripped; same convention as the docker-hosts fixtures
+    // CONCLAVEHUB_DATA_DIR stripped; same convention as the docker-hosts fixtures
     // below). A prior version of this test stubbed
-    // CONCLAVE_DATA_DIR to a SEPARATE throwaway dir for just this write, but
-    // `session-routes.ts`'s `CONCLAVE_CONFIG_DIR` is a module-load-time constant
+    // CONCLAVEHUB_DATA_DIR to a SEPARATE throwaway dir for just this write, but
+    // `session-routes.ts`'s `CONCLAVEHUB_CONFIG_DIR` is a module-load-time constant
     // (frozen at the sandboxed dir before this test ever runs), so that fixture
     // landed somewhere the route handler could never read it — the remote host
     // lookup silently failed and the test passed for the wrong reason (Fastify
@@ -189,10 +189,10 @@ describe('POST /api/sessions workspace hooks', () => {
     const res = await createSession({
       name: 'hooks-remote',
       mode: 'claude',
-      attachRemoteSession: { hostId: 'h1', remoteSessionName: 'conclave-ssh-abc123' },
+      attachRemoteSession: { hostId: 'h1', remoteSessionName: 'conclavehub-ssh-abc123' },
     });
     expect(res.statusCode).toBe(200);
-    expect(existsSync(join(process.cwd(), 'dev@10.0.0.5:conclave-ssh-abc123'))).toBe(false);
+    expect(existsSync(join(process.cwd(), 'dev@10.0.0.5:conclavehub-ssh-abc123'))).toBe(false);
   });
 
   it('leaves a malformed settings file untouched rather than replacing it', async () => {
@@ -210,19 +210,19 @@ describe('POST /api/sessions workspace hooks', () => {
     expect(existsSync(settingsPath())).toBe(false);
   });
 
-  it('still heals a stale Conclave block when workspaceHooksEnabled is OFF', async () => {
+  it('still heals a stale ConclaveHub block when workspaceHooksEnabled is OFF', async () => {
     // The setting turns off ADDING hooks, not the COD-91 self-heal: a pre-secret
     // block 401s against the now-unconditional hook-secret gate, so a workspace that
     // already opted in must not be left with hooks that silently fail.
     await useApp(false);
     await mkdir(join(workingDir, '.claude'), { recursive: true });
-    await writeFile(settingsPath(), JSON.stringify({ model: 'opus', hooks: staleConclaveHooks() }));
+    await writeFile(settingsPath(), JSON.stringify({ model: 'opus', hooks: staleConclaveHubHooks() }));
 
     expect((await createSession({ name: 'hooks-off-stale', mode: 'claude', workingDir })).statusCode).toBe(200);
 
     const settings = await readSettings();
     expect(settings.model).toBe('opus');
-    expect(JSON.stringify(settings.hooks)).toContain('X-Conclave-Hook-Secret');
+    expect(JSON.stringify(settings.hooks)).toContain('X-ConclaveHub-Hook-Secret');
   });
 
   it('writes the hooks the generator produces, so the two cannot drift', async () => {
@@ -259,10 +259,10 @@ describe('POST /api/quick-start workspace hooks', () => {
     // Docker fixtures + case dirs must not leak into the next test.
     await rm(join(getDataDir(), 'docker-hosts.json'), { force: true });
     await rm(join(getDataDir(), 'docker-cases.json'), { force: true });
-    // SAFETY (2026-08-29): CASES_DIR is `join(homedir(), 'conclave-cases')`, and
+    // SAFETY (2026-08-29): CASES_DIR is `join(homedir(), 'conclavehub-cases')`, and
     // on environments where `os.homedir()` ignores `$HOME` it resolves to the
     // PROD case tree. `safeRmHomeTree` refuses to delete anything not under the
-    // redirected test HOME, so a run can never nuke the real `~/conclave-cases`.
+    // redirected test HOME, so a run can never nuke the real `~/conclavehub-cases`.
     safeRmHomeTree(CASES_DIR);
   });
 
@@ -276,7 +276,7 @@ describe('POST /api/quick-start workspace hooks', () => {
     expect(res.statusCode).toBe(200);
 
     const raw = await readFile(hooksFileIn(casePath), 'utf-8');
-    expect(raw).toContain('X-Conclave-Hook-Secret');
+    expect(raw).toContain('X-ConclaveHub-Hook-Secret');
     expect(raw).toContain('/api/hook-event');
   });
 
@@ -285,7 +285,7 @@ describe('POST /api/quick-start workspace hooks', () => {
     await mkdir(getDataDir(), { recursive: true });
     await writeFile(
       join(getDataDir(), 'docker-hosts.json'),
-      JSON.stringify([{ id: 'd1', label: 'box', image: 'conclave/agent:base' }])
+      JSON.stringify([{ id: 'd1', label: 'box', image: 'conclavehub/agent:base' }])
     );
     await writeFile(
       join(getDataDir(), 'docker-cases.json'),
@@ -296,12 +296,12 @@ describe('POST /api/quick-start workspace hooks', () => {
   it('docker branch scaffolds hooks for a claude session', async () => {
     // Companion to the shell test below: proves the docker fixture path is live,
     // so the shell assertion cannot pass vacuously.
-    const ws = await mkdtemp(join(tmpdir(), 'conclave-docker-claude-'));
+    const ws = await mkdtemp(join(tmpdir(), 'conclavehub-docker-claude-'));
     try {
       await writeDockerFixtures('dockclaude', ws);
 
       expect((await quickStart({ caseName: 'dockclaude', mode: 'claude' })).statusCode).toBe(200);
-      expect(await readFile(hooksFileIn(ws), 'utf-8')).toContain('X-Conclave-Hook-Secret');
+      expect(await readFile(hooksFileIn(ws), 'utf-8')).toContain('X-ConclaveHub-Hook-Secret');
     } finally {
       await rm(ws, { recursive: true, force: true });
     }
@@ -311,7 +311,7 @@ describe('POST /api/quick-start workspace hooks', () => {
     // The branch used to exclude only the five external CLIs, so a shell
     // quick-start into a docker case wrote a `.claude` block of its own —
     // contradicting the existing-case branch's rule that only claude reads it.
-    const ws = await mkdtemp(join(tmpdir(), 'conclave-docker-shell-'));
+    const ws = await mkdtemp(join(tmpdir(), 'conclavehub-docker-shell-'));
     try {
       await writeDockerFixtures('dockshell', ws);
 
@@ -323,7 +323,7 @@ describe('POST /api/quick-start workspace hooks', () => {
   });
 
   it.each(['codex', 'gemini'] as const)('does not pass a saved Claude conversation id to Docker %s', async (mode) => {
-    const ws = await mkdtemp(join(tmpdir(), `conclave-docker-${mode}-`));
+    const ws = await mkdtemp(join(tmpdir(), `conclavehub-docker-${mode}-`));
     try {
       await writeDockerFixtures('dockexternal', ws, 'e83a9063-3cb4-44d2-a9a0-df153b81721f');
 
@@ -337,7 +337,7 @@ describe('POST /api/quick-start workspace hooks', () => {
   });
 
   it('passes a saved Claude conversation id only to Docker Claude', async () => {
-    const ws = await mkdtemp(join(tmpdir(), 'conclave-docker-resume-'));
+    const ws = await mkdtemp(join(tmpdir(), 'conclavehub-docker-resume-'));
     const resumeId = 'e83a9063-3cb4-44d2-a9a0-df153b81721f';
     try {
       await writeDockerFixtures('dockresume', ws, resumeId);
@@ -367,7 +367,7 @@ describe('applyWorkspaceHooks (the shared decision core in hooks-config)', () =>
   };
 
   beforeEach(async () => {
-    workspace = await mkdtemp(join(tmpdir(), 'conclave-hooks-core-'));
+    workspace = await mkdtemp(join(tmpdir(), 'conclavehub-hooks-core-'));
   });
 
   afterEach(async () => {
@@ -379,7 +379,7 @@ describe('applyWorkspaceHooks (the shared decision core in hooks-config)', () =>
     await applyWorkspaceHooks(workspace);
 
     const raw = await readFile(wsSettingsPath(), 'utf-8');
-    expect(raw).toContain('X-Conclave-Hook-Secret');
+    expect(raw).toContain('X-ConclaveHub-Hook-Secret');
     expect(raw).toContain('curl -sk -X POST');
   });
 
@@ -390,16 +390,16 @@ describe('applyWorkspaceHooks (the shared decision core in hooks-config)', () =>
     expect(existsSync(wsSettingsPath())).toBe(false);
   });
 
-  it('still heals a stale Conclave block when the setting is OFF (COD-91 self-heal)', async () => {
+  it('still heals a stale ConclaveHub block when the setting is OFF (COD-91 self-heal)', async () => {
     await setWorkspaceHooksSetting(false);
     await mkdir(join(workspace, '.claude'), { recursive: true });
-    await writeFile(wsSettingsPath(), JSON.stringify({ model: 'opus', hooks: staleConclaveHooks() }));
+    await writeFile(wsSettingsPath(), JSON.stringify({ model: 'opus', hooks: staleConclaveHubHooks() }));
 
     await applyWorkspaceHooks(workspace);
 
     const settings: HooksFile = JSON.parse(await readFile(wsSettingsPath(), 'utf-8'));
     expect(settings.model).toBe('opus');
-    expect(JSON.stringify(settings.hooks)).toContain('X-Conclave-Hook-Secret');
+    expect(JSON.stringify(settings.hooks)).toContain('X-ConclaveHub-Hook-Secret');
   });
 
   it('leaves a malformed settings file untouched rather than replacing it', async () => {
@@ -411,7 +411,7 @@ describe('applyWorkspaceHooks (the shared decision core in hooks-config)', () =>
   });
 
   it('skips a workspace that no longer exists (the boot-sweep resurrection bug)', async () => {
-    // ensureConclaveHooks mkdir -p's, so the sweep used to recreate a DELETED repo
+    // ensureConclaveHubHooks mkdir -p's, so the sweep used to recreate a DELETED repo
     // as an empty directory tree holding only .claude/settings.local.json.
     const gone = join(workspace, 'deleted-repo');
 

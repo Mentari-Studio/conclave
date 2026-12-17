@@ -1,10 +1,10 @@
-//! "Is a Conclave server answering at this address, and does it want a login?"
+//! "Is a ConclaveHub server answering at this address, and does it want a login?"
 //!
 //! One `GET <server>/api/status`, five seconds at most, run off the UI thread.
 //! The answer is classified into something the connect page can explain. It is
 //! asked on a user action, or by one of the This Mac tab's waits (for an
-//! install to bring Conclave up, for a server that is starting), which end at
-//! the first answer, never as a standing poll: Conclave counts a request without
+//! install to bring ConclaveHub up, for a server that is starting), which end at
+//! the first answer, never as a standing poll: ConclaveHub counts a request without
 //! valid credentials against the login rate limit (10 per IP).
 
 use serde::Serialize;
@@ -38,7 +38,7 @@ pub enum ProbeOutcome {
     NeedsLogin,
     /// 401 although we sent credentials.
     BadCredentials,
-    /// 429: too many failed logins from this address. A single-user Conclave
+    /// 429: too many failed logins from this address. A single-user ConclaveHub
     /// still accepts the right password, so the page needs to know whether
     /// this probe carried one. `retry_after_secs` is the server's
     /// `Retry-After`, when it gave one in seconds.
@@ -49,10 +49,10 @@ pub enum ProbeOutcome {
         retry_after_secs: Option<u64>,
     },
     /// 403 `PASSWORD_CHANGE_REQUIRED`: the credentials are valid, but a
-    /// multi-user Conclave wants this account's password changed first. Page
+    /// multi-user ConclaveHub wants this account's password changed first. Page
     /// loads are exempt, so the web UI can show its change-password dialog.
     PasswordChangeRequired,
-    /// 403 from Conclave's Host guard (a name it does not know, e.g. a custom domain).
+    /// 403 from ConclaveHub's Host guard (a name it does not know, e.g. a custom domain).
     HostNotAllowed,
     /// 3xx. `location` is the target resolved against the probed URL.
     /// `suggested` is a server address to use instead, set only when the
@@ -63,8 +63,8 @@ pub enum ProbeOutcome {
         location: String,
         suggested: Option<String>,
     },
-    /// Something answered, but not Conclave's status API.
-    NotConclave {
+    /// Something answered, but not ConclaveHub's status API.
+    NotConclaveHub {
         status: u16,
     },
     Refused,
@@ -72,7 +72,7 @@ pub enum ProbeOutcome {
     /// or macOS's Local Network privacy setting blocked the app.
     Unreachable,
     /// An http:// probe whose connection was closed without an answer. A
-    /// Conclave started with `--https` does exactly that to plain HTTP.
+    /// ConclaveHub started with `--https` does exactly that to plain HTTP.
     MaybeHttps,
     Timeout,
     TlsUntrusted {
@@ -85,7 +85,7 @@ pub enum ProbeOutcome {
 }
 
 impl ProbeOutcome {
-    /// The server's version, when it answered as Conclave.
+    /// The server's version, when it answered as ConclaveHub.
     pub fn version(&self) -> Option<String> {
         match self {
             ProbeOutcome::Ok { version } => Some(version.clone()),
@@ -112,7 +112,7 @@ pub fn classify_response(
                 .and_then(|v| v["data"]["version"].as_str().map(str::to_string));
             match version {
                 Some(version) => ProbeOutcome::Ok { version },
-                None => ProbeOutcome::NotConclave { status },
+                None => ProbeOutcome::NotConclaveHub { status },
             }
         }
         300..=399 => {
@@ -123,14 +123,14 @@ pub fn classify_response(
                     suggested: suggested_server(request, &target),
                     location: target.into(),
                 },
-                None => ProbeOutcome::NotConclave { status },
+                None => ProbeOutcome::NotConclaveHub { status },
             }
         }
         401 if sent_credentials => ProbeOutcome::BadCredentials,
         401 => ProbeOutcome::NeedsLogin,
         403 if body.contains("host not allowed") => ProbeOutcome::HostNotAllowed,
-        // Conclave only says this after the Basic credentials verified (the
-        // probe sends no cookie), so without credentials it is not Conclave's
+        // ConclaveHub only says this after the Basic credentials verified (the
+        // probe sends no cookie), so without credentials it is not ConclaveHub's
         // answer to us, and loading the page without them would not help.
         403 if sent_credentials && error_code(body).as_deref() == Some("PASSWORD_CHANGE_REQUIRED") => {
             ProbeOutcome::PasswordChangeRequired
@@ -139,11 +139,11 @@ pub fn classify_response(
             sent_credentials,
             retry_after_secs: retry_after.and_then(|v| v.trim().parse::<u64>().ok()),
         },
-        other => ProbeOutcome::NotConclave { status: other },
+        other => ProbeOutcome::NotConclaveHub { status: other },
     }
 }
 
-/// `errorCode` of a Conclave `ApiResponse` error body.
+/// `errorCode` of a ConclaveHub `ApiResponse` error body.
 fn error_code(body: &str) -> Option<String> {
     let parsed: serde_json::Value = serde_json::from_str(body).ok()?;
     Some(parsed.get("errorCode")?.as_str()?.to_string())
@@ -253,7 +253,7 @@ pub fn agent(timeout: Duration) -> ureq::Agent {
         // Never follow: a 3xx comes back as an answer and is explained.
         .max_redirects(0)
         .tls_config(tls)
-        .user_agent(concat!("ConclaveDesktop/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("ConclaveHubDesktop/", env!("CARGO_PKG_VERSION")))
         .build()
         .into()
 }
@@ -341,15 +341,15 @@ mod tests {
         );
         assert_eq!(
             classify(200, false, "<html>hello</html>"),
-            ProbeOutcome::NotConclave { status: 200 }
+            ProbeOutcome::NotConclaveHub { status: 200 }
         );
         assert_eq!(
             classify(200, false, r#"{"success":false,"data":{"version":"1"}}"#),
-            ProbeOutcome::NotConclave { status: 200 }
+            ProbeOutcome::NotConclaveHub { status: 200 }
         );
         assert_eq!(
             classify(200, false, r#"{"success":true}"#),
-            ProbeOutcome::NotConclave { status: 200 }
+            ProbeOutcome::NotConclaveHub { status: 200 }
         );
     }
 
@@ -366,8 +366,8 @@ mod tests {
             classify(403, true, "Forbidden: host not allowed"),
             ProbeOutcome::HostNotAllowed
         );
-        assert_eq!(classify(403, false, "nope"), ProbeOutcome::NotConclave { status: 403 });
-        assert_eq!(classify(502, false, ""), ProbeOutcome::NotConclave { status: 502 });
+        assert_eq!(classify(403, false, "nope"), ProbeOutcome::NotConclaveHub { status: 403 });
+        assert_eq!(classify(502, false, ""), ProbeOutcome::NotConclaveHub { status: 502 });
     }
 
     /// The exact body auth.ts sends: `createErrorResponse(PASSWORD_CHANGE_REQUIRED)`.
@@ -375,15 +375,15 @@ mod tests {
     fn password_change_required_only_after_sent_credentials() {
         let body = r#"{"success":false,"error":"You must change your password before continuing","errorCode":"PASSWORD_CHANGE_REQUIRED"}"#;
         assert_eq!(classify(403, true, body), ProbeOutcome::PasswordChangeRequired);
-        assert_eq!(classify(403, false, body), ProbeOutcome::NotConclave { status: 403 });
-        // Another Conclave error code, or the text without the JSON field, is not it.
+        assert_eq!(classify(403, false, body), ProbeOutcome::NotConclaveHub { status: 403 });
+        // Another ConclaveHub error code, or the text without the JSON field, is not it.
         assert_eq!(
             classify(403, true, r#"{"success":false,"errorCode":"FORBIDDEN"}"#),
-            ProbeOutcome::NotConclave { status: 403 }
+            ProbeOutcome::NotConclaveHub { status: 403 }
         );
         assert_eq!(
             classify(403, true, "PASSWORD_CHANGE_REQUIRED"),
-            ProbeOutcome::NotConclave { status: 403 }
+            ProbeOutcome::NotConclaveHub { status: 403 }
         );
     }
 
@@ -441,11 +441,11 @@ mod tests {
         assert_eq!(
             redirect(
                 "http://studio.lan:3000/api/status",
-                "https://studio.lan/conclave/api/status?from=http"
+                "https://studio.lan/conclavehub/api/status?from=http"
             ),
             ProbeOutcome::Redirect {
-                location: "https://studio.lan/conclave/api/status?from=http".into(),
-                suggested: Some("https://studio.lan/conclave/".into())
+                location: "https://studio.lan/conclavehub/api/status?from=http".into(),
+                suggested: Some("https://studio.lan/conclavehub/".into())
             }
         );
         // A relative Location resolves against the probed URL; another port is fine.
@@ -506,11 +506,11 @@ mod tests {
         // No Location (304), or one that does not parse: nothing to act on.
         assert_eq!(
             classify_response(&status_url(), 304, None, None, false, ""),
-            ProbeOutcome::NotConclave { status: 304 }
+            ProbeOutcome::NotConclaveHub { status: 304 }
         );
         assert_eq!(
             classify_response(&status_url(), 302, Some("http://[::1"), None, false, ""),
-            ProbeOutcome::NotConclave { status: 302 }
+            ProbeOutcome::NotConclaveHub { status: 302 }
         );
     }
 
@@ -607,8 +607,8 @@ mod tests {
     fn outcome_serializes_for_the_page() {
         let json = |o: ProbeOutcome| serde_json::to_value(o).unwrap();
         assert_eq!(
-            json(ProbeOutcome::NotConclave { status: 404 }),
-            serde_json::json!({"kind":"notConclave","status":404})
+            json(ProbeOutcome::NotConclaveHub { status: 404 }),
+            serde_json::json!({"kind":"notConclaveHub","status":404})
         );
         assert_eq!(json(ProbeOutcome::NeedsLogin), serde_json::json!({"kind":"needsLogin"}));
         assert_eq!(
@@ -659,7 +659,7 @@ mod tests {
     }
 
     /// Against real sockets: a closed port is `Refused`, a listener that
-    /// speaks HTTP but not Conclave is `NotConclave`, a fake Conclave is `Ok`,
+    /// speaks HTTP but not ConclaveHub is `NotConclaveHub`, a fake ConclaveHub is `Ok`,
     /// a 401 is `NeedsLogin`, a redirect is reported without being followed,
     /// and a listener that hangs up without answering is `MaybeHttps`.
     #[test]
@@ -714,7 +714,7 @@ mod tests {
 
         let p = serve_once("404 Not Found", "", "nope");
         let url = Url::parse(&format!("http://127.0.0.1:{p}/")).unwrap();
-        assert_eq!(probe(&url, None), ProbeOutcome::NotConclave { status: 404 });
+        assert_eq!(probe(&url, None), ProbeOutcome::NotConclaveHub { status: 404 });
 
         let p = serve_once("401 Unauthorized", "", "Unauthorized");
         let url = Url::parse(&format!("http://127.0.0.1:{p}/")).unwrap();
@@ -751,9 +751,9 @@ mod tests {
         assert_eq!(probe(&url, None), ProbeOutcome::MaybeHttps);
     }
 
-    /// A Conclave that sends its status headers and then stalls (a blocked
+    /// A ConclaveHub that sends its status headers and then stalls (a blocked
     /// event loop, a lossy link) did not answer in time: a Timeout, not
-    /// NotConclave ("something else on this port").
+    /// NotConclaveHub ("something else on this port").
     #[test]
     fn a_body_that_stalls_is_a_timeout() {
         use std::io::{Read, Write};

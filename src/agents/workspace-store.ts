@@ -1,5 +1,5 @@
 /**
- * @fileoverview Conclave workspaces (BRAINSTORM K, L step 3, M): one row each in conclave.db, one
+ * @fileoverview ConclaveHub workspaces (BRAINSTORM K, L step 3, M): one row each in conclavehub.db, one
  * serialized writer (the agent store's queue).
  *
  * A workspace lives on one computer (`host`), has a main folder (a case: sessions start there) plus
@@ -24,7 +24,7 @@ import {
   slugifyAgentId,
   writeFileAtomic,
 } from './agent-store.js';
-import { db } from './conclave-db.js';
+import { db } from './conclavehub-db.js';
 import { isFreeTierAgent } from './free-mode.js';
 import { assertNoCycle, ORG_ROOT, OrgSchema, readOrg, type Org } from './org-store.js';
 import {
@@ -244,7 +244,7 @@ export async function createWorkspace(input: unknown, now = Date.now()): Promise
   const body = WorkspaceCreateSchema.parse(input);
   if (isHubOnlyMode() && body.host === 'local') {
     throw new AgentStoreError(
-      'Local workspaces are disabled in Hub-only mode (CONCLAVE_HUB_ONLY=1). Select a Member computer instead.',
+      'Local workspaces are disabled in Hub-only mode (CONCLAVEHUB_HUB_ONLY=1). Select a Member computer instead.',
       'invalid'
     );
   }
@@ -290,7 +290,7 @@ export async function updateWorkspace(id: string, patch: unknown, now = Date.now
     const next = WorkspaceSchema.parse(merged);
     if (isHubOnlyMode() && next.host === 'local') {
       throw new AgentStoreError(
-        'Local workspaces are disabled in Hub-only mode (CONCLAVE_HUB_ONLY=1). Select a Member computer instead.',
+        'Local workspaces are disabled in Hub-only mode (CONCLAVEHUB_HUB_ONLY=1). Select a Member computer instead.',
         'invalid'
       );
     }

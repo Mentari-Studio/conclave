@@ -4,13 +4,13 @@ plugins {
 }
 
 android {
-    namespace = "dev.conclave"
+    namespace = "dev.conclavehub"
     compileSdk {
         version = release(37) { minorApiLevel = 2 } // Compose 1.13 needs 37.1+
     }
 
     defaultConfig {
-        applicationId = "dev.conclave"
+        applicationId = "dev.conclavehub"
         minSdk = 29 // Android 10, no Google services
         targetSdk = 37
         versionCode = 2
@@ -18,13 +18,13 @@ android {
     }
 
     signingConfigs {
-        val ksPath = System.getenv("CONCLAVE_KEYSTORE_PATH")
+        val ksPath = System.getenv("CONCLAVEHUB_KEYSTORE_PATH")
         if (!ksPath.isNullOrBlank()) {
             create("release") {
                 storeFile = file(ksPath)
-                storePassword = System.getenv("CONCLAVE_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("CONCLAVE_KEY_ALIAS")
-                keyPassword = System.getenv("CONCLAVE_KEY_PASSWORD")
+                storePassword = System.getenv("CONCLAVEHUB_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("CONCLAVEHUB_KEY_ALIAS")
+                keyPassword = System.getenv("CONCLAVEHUB_KEY_PASSWORD")
             }
         }
     }
@@ -34,7 +34,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            // Uses release keystore when CONCLAVE_KEYSTORE_PATH is set (CI / Play Store), else debug key for local sideloading.
+            // Uses release keystore when CONCLAVEHUB_KEYSTORE_PATH is set (CI / Play Store), else debug key for local sideloading.
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }

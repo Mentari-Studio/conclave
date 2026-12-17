@@ -1,22 +1,22 @@
 /**
- * @fileoverview Long-lived device tokens for native clients (the Conclave Android app).
+ * @fileoverview Long-lived device tokens for native clients (the ConclaveHub Android app).
  *
  * A client signs in ONCE with the password (`POST /api/auth/device-tokens`) and gets an
  * opaque bearer token (`Authorization: Bearer cmdt_…`). Unlike the in-memory cookie
  * sessions, tokens survive a server restart: the server keeps only their SHA-256 in
- * conclave.db (kind `device-token`, 0600).
+ * conclavehub.db (kind `device-token`, 0600).
  *
  * - Expiry is FIXED at mint time (`DEVICE_TOKEN_TTL_MS`), never sliding, and a token can
  *   never mint another (the route refuses), so a stolen token dies on schedule.
  * - Single-user mode binds each token to the credential it was minted under
- *   (`configureDeviceTokenAuth`): changing `CONCLAVE_PASSWORD` invalidates every token.
+ *   (`configureDeviceTokenAuth`): changing `CONCLAVEHUB_PASSWORD` invalidates every token.
  * - Multi-user mode binds it to a username; `revokeUserSessions()` revokes those too, and
  *   the auth hook re-reads the user live (disabled/deleted users fail).
  * - A database that cannot be read fails CLOSED: no token verifies.
  */
 
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { listDocs, replaceDocs } from './agents/conclave-db.js';
+import { listDocs, replaceDocs } from './agents/conclavehub-db.js';
 import { DEVICE_TOKEN_TTL_MS, MAX_DEVICE_TOKENS } from './config/auth-config.js';
 
 export interface DeviceTokenRecord {
@@ -55,7 +55,7 @@ const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
  */
 export function configureDeviceTokenAuth(singleUserCredential: string | undefined): void {
   singleUserTag =
-    singleUserCredential === undefined ? undefined : sha256('conclave-device-token:' + singleUserCredential);
+    singleUserCredential === undefined ? undefined : sha256('conclavehub-device-token:' + singleUserCredential);
 }
 
 function isRecord(v: unknown): v is DeviceTokenRecord {

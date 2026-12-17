@@ -6,7 +6,7 @@
  * (builds its own DOM) so it needs no index.html surgery beyond the script tag
  * and button; integrates with the existing App Settings modal by injecting a
  * "Users" tab (admins in multi-user mode only). Live-refreshes on the SSE
- * admin:usersChanged event (wired in app.js → window.conclaveAdmin.onUsersChanged).
+ * admin:usersChanged event (wired in app.js → window.conclavehubAdmin.onUsersChanged).
  *
  * @dependency app.js (window.app), settings-ui.js (App Settings modal + tab switch)
  * @loadorder after settings-ui.js / ultracode-panel.js, before session-ui.js
@@ -387,7 +387,7 @@
       return;
     }
     apUsersCache = users;
-    const meName = (window.__conclaveUser || {}).username;
+    const meName = (window.__conclavehubUser || {}).username;
     const rows = users
       .map((u) => {
         const st = u.stats || {};
@@ -526,7 +526,7 @@
   }
 
   function openAdminPanel() {
-    const me = window.__conclaveUser || {};
+    const me = window.__conclavehubUser || {};
     if (!me.multiUser || me.role !== 'admin') return;
     const el = buildAdminPanel();
     el.querySelector('#apIdentity').textContent = `signed in as ${me.username} (admin)`;
@@ -551,10 +551,10 @@
     } catch {
       /* server may be pre-auth */
     }
-    window.__conclaveUser = me || { username: 'admin', role: 'admin', multiUser: false };
-    document.dispatchEvent(new CustomEvent('conclave:me', { detail: window.__conclaveUser }));
-    if (window.__conclaveUser.mustChangePassword) openChangePassword(true);
-    if (window.__conclaveUser.multiUser && window.__conclaveUser.role === 'admin') {
+    window.__conclavehubUser = me || { username: 'admin', role: 'admin', multiUser: false };
+    document.dispatchEvent(new CustomEvent('conclavehub:me', { detail: window.__conclavehubUser }));
+    if (window.__conclavehubUser.mustChangePassword) openChangePassword(true);
+    if (window.__conclavehubUser.multiUser && window.__conclavehubUser.role === 'admin') {
       injectUsersTab();
       // Reveal the big header Admin Panel button (template ships it hidden).
       const btn = document.getElementById('adminPanelBtn');
@@ -568,5 +568,5 @@
     boot();
   }
 
-  window.conclaveAdmin = { openChangePassword, renderUsers, openAdminPanel, onUsersChanged };
+  window.conclavehubAdmin = { openChangePassword, renderUsers, openAdminPanel, onUsersChanged };
 })();

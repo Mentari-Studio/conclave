@@ -4,7 +4,7 @@ import Fastify from 'fastify';
 import fs from 'node:fs/promises';
 import { join } from 'node:path';
 import { agentsRoot, createAgent, recordAgentSession } from '../src/agents/agent-store.js';
-import { resetConclaveDbForTests } from '../src/agents/conclave-db.js';
+import { resetConclaveHubDbForTests } from '../src/agents/conclavehub-db.js';
 import {
   touchesSensitive,
   isAllowedChoice,
@@ -22,7 +22,7 @@ const local = { cli: 'opencode', endpoint: 'llama', model: 'qwen' };
 beforeEach(async () => {
   await fs.rm(agentsRoot(), { recursive: true, force: true });
   await fs.rm(dataPath('linked-cases.json'), { force: true });
-  resetConclaveDbForTests();
+  resetConclaveHubDbForTests();
   await fs.mkdir(getDataDir(), { recursive: true });
   await fs.writeFile(
     dataPath('custom-model-hosts.json'),
@@ -87,7 +87,7 @@ describe('what may leave', () => {
     await recordAgentSession('s-ward', { agentId: 'rae', startedAt: 1, mode: 'opencode', caseName: 'ward' });
     await recordAgentSession('s-open', { agentId: 'rae', startedAt: 1, mode: 'opencode', caseName: 'open' });
     const call = (session: string, url: string, payload: object) =>
-      app.inject({ method: 'POST', url, headers: { 'x-conclave-parent-session': session }, payload });
+      app.inject({ method: 'POST', url, headers: { 'x-conclavehub-parent-session': session }, payload });
     const mem = (s: string, target: string) =>
       call(s, '/api/agents/self/memory', { target, op: 'add', text: `note ${target}` });
     expect((await mem('s-ward', 'memory')).statusCode).toBe(403);

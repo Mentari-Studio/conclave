@@ -1,8 +1,8 @@
 /**
  * CRUD + capability behaviour for /api/webviews.
  *
- * Uses app.inject() (no port) against a temp CONCLAVE_DATA_DIR, so nothing touches
- * the developer's real ~/.conclave/webviews.json.
+ * Uses app.inject() (no port) against a temp CONCLAVEHUB_DATA_DIR, so nothing touches
+ * the developer's real ~/.conclavehub/webviews.json.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -48,11 +48,11 @@ const webviewCreated = vi.fn(async () => {});
 const webviewDeleted = vi.fn(async () => {});
 
 beforeEach(async () => {
-  tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'conclave-webviews-'));
-  savedDataDir = process.env.CONCLAVE_DATA_DIR;
-  savedMultiUser = process.env.CONCLAVE_MULTIUSER;
-  process.env.CONCLAVE_DATA_DIR = tmpDir;
-  delete process.env.CONCLAVE_MULTIUSER;
+  tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'conclavehub-webviews-'));
+  savedDataDir = process.env.CONCLAVEHUB_DATA_DIR;
+  savedMultiUser = process.env.CONCLAVEHUB_MULTIUSER;
+  process.env.CONCLAVEHUB_DATA_DIR = tmpDir;
+  delete process.env.CONCLAVEHUB_MULTIUSER;
   currentUser = undefined;
   broadcasts.length = 0;
   webviewCreated.mockClear();
@@ -77,10 +77,10 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await app.close();
-  if (savedDataDir === undefined) delete process.env.CONCLAVE_DATA_DIR;
-  else process.env.CONCLAVE_DATA_DIR = savedDataDir;
-  if (savedMultiUser === undefined) delete process.env.CONCLAVE_MULTIUSER;
-  else process.env.CONCLAVE_MULTIUSER = savedMultiUser;
+  if (savedDataDir === undefined) delete process.env.CONCLAVEHUB_DATA_DIR;
+  else process.env.CONCLAVEHUB_DATA_DIR = savedDataDir;
+  if (savedMultiUser === undefined) delete process.env.CONCLAVEHUB_MULTIUSER;
+  else process.env.CONCLAVEHUB_MULTIUSER = savedMultiUser;
   await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
 });
 
@@ -375,16 +375,16 @@ describe('proxy route: WebSocket cookie forwarding', () => {
     });
   }
 
-  it('forwards only the dashboard cookie, never the Conclave session cookie', async () => {
-    await connectThroughProxy('conclave_session=SECRET; theme=dark');
+  it('forwards only the dashboard cookie, never the ConclaveHub session cookie', async () => {
+    await connectThroughProxy('conclavehub_session=SECRET; theme=dark');
 
     const headers = await within(upgradeHeaders);
     expect(headers.cookie).toBe('theme=dark');
-    expect(headers.cookie).not.toContain('conclave_session');
+    expect(headers.cookie).not.toContain('conclavehub_session');
   });
 
-  it('sends no cookie header when the browser only has the Conclave session cookie', async () => {
-    await connectThroughProxy('conclave_session=SECRET');
+  it('sends no cookie header when the browser only has the ConclaveHub session cookie', async () => {
+    await connectThroughProxy('conclavehub_session=SECRET');
 
     const headers = await within(upgradeHeaders);
     expect(headers.cookie).toBeUndefined();
@@ -491,13 +491,13 @@ describe('managed DeepSeek web cookie', () => {
   // server is started with no starter, so comparing that stale owner would leave
   // the tab on dsh's 401 for good.
   it('presents it in single-user mode to a managed tab created under multi-user mode', async () => {
-    process.env.CONCLAVE_MULTIUSER = '1';
+    process.env.CONCLAVEHUB_MULTIUSER = '1';
     currentUser = { username: 'carol', role: 'user' };
     await writeUsersFixture([{ username: 'carol', role: 'user', canBypassPermissions: true }]);
     const upstream = await startUpstream();
     const cap = await openManaged(`http://127.0.0.1:${upstream.port}/`);
 
-    delete process.env.CONCLAVE_MULTIUSER;
+    delete process.env.CONCLAVEHUB_MULTIUSER;
     currentUser = undefined;
     mintCookieOn(upstream.port, undefined);
     expect((await getThrough(cap)).statusCode).toBe(200);
@@ -543,13 +543,13 @@ describe('managed DeepSeek web cookie', () => {
     await app.listen({ port: 0, host: '127.0.0.1' });
     const { port } = app.server.address() as AddressInfo;
     const client = new WebSocket(`ws://127.0.0.1:${port}/webview/${cap}/ws`, {
-      headers: { cookie: 'conclave_session=SECRET; dsh-ui=dark' },
+      headers: { cookie: 'conclavehub_session=SECRET; dsh-ui=dark' },
     });
     await once(client, 'open');
     await waitUntil(() => upstream.cookies.length > 0);
 
     // The credential leads so a stale browser copy cannot win, other dashboard
-    // cookies survive, and Conclave's own session cookie never goes upstream.
+    // cookies survive, and ConclaveHub's own session cookie never goes upstream.
     expect(upstream.cookies).toEqual([`${COOKIE}; dsh-ui=dark`]);
     client.close();
   });

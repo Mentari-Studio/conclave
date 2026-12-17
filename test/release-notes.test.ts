@@ -13,7 +13,7 @@ const hasChangelog = existsSync(resolve(root, 'CHANGELOG.md'));
 const realChangelog = hasChangelog ? readFileSync(resolve(root, 'CHANGELOG.md'), 'utf8') : '';
 
 /** A release the way changesets writes it: one hashed bullet, the rest nested under it. */
-const CHANGELOG = `# conclave
+const CHANGELOG = `# conclavehub
 
 ## 2.1.0
 
@@ -96,7 +96,7 @@ describe('release notes', () => {
 
   it('links the comparison with the previous release, and only when there is one', () => {
     expect(previousVersion(CHANGELOG, '2.1.0')).toBe('2.0.0');
-    expect(notes('2.1.0')).toContain('compare/conclave@2.0.0...conclave@2.1.0');
+    expect(notes('2.1.0')).toContain('compare/conclavehub@2.0.0...conclavehub@2.1.0');
     expect(previousVersion(CHANGELOG, '1.9.0')).toBeNull();
     expect(notes('1.9.0')).not.toContain('Full Changelog');
   });
@@ -238,7 +238,7 @@ describe.skipIf(!existsSync(releaseYml))('Release workflow', () => {
   const workflow = existsSync(releaseYml) ? readFileSync(releaseYml, 'utf8') : '';
 
   it('titles the release after the product and keeps the tag the updater parses', () => {
-    expect(workflow).toContain('-f name="Conclave ${VERSION}"');
+    expect(workflow).toContain('-f name="ConclaveHub ${VERSION}"');
     expect(workflow).toContain('-f tag_name="$NEW_TAG"');
   });
 

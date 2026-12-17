@@ -81,7 +81,7 @@ async function fetchOnce(start: URL): Promise<LinkPreview | null> {
     const res = await webviewFetch(url, {
       redirect: 'manual',
       signal: AbortSignal.timeout(TIMEOUT_MS),
-      headers: { accept: 'text/html', 'user-agent': 'ConclaveLinkPreview/1.0' },
+      headers: { accept: 'text/html', 'user-agent': 'ConclaveHubLinkPreview/1.0' },
     });
     if (res.status >= 300 && res.status < 400) {
       await res.body?.cancel();

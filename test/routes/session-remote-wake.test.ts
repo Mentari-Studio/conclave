@@ -69,7 +69,7 @@ const remoteSession: SessionRemote = {
   label: 'Hufflepuff',
   host: '192.168.50.137',
   username: 'j',
-  remotePath: '/home/j/conclave-pi-test',
+  remotePath: '/home/j/conclavehub-pi-test',
   wakeCommand: '/home/joe/bin/whuff',
 };
 

@@ -21,7 +21,7 @@ export interface VerifyRunResult {
   durationMs: number;
 }
 
-/** Reads `verify: <command>` from the case's project memory, falling back to `conclave.yaml`. */
+/** Reads `verify: <command>` from the case's project memory, falling back to `conclavehub.yaml`. */
 export async function resolveVerifyRecipe(caseName?: string): Promise<string | undefined> {
   if (!caseName) return undefined;
   const mem = await readMemory('project', undefined, caseName).catch(() => undefined);

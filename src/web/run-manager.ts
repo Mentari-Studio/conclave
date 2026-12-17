@@ -2,13 +2,13 @@
  * @fileoverview Dev servers a workspace runs for its Preview (`npm run dev`, a custom command).
  *
  * Owner decision (2026-12-17): a run config stores only a folder and a command; it runs on the machine
- * that holds the workspace's files (this Conclave), only when the user presses Run, never by itself
+ * that holds the workspace's files (this ConclaveHub), only when the user presses Run, never by itself
  * and never at an agent's request (the routes refuse agent callers). The server stays on loopback; the
  * browser reaches it through the web-tab proxy, sandboxed.
  *
  * Processes are children of this server, in their own process group so Stop ends the whole tree
  * (`npm` → `vite` → esbuild). shortcut: a server restart ends them (no tmux session); move them into
- * tmux if dev servers must outlive a Conclave restart.
+ * tmux if dev servers must outlive a ConclaveHub restart.
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -105,12 +105,12 @@ export async function startRun(key: string, command: string, cwd: string, port?:
   runs.set(key, run);
   child.stdout?.setEncoding('utf8').on('data', (d: string) => append(run, d));
   child.stderr?.setEncoding('utf8').on('data', (d: string) => append(run, d));
-  child.on('error', (err) => append(run, `\n[conclave] ${err.message}\n`));
+  child.on('error', (err) => append(run, `\n[conclavehub] ${err.message}\n`));
   child.on('exit', (code, signal) => {
     if (run.partial) append(run, '\n');
     run.status.state = 'exited';
     run.status.exitCode = code;
-    run.status.lines.push(`[conclave] exited ${signal ? `(${signal})` : `with code ${code}`}`);
+    run.status.lines.push(`[conclavehub] exited ${signal ? `(${signal})` : `with code ${code}`}`);
   });
   return runStatus(key);
 }

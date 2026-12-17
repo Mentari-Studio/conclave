@@ -1,11 +1,11 @@
 /**
- * @fileoverview `conclave acp`: Agent Client Protocol (ACP) JSON-RPC 2.0 stdio server.
+ * @fileoverview `conclavehub acp`: Agent Client Protocol (ACP) JSON-RPC 2.0 stdio server.
  *
- * Lets ACP-compatible editors (VS Code, Zed, JetBrains, Neovim) connect directly to Conclave's
+ * Lets ACP-compatible editors (VS Code, Zed, JetBrains, Neovim) connect directly to ConclaveHub's
  * persistent agents, memory, skills, and workspaces over stdio JSON-RPC 2.0:
  *   - `initialize`      — handshake & capabilities
- *   - `agents/list`     — discover Conclave agents
- *   - `session/new`     — bind an ACP session to a Conclave agent + working directory
+ *   - `agents/list`     — discover ConclaveHub agents
+ *   - `session/new`     — bind an ACP session to a ConclaveHub agent + working directory
  *   - `session/prompt`  — dispatch a prompt to the agent session, wait for completion, stream updates
  *   - `session/cancel`  — interrupt an in-flight agent turn
  *   - `shutdown`        — clean close
@@ -13,7 +13,7 @@
 import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
 import { httpRequest, type AgentContext, type ApiRequest } from './cli-agent.js';
-import { credentialsFrom, readConclaveEnvFile } from './conclave-credentials.js';
+import { credentialsFrom, readConclaveHubEnvFile } from './conclavehub-credentials.js';
 import { getErrorMessage } from './types.js';
 
 export interface AcpConfig {
@@ -24,7 +24,7 @@ export interface AcpConfig {
 
 interface AcpSession {
   id: string;
-  conclaveSessionId?: string;
+  conclavehubSessionId?: string;
   agentId?: string;
   cwd: string;
 }
@@ -46,8 +46,8 @@ export function createAcpServer(opts: {
   const request = opts.request ?? httpRequest;
   const sessions = new Map<string, AcpSession>();
   const inflight = new Map<string, AbortController>();
-  const auth = credentialsFrom(process.env, readConclaveEnvFile());
-  const apiUrl = (opts.config.apiUrl || process.env.CONCLAVE_API_URL || '').replace(/\/+$/, '');
+  const auth = credentialsFrom(process.env, readConclaveHubEnvFile());
+  const apiUrl = (opts.config.apiUrl || process.env.CONCLAVEHUB_API_URL || '').replace(/\/+$/, '');
 
   const sendResult = (id: string | number | null, result: unknown) => {
     opts.write({ jsonrpc: '2.0', id, result });
@@ -65,7 +65,7 @@ export function createAcpServer(opts: {
     body?: Record<string, unknown>,
     signal?: AbortSignal
   ) {
-    if (!apiUrl) throw new Error('CONCLAVE_API_URL or --url is required for conclave acp');
+    if (!apiUrl) throw new Error('CONCLAVEHUB_API_URL or --url is required for conclavehub acp');
     const ctx: AgentContext = { apiUrl, auth, selfId: '' };
     return request(ctx, { method, path, body, signal });
   }
@@ -81,11 +81,11 @@ export function createAcpServer(opts: {
       case 'initialize': {
         sendResult(id, {
           protocolVersion: 1,
-          agentInfo: { name: 'conclave', version: opts.config.version },
+          agentInfo: { name: 'conclavehub', version: opts.config.version },
           agentCapabilities: {
             loadSession: false,
             promptCapabilities: { image: false, audio: false, embeddedContext: true },
-            conclave: { multiAgent: true, memory: true, skills: true, worktrees: true },
+            conclavehub: { multiAgent: true, memory: true, skills: true, worktrees: true },
           },
         });
         return;
@@ -140,7 +140,7 @@ export function createAcpServer(opts: {
         const controller = new AbortController();
         inflight.set(sessionId, controller);
         try {
-          if (!session.conclaveSessionId) {
+          if (!session.conclavehubSessionId) {
             const startRes = await api(
               'POST',
               '/api/sessions',
@@ -156,7 +156,7 @@ export function createAcpServer(opts: {
               (started.session as { id?: string } | undefined)?.id ??
               (typeof started.id === 'string' ? started.id : undefined);
             if (!createdId) {
-              sendError(id, -32000, `Failed to start Conclave session (HTTP ${startRes.status})`);
+              sendError(id, -32000, `Failed to start ConclaveHub session (HTTP ${startRes.status})`);
               return;
             }
             const bootRes = await api(
@@ -166,28 +166,28 @@ export function createAcpServer(opts: {
               controller.signal
             );
             if (bootRes.status < 200 || bootRes.status >= 300) {
-              sendError(id, -32000, `Failed to boot Conclave session PTY (HTTP ${bootRes.status})`);
+              sendError(id, -32000, `Failed to boot ConclaveHub session PTY (HTTP ${bootRes.status})`);
               return;
             }
-            session.conclaveSessionId = createdId;
+            session.conclavehubSessionId = createdId;
           }
 
           await api(
             'POST',
-            `/api/sessions/${encodeURIComponent(session.conclaveSessionId)}/input`,
+            `/api/sessions/${encodeURIComponent(session.conclavehubSessionId)}/input`,
             { input: `${promptText}\r` },
             controller.signal
           );
 
           const waitRes = await api(
             'GET',
-            `/api/sessions/${encodeURIComponent(session.conclaveSessionId)}/wait?timeout=45000&fresh=1`,
+            `/api/sessions/${encodeURIComponent(session.conclavehubSessionId)}/wait?timeout=45000&fresh=1`,
             undefined,
             controller.signal
           );
           const lastRes = await api(
             'GET',
-            `/api/sessions/${encodeURIComponent(session.conclaveSessionId)}/last-response`,
+            `/api/sessions/${encodeURIComponent(session.conclavehubSessionId)}/last-response`,
             undefined,
             controller.signal
           ).catch(() => ({ status: 0, json: undefined, text: '' }));
@@ -201,7 +201,7 @@ export function createAcpServer(opts: {
           if (!rawText) {
             const outRes = await api(
               'GET',
-              `/api/sessions/${encodeURIComponent(session.conclaveSessionId)}/terminal?tail=4000`,
+              `/api/sessions/${encodeURIComponent(session.conclavehubSessionId)}/terminal?tail=4000`,
               undefined,
               controller.signal
             );
@@ -231,7 +231,7 @@ export function createAcpServer(opts: {
           if (controller.signal.aborted) {
             sendResult(id, { stopReason: 'cancelled' });
           } else {
-            log(`conclave acp: prompt failed: ${getErrorMessage(err)}`);
+            log(`conclavehub acp: prompt failed: ${getErrorMessage(err)}`);
             sendError(id, -32000, getErrorMessage(err));
           }
         } finally {
@@ -244,8 +244,8 @@ export function createAcpServer(opts: {
         const sessionId = typeof params.sessionId === 'string' ? params.sessionId : '';
         inflight.get(sessionId)?.abort();
         const session = sessions.get(sessionId);
-        if (session?.conclaveSessionId) {
-          await api('POST', `/api/sessions/${encodeURIComponent(session.conclaveSessionId)}/input`, {
+        if (session?.conclavehubSessionId) {
+          await api('POST', `/api/sessions/${encodeURIComponent(session.conclavehubSessionId)}/input`, {
             input: '\x1b',
           }).catch(() => {});
         }
@@ -300,10 +300,10 @@ export async function runAcpStdio(
     write: (msg) => io.stdout.write(`${JSON.stringify(msg)}\n`),
     log,
   });
-  log(`conclave acp ${config.version} listening on stdio`);
+  log(`conclavehub acp ${config.version} listening on stdio`);
   const lines = createInterface({ input: io.stdin, crlfDelay: Infinity });
   lines.on('line', (line) => {
-    void server.handleLine(line).catch((err: unknown) => log(`conclave acp: ${getErrorMessage(err)}`));
+    void server.handleLine(line).catch((err: unknown) => log(`conclavehub acp: ${getErrorMessage(err)}`));
   });
   await new Promise<void>((resolve) => lines.on('close', () => resolve()));
   server.close();

@@ -38,9 +38,9 @@ function element() {
 }
 
 function loadPanel() {
-  const ConclaveApp = function ConclaveApp(this: unknown) {} as unknown as new () => Record<string, any>;
+  const ConclaveHubApp = function ConclaveHubApp(this: unknown) {} as unknown as new () => Record<string, any>;
   const context = vm.createContext({
-    ConclaveApp,
+    ConclaveHubApp,
     console,
     localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
     escapeHtml: (s: string) => String(s),
@@ -49,7 +49,7 @@ function loadPanel() {
     setTimeout,
     clearTimeout,
     fetch: undefined as unknown,
-    ConclaveBase: { url: (p: string) => p },
+    ConclaveHubBase: { url: (p: string) => p },
   });
   vm.runInContext(panelsJs, context, { filename: 'panels-ui.js' });
 
@@ -67,7 +67,7 @@ function loadPanel() {
   const elements = Object.fromEntries(ids.map((id) => [id, element()]));
   elements.fileBrowserPanel.classList.toggle('visible', true);
 
-  const app = new ConclaveApp();
+  const app = new ConclaveHubApp();
   app.$ = (id: string) => elements[id] ?? null;
   app.activeSessionId = 'sess-1';
   app.fileBrowserData = null;

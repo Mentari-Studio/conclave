@@ -172,7 +172,7 @@ describe('session attachment history', () => {
         remotePath: '/Users/remote/project',
       })
     ).toBe('/tmp');
-    expect(resolveMuxAttachCwd('/opt/projects/Conclave')).toBe('/opt/projects/Conclave');
+    expect(resolveMuxAttachCwd('/opt/projects/ConclaveHub')).toBe('/opt/projects/ConclaveHub');
   });
 
   it('round-trips remote metadata through the Session constructor (restart-recovery contract)', () => {

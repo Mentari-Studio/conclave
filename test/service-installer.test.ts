@@ -1,5 +1,5 @@
 /**
- * Unit tests for the unit-file builders behind `conclave service install`
+ * Unit tests for the unit-file builders behind `conclavehub service install`
  * (issue #231). These are the parts that must be right without launchctl or
  * systemctl in the loop: PATH construction, escaping, and the file contents.
  */
@@ -20,13 +20,13 @@ import {
 function plan(overrides: Partial<ServicePlan> = {}): ServicePlan {
   return {
     kind: 'systemd',
-    name: 'conclave-web.service',
+    name: 'conclavehub-web.service',
     nodePath: '/usr/bin/node',
     execArgv: [],
-    scriptPath: '/home/u/.conclave/app/dist/index.js',
+    scriptPath: '/home/u/.conclavehub/app/dist/index.js',
     args: ['web', '--host', '127.0.0.1', '--port', '3000'],
     env: { PATH: '/usr/bin:/bin', HOME: '/home/u', LANG: 'en_US.UTF-8' },
-    logPath: '/home/u/.conclave/web.log',
+    logPath: '/home/u/.conclavehub/web.log',
     workingDir: '/home/u',
     ...overrides,
   };
@@ -85,7 +85,7 @@ describe('buildServiceEnv', () => {
 
   it('does not carry a password into the unit file', () => {
     const env = buildServiceEnv('/usr/bin', '/usr/bin', '/home/u');
-    expect(Object.keys(env)).not.toContain('CONCLAVE_PASSWORD');
+    expect(Object.keys(env)).not.toContain('CONCLAVEHUB_PASSWORD');
   });
 });
 
@@ -103,20 +103,20 @@ describe('escaping', () => {
 
 describe('buildLaunchAgentPlist', () => {
   it('writes the label, the full command and the log paths', () => {
-    const xml = buildLaunchAgentPlist(plan({ kind: 'launchd', name: 'com.conclave.web' }));
-    expect(xml).toContain('<string>com.conclave.web</string>');
+    const xml = buildLaunchAgentPlist(plan({ kind: 'launchd', name: 'com.conclavehub.web' }));
+    expect(xml).toContain('<string>com.conclavehub.web</string>');
     expect(xml).toContain('<string>/usr/bin/node</string>');
-    expect(xml).toContain('<string>/home/u/.conclave/app/dist/index.js</string>');
+    expect(xml).toContain('<string>/home/u/.conclavehub/app/dist/index.js</string>');
     expect(xml).toContain('<string>web</string>');
-    expect(xml).toContain('<string>/home/u/.conclave/web.log</string>');
+    expect(xml).toContain('<string>/home/u/.conclavehub/web.log</string>');
   });
 
   it('keeps the argument order: node, script, then the web args', () => {
-    const xml = buildLaunchAgentPlist(plan({ kind: 'launchd', name: 'com.conclave.web' }));
+    const xml = buildLaunchAgentPlist(plan({ kind: 'launchd', name: 'com.conclavehub.web' }));
     // Match whole <string> elements: the label itself contains the word "web".
     const order = [
       '<string>/usr/bin/node</string>',
-      '<string>/home/u/.conclave/app/dist/index.js</string>',
+      '<string>/home/u/.conclavehub/app/dist/index.js</string>',
       '<string>web</string>',
       '<string>--port</string>',
     ].map((s) => xml.indexOf(s));
@@ -146,7 +146,7 @@ describe('buildLaunchAgentPlist', () => {
 describe('buildSystemdUnit', () => {
   it('builds ExecStart from node, script and args', () => {
     expect(buildSystemdUnit(plan())).toContain(
-      'ExecStart=/usr/bin/node /home/u/.conclave/app/dist/index.js web --host 127.0.0.1 --port 3000'
+      'ExecStart=/usr/bin/node /home/u/.conclavehub/app/dist/index.js web --host 127.0.0.1 --port 3000'
     );
   });
 

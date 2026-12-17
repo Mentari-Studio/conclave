@@ -1,4 +1,4 @@
-/** Conclave chat store: channels and DMs, threads, mentions, redaction, paging, private files. */
+/** ConclaveHub chat store: channels and DMs, threads, mentions, redaction, paging, private files. */
 import { describe, it, expect, beforeEach } from 'vitest';
 import fs from 'node:fs/promises';
 import { dataPath } from '../src/config/instance.js';
@@ -36,15 +36,15 @@ import {
   replaceShortcodes,
   shortcodeQuery,
   withTone,
-} from '../src/web/public/conclave/emoji.js';
+} from '../src/web/public/conclavehub/emoji.js';
 // @ts-expect-error plain browser module
 import {
   BROAD_MENTIONS as PAGE_BROAD,
   REACTIONS as PAGE_REACTIONS,
   hasBroadMention as pageHasBroad,
   mentionsMe,
-} from '../src/web/public/conclave/chat-text.js';
-import { resetConclaveDbForTests } from '../src/agents/conclave-db.js';
+} from '../src/web/public/conclavehub/chat-text.js';
+import { resetConclaveHubDbForTests } from '../src/agents/conclavehub-db.js';
 import {
   markChannelRead,
   markChannelUnread,
@@ -71,7 +71,7 @@ let ws: Workspace;
 
 beforeEach(async () => {
   await fs.rm(agentsRoot(), { recursive: true, force: true });
-  resetConclaveDbForTests();
+  resetConclaveHubDbForTests();
   await createAgent({ id: 'mira', name: 'Mira' });
   await createAgent({ id: 'coder', name: 'Coder' });
   ws = await createWorkspace({ name: 'Shop', caseName: 'shop', lead: 'mira', agents: ['coder'] });
@@ -134,7 +134,7 @@ describe('chat store', () => {
 
   it('keeps the database private and history whole', async () => {
     for (let i = 0; i < 260; i++) await appendMessage(ws, { channel: 'general', author: human, text: `n${i}` }, i + 1);
-    expect((await fs.stat(dataPath('conclave.db'))).mode & 0o077).toBe(0);
+    expect((await fs.stat(dataPath('conclavehub.db'))).mode & 0o077).toBe(0);
     const first = await readChannel(ws.id, 'general', { before: 2, limit: 5 });
     expect(first.messages.map((m) => m.text)).toEqual(['n0']);
   });

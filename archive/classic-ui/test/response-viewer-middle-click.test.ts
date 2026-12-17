@@ -1,6 +1,6 @@
 /**
  * @fileoverview A middle click on a placeholder link in rendered markdown
- * (`ConclaveApp._bindResponseViewerInteractions`).
+ * (`ConclaveHubApp._bindResponseViewerInteractions`).
  *
  * File-path links (`a.rv-path`) and in-document links carry `href="#"` /
  * `href="#frag"`: placeholders the click delegate resolves itself. A middle
@@ -45,7 +45,7 @@ type App = {
   _bindResponseViewerInteractions(body: Element): void;
 };
 
-function loadConclaveAppClass(): { prototype: App } {
+function loadConclaveHubAppClass(): { prototype: App } {
   const context = vm.createContext({
     console,
     performance,
@@ -59,23 +59,23 @@ function loadConclaveAppClass(): { prototype: App } {
     document,
     NodeFilter: win.NodeFilter,
     localStorage: { length: 0, key: vi.fn(), getItem: vi.fn(), setItem: vi.fn(), removeItem: vi.fn() },
-    // The real window, so constants.js publishes ConclaveMarkdownAnchors where the delegate reads it.
+    // The real window, so constants.js publishes ConclaveHubMarkdownAnchors where the delegate reads it.
     window: win,
     MobileDetection: {},
   });
   vm.runInContext(
-    `${publicFile('constants.js')}\n${publicFile('app.js')}\n${publicFile('terminal-ui.js')}\nglobalThis.__ConclaveApp = ConclaveApp;`,
+    `${publicFile('constants.js')}\n${publicFile('app.js')}\n${publicFile('terminal-ui.js')}\nglobalThis.__ConclaveHubApp = ConclaveHubApp;`,
     context
   );
-  return (context as unknown as { __ConclaveApp: { prototype: App } }).__ConclaveApp;
+  return (context as unknown as { __ConclaveHubApp: { prototype: App } }).__ConclaveHubApp;
 }
 
-const ConclaveApp = loadConclaveAppClass();
+const ConclaveHubApp = loadConclaveHubAppClass();
 
 let app: App;
 
 beforeEach(() => {
-  app = Object.create(ConclaveApp.prototype) as App;
+  app = Object.create(ConclaveHubApp.prototype) as App;
   app.activeSessionId = 'sess-1';
   app.sessions = new Map([
     ['sess-1', { workingDir: '/home/me/proj' }],

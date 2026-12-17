@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
- * Unified Conclave setup helper for non-Docker (native) and Docker deployments.
+ * Unified ConclaveHub setup helper for non-Docker (native) and Docker deployments.
  * Usage:
  *   node scripts/setup.mjs           # Native setup: check deps, install, rebuild node-pty, build
  *   node scripts/setup.mjs --check   # Check prerequisites only
- *   node scripts/setup.mjs --docker  # Delegate to docker/Start-Conclave.sh
+ *   node scripts/setup.mjs --docker  # Delegate to docker/Start-ConclaveHub.sh
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -27,9 +27,9 @@ function runStep(label, cmd, cmdArgs) {
 }
 
 if (useDocker) {
-  const script = join(root, 'docker', 'Start-Conclave.sh');
+  const script = join(root, 'docker', 'Start-ConclaveHub.sh');
   if (!existsSync(script)) {
-    console.error('Missing docker/Start-Conclave.sh');
+    console.error('Missing docker/Start-ConclaveHub.sh');
     process.exit(1);
   }
   if (!hasCmd('docker')) {
@@ -62,6 +62,6 @@ runStep('Installing dependencies (without postinstall scripts)', 'npm', [
   '--ignore-scripts',
 ]);
 runStep('Building native node-pty', 'npm', ['rebuild', 'node-pty']);
-runStep('Building Conclave', 'npm', ['run', 'build']);
+runStep('Building ConclaveHub', 'npm', ['run', 'build']);
 
-console.log('\nSetup complete. Start Conclave with:\n  npm run web\n');
+console.log('\nSetup complete. Start ConclaveHub with:\n  npm run web\n');

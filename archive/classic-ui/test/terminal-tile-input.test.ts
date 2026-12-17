@@ -41,7 +41,7 @@ function loadContext() {
   const windowStub: Record<string, unknown> = {
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
-    ConclaveBase: { base: '' },
+    ConclaveHubBase: { base: '' },
     // The keyCode-229 controller defaults its timers to window's. Late-bound,
     // like the context's own, so vi.useFakeTimers() reaches it; without them
     // its create() throws into the tile's catch and every controller test
@@ -75,7 +75,7 @@ function loadContext() {
     Terminal: FakeTerminal,
     FitAddon: { FitAddon: FakeFit },
     fetch: (...args: unknown[]) => fetchMock(...args),
-    location: { protocol: 'http:', host: 'conclave.test' },
+    location: { protocol: 'http:', host: 'conclavehub.test' },
     document: { addEventListener: vi.fn(), documentElement: { dataset: {} } },
     localStorage: { length: 0, key: vi.fn(), getItem: vi.fn(), setItem: vi.fn(), removeItem: vi.fn() },
     window: windowStub,
@@ -88,17 +88,17 @@ function loadContext() {
   vm.runInContext(
     `${read('constants.js')}\n${read('terminal-keycode229-recovery.js')}\n${read('app.js')}\n` +
       `${read('terminal-ui.js')}\n${read('terminal-tile.js')}\n` +
-      'globalThis.__ConclaveApp = ConclaveApp;',
+      'globalThis.__ConclaveHubApp = ConclaveHubApp;',
     context
   );
   return {
-    ConclaveApp: (context as unknown as { __ConclaveApp: { prototype: object } }).__ConclaveApp,
+    ConclaveHubApp: (context as unknown as { __ConclaveHubApp: { prototype: object } }).__ConclaveHubApp,
     windowStub,
     context,
   };
 }
 
-const { ConclaveApp, windowStub, context } = loadContext();
+const { ConclaveHubApp, windowStub, context } = loadContext();
 
 type App = Record<string, unknown> & {
   _pendingDeliveries: Map<string, Array<{ seq: number; data: string }>>;
@@ -106,7 +106,7 @@ type App = Record<string, unknown> & {
 };
 
 function makeApp(): App {
-  const app = Object.create(ConclaveApp.prototype) as App;
+  const app = Object.create(ConclaveHubApp.prototype) as App;
   app._clientId = 'c-test';
   app._wsTabNonce = 'nonce-1';
   app._seqCounters = new Map();
@@ -164,7 +164,7 @@ afterEach(() => {
 
 beforeEach(() => {
   windowStub.__coarsePointer = true;
-  delete windowStub.ConclaveIosNativeInput;
+  delete windowStub.ConclaveHubIosNativeInput;
   delete context.KeyboardAccessoryBar;
   FakeTerminal.coreFactory = null;
   FakeFit.proposed = { cols: 80, rows: 24 };
@@ -293,7 +293,7 @@ describe('what xterm generates never enters the durable queue', () => {
     const app = makeApp();
     const { ws, term } = await connectTile(app);
     ws.open();
-    const input = windowStub.ConclaveTerminalInput as {
+    const input = windowStub.ConclaveHubTerminalInput as {
       shouldSuppressTerminalQueryResponse(data: string): boolean;
       isTerminalFocusOrMouseReport(data: string): boolean;
     };
@@ -1002,7 +1002,9 @@ describe('TerminalTile live-output flow control: a flood cannot pile up in xterm
       await settle();
     }
 
-    const { DROP_RECOVERY_MAX_ATTEMPTS } = windowStub.ConclaveDroppedOutput as { DROP_RECOVERY_MAX_ATTEMPTS: number };
+    const { DROP_RECOVERY_MAX_ATTEMPTS } = windowStub.ConclaveHubDroppedOutput as {
+      DROP_RECOVERY_MAX_ATTEMPTS: number;
+    };
     expect(fetchMock).toHaveBeenCalledTimes(DROP_RECOVERY_MAX_ATTEMPTS);
     expect(term.writes).not.toContain('held back');
     out(ws, 'flowing');
@@ -1279,8 +1281,8 @@ describe("TerminalTile wires the primary pane's soft-keyboard controller (#441, 
   it('control: without the controller, xterm alone duplicates the line exactly as the device did', async () => {
     vi.useFakeTimers();
     const helpers = withCompositionHelpers();
-    const saved = windowStub.ConclaveKeyCode229Recovery;
-    delete windowStub.ConclaveKeyCode229Recovery;
+    const saved = windowStub.ConclaveHubKeyCode229Recovery;
+    delete windowStub.ConclaveHubKeyCode229Recovery;
     try {
       const { tile, ws, term } = await connectTile(makeApp());
       expect((tile as ControllerTile)._keyCode229Recovery).toBeNull();
@@ -1296,7 +1298,7 @@ describe("TerminalTile wires the primary pane's soft-keyboard controller (#441, 
 
       expect(lineOf(ws.inputFrames())).toBe('testing the peompttesting the prompt rompt ');
     } finally {
-      windowStub.ConclaveKeyCode229Recovery = saved;
+      windowStub.ConclaveHubKeyCode229Recovery = saved;
     }
   });
 
@@ -1421,10 +1423,10 @@ describe('the controller can never break a tile', () => {
   };
   let saved: unknown;
   beforeEach(() => {
-    saved = windowStub.ConclaveKeyCode229Recovery;
+    saved = windowStub.ConclaveHubKeyCode229Recovery;
   });
   afterEach(() => {
-    windowStub.ConclaveKeyCode229Recovery = saved;
+    windowStub.ConclaveHubKeyCode229Recovery = saved;
   });
 
   const fakeController = (overrides: Partial<FakeController> = {}): FakeController => ({
@@ -1435,7 +1437,7 @@ describe('the controller can never break a tile', () => {
   });
 
   it('a create() that throws leaves the tile connected and typing', async () => {
-    windowStub.ConclaveKeyCode229Recovery = {
+    windowStub.ConclaveHubKeyCode229Recovery = {
       create: () => {
         throw new Error('broken');
       },
@@ -1455,7 +1457,7 @@ describe('the controller can never break a tile', () => {
         throw new Error('broken');
       }),
     });
-    windowStub.ConclaveKeyCode229Recovery = { create: () => controller };
+    windowStub.ConclaveHubKeyCode229Recovery = { create: () => controller };
     const { term } = await connectTile(makeApp());
 
     expect(term.keyHandler!({ type: 'keydown', key: '1', code: 'Digit1', altKey: true })).toBe(false);
@@ -1472,7 +1474,7 @@ describe('the controller can never break a tile', () => {
         throw new Error('broken');
       }),
     });
-    windowStub.ConclaveKeyCode229Recovery = { create: () => controller };
+    windowStub.ConclaveHubKeyCode229Recovery = { create: () => controller };
     const { tile, term } = await connectTile(makeApp());
     const dispose = vi.spyOn(term, 'dispose');
 
@@ -1485,7 +1487,7 @@ describe('the controller can never break a tile', () => {
 
   it('each tile gets its own controller on its own textarea, and destroys only its own', async () => {
     const made: Array<{ options: { textarea: unknown }; controller: FakeController }> = [];
-    windowStub.ConclaveKeyCode229Recovery = {
+    windowStub.ConclaveHubKeyCode229Recovery = {
       create: (options: { textarea: unknown }) => {
         const controller = fakeController();
         made.push({ options, controller });
@@ -1539,7 +1541,7 @@ describe('TerminalTile iOS native input ownership', () => {
       return owner;
     });
     const attachCaretMarker = vi.fn(() => dispose);
-    windowStub.ConclaveIosNativeInput = { isSupported: () => supported, create, attachCaretMarker };
+    windowStub.ConclaveHubIosNativeInput = { isSupported: () => supported, create, attachCaretMarker };
     return { owner, create, attachCaretMarker, dispose, send: (ops: string[]) => options.sendTransaction(ops) };
   };
 

@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { resetConclaveDbForTests } from '../src/agents/conclave-db.js';
+import { resetConclaveHubDbForTests } from '../src/agents/conclavehub-db.js';
 import { applyTaskEvent, createTask, runningWorkers } from '../src/agents/task-store.js';
 
-beforeEach(() => resetConclaveDbForTests());
+beforeEach(() => resetConclaveHubDbForTests());
 
 describe('runningWorkers', () => {
   it('lists the worker sessions of running tasks in one case only', async () => {

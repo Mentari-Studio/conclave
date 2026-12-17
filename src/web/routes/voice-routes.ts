@@ -89,8 +89,8 @@ export function registerVoiceRoutes(app: FastifyInstance, ctx: ConfigPort, getHo
     try {
       const st = await resolveVoiceStatus(await ctx.getClaudeVoiceEnabled());
       const ttsConfigured = Boolean(
-        process.env.CONCLAVE_TTS_URL?.trim() ||
-        process.env.CONCLAVE_TTS_API_KEY?.trim() ||
+        process.env.CONCLAVEHUB_TTS_URL?.trim() ||
+        process.env.CONCLAVEHUB_TTS_API_KEY?.trim() ||
         process.env.OPENAI_API_KEY?.trim()
       );
       return { success: true, data: { ...st, ttsConfigured } };
@@ -106,13 +106,13 @@ export function registerVoiceRoutes(app: FastifyInstance, ctx: ConfigPort, getHo
       reply.code(400);
       return createErrorResponse(ApiErrorCode.INVALID_INPUT, 'text is required');
     }
-    const ttsUrl = process.env.CONCLAVE_TTS_URL?.trim() || 'https://api.openai.com/v1/audio/speech';
-    const apiKey = process.env.CONCLAVE_TTS_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim() || '';
-    if (!process.env.CONCLAVE_TTS_URL?.trim() && !apiKey) {
+    const ttsUrl = process.env.CONCLAVEHUB_TTS_URL?.trim() || 'https://api.openai.com/v1/audio/speech';
+    const apiKey = process.env.CONCLAVEHUB_TTS_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim() || '';
+    if (!process.env.CONCLAVEHUB_TTS_URL?.trim() && !apiKey) {
       return reply.code(503).send({
         ok: false,
         fallback: 'browser',
-        error: 'No server TTS provider configured (set OPENAI_API_KEY or CONCLAVE_TTS_URL)',
+        error: 'No server TTS provider configured (set OPENAI_API_KEY or CONCLAVEHUB_TTS_URL)',
       });
     }
     try {
@@ -123,8 +123,8 @@ export function registerVoiceRoutes(app: FastifyInstance, ctx: ConfigPort, getHo
           ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
         },
         body: JSON.stringify({
-          model: req.body?.model?.trim() || process.env.CONCLAVE_TTS_MODEL?.trim() || 'gpt-4o-mini-tts',
-          voice: req.body?.voice?.trim() || process.env.CONCLAVE_TTS_VOICE?.trim() || 'alloy',
+          model: req.body?.model?.trim() || process.env.CONCLAVEHUB_TTS_MODEL?.trim() || 'gpt-4o-mini-tts',
+          voice: req.body?.voice?.trim() || process.env.CONCLAVEHUB_TTS_VOICE?.trim() || 'alloy',
           input: text.slice(0, 4000),
           response_format: 'mp3',
         }),
@@ -152,7 +152,7 @@ export function registerVoiceRoutes(app: FastifyInstance, ctx: ConfigPort, getHo
     { websocket: true },
     async (socket: WebSocket, req) => {
       // Cross-site upgrade guard first: this socket spends the operator's Claude
-      // subscription, so it must be reachable only from Conclave's own origin.
+      // subscription, so it must be reachable only from ConclaveHub's own origin.
       const policy = getHostPolicy();
       if (!isAllowedRequestHost(req.headers.host, policy) || !isAllowedRequestOrigin(req.headers.origin, policy)) {
         socket.close(4003, 'Forbidden');

@@ -1,7 +1,7 @@
 /**
  * Free cloud tiers (OpenRouter, Groq, Google Gemini, NVIDIA Build, OpenCode Zen):
  * - Single provider table + endpoint discovery URLs + usage monitor 429/TPM rotation
- * - Sensitive and "No free cloud tiers here" workspace enforcement (CLI start + Conclave calls)
+ * - Sensitive and "No free cloud tiers here" workspace enforcement (CLI start + ConclaveHub calls)
  * - Worker-only rules (never lead, PA, or moderator; no channel history / lead memory; lead review gate)
  * - No secrets sent in prompts, inputs, or attachments
  */
@@ -26,7 +26,7 @@ import { createWorkspace, getWorkspace, updateWorkspace } from '../src/agents/wo
 import { CreateMeetingSchema, makeMeeting } from '../src/agents/meeting-store.js';
 import { writeOrg } from '../src/agents/org-store.js';
 import { buildSnapshot } from '../src/agents/snapshot.js';
-import { resetConclaveDbForTests } from '../src/agents/conclave-db.js';
+import { resetConclaveHubDbForTests } from '../src/agents/conclavehub-db.js';
 import { acceptTask, delegate, rejectTask, reportResult, type DelegationDeps } from '../src/agents/delegation.js';
 import { appendMessage, dmChannel } from '../src/agents/chat-store.js';
 import { saveSkill } from '../src/agents/skill-store.js';
@@ -105,7 +105,7 @@ beforeEach(async () => {
   fetchMock.mockReset();
   await fs.rm(agentsRoot(), { recursive: true, force: true });
   await fs.rm(dataPath('linked-cases.json'), { force: true });
-  resetConclaveDbForTests();
+  resetConclaveHubDbForTests();
   await fs.mkdir(getDataDir(), { recursive: true });
   await writeCustomModelHosts(getDataDir(), TEST_ENDPOINTS);
   await fs.mkdir(casePath('open'), { recursive: true });
@@ -331,7 +331,7 @@ describe('free-tier worker rules (never lead, PA, moderator, channel spy, or unr
     expect(freeSnap).not.toContain('gsk_fakeSecretValue1234567890');
     expect(freeSnap).toContain('[REDACTED]');
 
-    // Register a real free-tier agent session in the Conclave DB
+    // Register a real free-tier agent session in the ConclaveHub DB
     await recordAgentSession('sess-free-1', {
       agentId: 'worker',
       caseName: 'open',
@@ -357,7 +357,7 @@ describe('free-tier worker rules (never lead, PA, moderator, channel spy, or unr
     const memProjectRes = await app.inject({
       method: 'POST',
       url: '/api/agents/worker/memory',
-      headers: { 'x-conclave-parent-session': 'sess-free-1' },
+      headers: { 'x-conclavehub-parent-session': 'sess-free-1' },
       payload: { target: 'project', op: 'add', caseName: 'open', text: 'Shared note' },
     });
     expect(memProjectRes.statusCode).toBe(403);
@@ -365,7 +365,7 @@ describe('free-tier worker rules (never lead, PA, moderator, channel spy, or unr
     const memSelfRes = await app.inject({
       method: 'POST',
       url: '/api/agents/worker/memory',
-      headers: { 'x-conclave-parent-session': 'sess-free-1' },
+      headers: { 'x-conclavehub-parent-session': 'sess-free-1' },
       payload: { target: 'memory', op: 'add', text: 'Private note' },
     });
     expect(memSelfRes.statusCode).toBe(200);
@@ -373,7 +373,7 @@ describe('free-tier worker rules (never lead, PA, moderator, channel spy, or unr
     const skillShareRes = await app.inject({
       method: 'POST',
       url: '/api/agents/worker/skills/demo/share',
-      headers: { 'x-conclave-parent-session': 'sess-free-1' },
+      headers: { 'x-conclavehub-parent-session': 'sess-free-1' },
       payload: { share: true },
     });
     expect(skillShareRes.statusCode).toBe(403);
@@ -390,14 +390,14 @@ describe('free-tier worker rules (never lead, PA, moderator, channel spy, or unr
     const histRes = await app.inject({
       method: 'GET',
       url: `/api/workspaces/${ws.id}/channels/agent-chat/messages`,
-      headers: { 'x-conclave-parent-session': 'sess-free-1' },
+      headers: { 'x-conclavehub-parent-session': 'sess-free-1' },
     });
     expect(histRes.statusCode).toBe(403);
 
     const threadRes = await app.inject({
       method: 'GET',
       url: `/api/workspaces/${ws.id}/channels/agent-chat/messages?thread=${encodeURIComponent(rootMsg.id)}`,
-      headers: { 'x-conclave-parent-session': 'sess-free-1' },
+      headers: { 'x-conclavehub-parent-session': 'sess-free-1' },
     });
     expect(threadRes.statusCode).toBe(200);
     expect(threadRes.json().data.messages).toHaveLength(1);
@@ -545,7 +545,7 @@ describe('sensitive and "No free cloud tiers here" workspace enforcement', () =>
     expect(spawned).toBe(false);
     await expect(s.runPrompt('hello')).rejects.toThrow(/free cloud tier/i);
 
-    // Conclave's own learning oneShot call refuses free-tier review model in nofree & vault workspaces
+    // ConclaveHub's own learning oneShot call refuses free-tier review model in nofree & vault workspaces
     const reviewAgent = await createAgent({
       id: 'reviewer-free',
       name: 'ReviewerFree',
@@ -678,7 +678,7 @@ describe('no secrets sent to free tiers', () => {
     expect(inputRes.statusCode).toBe(200);
     expect(session.writeBuffer.join('')).not.toContain('nvapi-fakeInputSecret12345');
 
-    const boundary = '----ConclaveTestBoundary';
+    const boundary = '----ConclaveHubTestBoundary';
     const buildMultipart = (filename: string, body: string) =>
       Buffer.from(
         `--${boundary}\r\n` +
@@ -690,7 +690,7 @@ describe('no secrets sent to free tiers', () => {
     const envRes = await app.inject({
       method: 'POST',
       url: `/api/sessions/${session.id}/paste-image`,
-      headers: { 'x-conclave-csrf': '1', 'content-type': `multipart/form-data; boundary=${boundary}` },
+      headers: { 'x-conclavehub-csrf': '1', 'content-type': `multipart/form-data; boundary=${boundary}` },
       payload: buildMultipart('.env.local', 'SECRET=123'),
     });
     expect(envRes.statusCode).toBe(403);
@@ -698,7 +698,7 @@ describe('no secrets sent to free tiers', () => {
     const txtRes = await app.inject({
       method: 'POST',
       url: `/api/sessions/${session.id}/paste-image`,
-      headers: { 'x-conclave-csrf': '1', 'content-type': `multipart/form-data; boundary=${boundary}` },
+      headers: { 'x-conclavehub-csrf': '1', 'content-type': `multipart/form-data; boundary=${boundary}` },
       payload: buildMultipart('notes.txt', 'hello gsk_fakeUploadSecret12345'),
     });
     expect(txtRes.statusCode).toBe(200);

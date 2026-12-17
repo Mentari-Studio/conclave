@@ -28,7 +28,7 @@ import {
   writeMemberConfig,
 } from '../src/agents/member-client.js';
 import { registerHubRoutes } from '../src/web/routes/hub-routes.js';
-import { resetConclaveDbForTests } from '../src/agents/conclave-db.js';
+import { resetConclaveHubDbForTests } from '../src/agents/conclavehub-db.js';
 
 const startJob = (over: Partial<StartJob> = {}) => ({
   kind: 'start' as const,
@@ -44,7 +44,7 @@ const startJob = (over: Partial<StartJob> = {}) => ({
 
 beforeEach(async () => {
   resetHubForTests();
-  resetConclaveDbForTests();
+  resetConclaveHubDbForTests();
 });
 
 describe('hub members', () => {
@@ -96,11 +96,11 @@ describe('hub routes', () => {
     const app = Fastify();
     app.get('/api/agents/self/ping', async (req) => ({
       success: true,
-      data: { as: req.headers['x-conclave-parent-session'] },
+      data: { as: req.headers['x-conclavehub-parent-session'] },
     }));
     app.delete<{ Params: { id: string } }>('/api/agents/self/reminders/:id', async (req) => ({
       cancelled: req.params.id,
-      as: req.headers['x-conclave-parent-session'],
+      as: req.headers['x-conclavehub-parent-session'],
     }));
     registerHubRoutes(app);
     const a = createMember('a');
@@ -127,7 +127,7 @@ describe('hub routes', () => {
           method: 'POST',
           url: '/api/hub/members',
           payload: { name: 'x' },
-          headers: { 'x-conclave-parent-session': 's' },
+          headers: { 'x-conclavehub-parent-session': 's' },
         })
       ).statusCode
     ).toBe(403);
@@ -246,7 +246,7 @@ describe('member offline start (hub down)', () => {
 describe('member token through the real auth middleware', () => {
   it('opens the member API only, never the rest of the server', async () => {
     const { WebServer } = await import('../src/web/server.js');
-    process.env.CONCLAVE_PASSWORD = 'test-password-12345';
+    process.env.CONCLAVEHUB_PASSWORD = 'test-password-12345';
     const server = new WebServer(0, false, true);
     await server.start();
     try {
@@ -259,7 +259,7 @@ describe('member token through the real auth middleware', () => {
       expect((await fetch(`${base}/api/hub/members`, { headers: auth })).status).toBe(401);
     } finally {
       await server.stop();
-      delete process.env.CONCLAVE_PASSWORD;
+      delete process.env.CONCLAVEHUB_PASSWORD;
     }
   });
 });
@@ -268,11 +268,11 @@ describe('offline session rejoins the hub', () => {
   it('gets a hub id at the next round, so its saves forward again; another agent is refused', async () => {
     const { createAgent, agentsRoot } = await import('../src/agents/agent-store.js');
     await fs.rm(agentsRoot(), { recursive: true, force: true });
-    resetConclaveDbForTests();
+    resetConclaveHubDbForTests();
     const app = Fastify();
     app.get('/api/agents/self/ping', async (req) => ({
       success: true,
-      data: { as: req.headers['x-conclave-parent-session'] },
+      data: { as: req.headers['x-conclavehub-parent-session'] },
     }));
     registerHubRoutes(app);
     const a = createMember('b-pc');

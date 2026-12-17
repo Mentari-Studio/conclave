@@ -8,7 +8,7 @@ import { registerHtmlViewRoutes } from '../src/web/routes/html-view-routes.js';
 import { CASES_DIR } from '../src/web/route-helpers.js';
 import { agentsRoot, createAgent } from '../src/agents/agent-store.js';
 import { createWorkspace, type Workspace } from '../src/agents/workspace-store.js';
-import { resetConclaveDbForTests } from '../src/agents/conclave-db.js';
+import { resetConclaveHubDbForTests } from '../src/agents/conclavehub-db.js';
 
 let app: FastifyInstance;
 let ws: Workspace;
@@ -17,7 +17,7 @@ const caseDir = join(CASES_DIR, 'preview-shop');
 
 beforeAll(async () => {
   await fs.rm(agentsRoot(), { recursive: true, force: true });
-  resetConclaveDbForTests();
+  resetConclaveHubDbForTests();
   await createAgent({ id: 'mira', name: 'Mira' });
   ws = await createWorkspace({ name: 'Shop', caseName: 'preview-shop', lead: 'mira', agents: [] });
   await fs.mkdir(join(caseDir, 'site'), { recursive: true });

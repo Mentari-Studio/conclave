@@ -99,7 +99,7 @@ describe('files endpoint read bounds', () => {
     let releaseStat: (() => void) | undefined;
 
     beforeEach(() => {
-      workspace = mkdtempSync(join(tmpdir(), 'conclave-file-dead-'));
+      workspace = mkdtempSync(join(tmpdir(), 'conclavehub-file-dead-'));
       deadFolder = join(workspace, 'z-nas');
       mkdirSync(deadFolder);
       mkdirSync(join(workspace, 'a-fine'));

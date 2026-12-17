@@ -274,41 +274,41 @@ describe('Session State Management', () => {
 
   describe('Mux Session Environment', () => {
     interface MuxEnv {
-      CONCLAVE_MUX: string;
-      CONCLAVE_SESSION_ID: string;
-      CONCLAVE_MUX_NAME: string;
+      CONCLAVEHUB_MUX: string;
+      CONCLAVEHUB_SESSION_ID: string;
+      CONCLAVEHUB_MUX_NAME: string;
     }
 
     const createMuxEnv = (sessionId: string, muxName: string): MuxEnv => ({
-      CONCLAVE_MUX: '1',
-      CONCLAVE_SESSION_ID: sessionId,
-      CONCLAVE_MUX_NAME: muxName,
+      CONCLAVEHUB_MUX: '1',
+      CONCLAVEHUB_SESSION_ID: sessionId,
+      CONCLAVEHUB_MUX_NAME: muxName,
     });
 
-    const isConclaveSession = (env: Record<string, string | undefined>): boolean => {
-      return env.CONCLAVE_MUX === '1';
+    const isConclaveHubSession = (env: Record<string, string | undefined>): boolean => {
+      return env.CONCLAVEHUB_MUX === '1';
     };
 
     it('should create valid mux environment', () => {
-      const env = createMuxEnv('session-123', 'conclave-test');
-      expect(env.CONCLAVE_MUX).toBe('1');
-      expect(env.CONCLAVE_SESSION_ID).toBe('session-123');
-      expect(env.CONCLAVE_MUX_NAME).toBe('conclave-test');
+      const env = createMuxEnv('session-123', 'conclavehub-test');
+      expect(env.CONCLAVEHUB_MUX).toBe('1');
+      expect(env.CONCLAVEHUB_SESSION_ID).toBe('session-123');
+      expect(env.CONCLAVEHUB_MUX_NAME).toBe('conclavehub-test');
     });
 
-    it('should detect conclave session', () => {
-      const env = createMuxEnv('session-123', 'conclave-test');
-      expect(isConclaveSession(env)).toBe(true);
+    it('should detect conclavehub session', () => {
+      const env = createMuxEnv('session-123', 'conclavehub-test');
+      expect(isConclaveHubSession(env)).toBe(true);
     });
 
-    it('should detect non-conclave session', () => {
-      const env = { CONCLAVE_MUX: '0' };
-      expect(isConclaveSession(env)).toBe(false);
+    it('should detect non-conclavehub session', () => {
+      const env = { CONCLAVEHUB_MUX: '0' };
+      expect(isConclaveHubSession(env)).toBe(false);
     });
 
     it('should handle missing environment variable', () => {
       const env = {};
-      expect(isConclaveSession(env)).toBe(false);
+      expect(isConclaveHubSession(env)).toBe(false);
     });
   });
 

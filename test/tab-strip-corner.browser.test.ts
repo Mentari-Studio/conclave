@@ -54,12 +54,12 @@ describe('L-shaped header tab strip (real Chromium)', () => {
         read('constants.js') +
         '\n' +
         read('app.js') +
-        '\nwindow.ConclaveApp = ConclaveApp;',
+        '\nwindow.ConclaveHubApp = ConclaveHubApp;',
     });
     await p.evaluate(
       ({ tabs, twoRows }) => {
         const w = window as any;
-        const app = Object.create(w.ConclaveApp.prototype);
+        const app = Object.create(w.ConclaveHubApp.prototype);
         app.$ = (id: string) => document.getElementById(id);
         app.sessions = new Map();
         app.loadAppSettingsFromStorage = () => ({ tabTwoRows: twoRows });

@@ -71,7 +71,7 @@ function assertAllowedBrowserUrl(rawUrl: string, allowLoopback = false): URL {
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new AgentStoreError('Only http(s) URLs are allowed in browser tools', 'invalid');
   }
-  if (process.env.CONCLAVE_BROWSER_ALLOW_PRIVATE === '1') return parsed;
+  if (process.env.CONCLAVEHUB_BROWSER_ALLOW_PRIVATE === '1') return parsed;
   const host = parsed.hostname.toLowerCase();
   const isLoopback = host === 'localhost' || host === '127.0.0.1' || host === '::1';
   if (allowLoopback && isLoopback) return parsed;

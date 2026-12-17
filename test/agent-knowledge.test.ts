@@ -61,7 +61,7 @@ describe('agent knowledge routes + write gate', () => {
     await createAgent({ id: 'alpha', name: 'Alpha' });
     await createAgent({ id: 'beta', name: 'Beta' });
     await recordAgentSession('sess-alpha-1', { agentId: 'alpha', startedAt: 1, mode: 'claude', caseName: 'proj' });
-    const asAlpha = { 'x-conclave-parent-session': 'sess-alpha-1' };
+    const asAlpha = { 'x-conclavehub-parent-session': 'sess-alpha-1' };
 
     let r = await app.inject({
       method: 'POST',
@@ -97,7 +97,7 @@ describe('agent knowledge routes + write gate', () => {
     r = await app.inject({
       method: 'POST',
       url: '/api/agents/self/memory',
-      headers: { 'x-conclave-parent-session': 'nobody' },
+      headers: { 'x-conclavehub-parent-session': 'nobody' },
       payload: { op: 'add', text: 'x' },
     });
     expect(r.statusCode).toBe(403);
@@ -139,7 +139,7 @@ describe('agent knowledge routes + write gate', () => {
       app.inject({
         method: 'POST',
         url: '/api/agents/self/memory',
-        headers: { 'x-conclave-parent-session': sid },
+        headers: { 'x-conclavehub-parent-session': sid },
         payload: { target: 'org', op: 'add', text },
       });
     expect((await write('sess-dev', 'Use pnpm everywhere.')).statusCode).toBe(403);
@@ -151,7 +151,7 @@ describe('agent knowledge routes + write gate', () => {
     const { app } = await createRouteTestHarness(registerAgentKnowledgeRoutes);
     await createAgent({ id: 'gamma', name: 'Gamma', permissions: { autoApproveSkills: false } });
     await recordAgentSession('sess-gamma', { agentId: 'gamma', startedAt: 1, mode: 'claude' });
-    const h = { 'x-conclave-parent-session': 'sess-gamma' };
+    const h = { 'x-conclavehub-parent-session': 'sess-gamma' };
     let r = await app.inject({
       method: 'POST',
       url: '/api/agents/self/skills',

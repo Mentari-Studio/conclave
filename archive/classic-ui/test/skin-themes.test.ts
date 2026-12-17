@@ -1,5 +1,5 @@
 /**
- * @fileoverview Static and VM regressions for Conclave UI/xterm skin parity.
+ * @fileoverview Static and VM regressions for ConclaveHub UI/xterm skin parity.
  */
 
 import { readFileSync } from 'node:fs';
@@ -67,22 +67,24 @@ function contrastRatio(first: string, second: string): number {
 }
 
 function loadTerminalThemes() {
-  const FakeConclaveApp = function () {} as unknown as { prototype: Record<string, (...args: unknown[]) => unknown> };
+  const FakeConclaveHubApp = function () {} as unknown as {
+    prototype: Record<string, (...args: unknown[]) => unknown>;
+  };
   const document = { documentElement: { dataset: { skin: 'paper-gray' } } };
   const window: Record<string, unknown> = {};
   vm.runInNewContext(
     terminalSource,
-    { ConclaveApp: FakeConclaveApp, document, window },
+    { ConclaveHubApp: FakeConclaveHubApp, document, window },
     { filename: 'terminal-ui.js' }
   );
   return {
-    mixin: FakeConclaveApp.prototype,
-    themes: window.CONCLAVE_XTERM_THEMES as Record<string, Record<string, string>>,
-    isLight: window.conclaveCurrentSkinIsLight as (skin?: string) => boolean,
+    mixin: FakeConclaveHubApp.prototype,
+    themes: window.CONCLAVEHUB_XTERM_THEMES as Record<string, Record<string, string>>,
+    isLight: window.conclavehubCurrentSkinIsLight as (skin?: string) => boolean,
   };
 }
 
-describe('Conclave light skins', () => {
+describe('ConclaveHub light skins', () => {
   const terminal = loadTerminalThemes();
 
   it('keeps the picker, pre-paint allowlist, CSS, and xterm palette in sync', () => {
@@ -112,8 +114,8 @@ describe('Conclave light skins', () => {
   it('names the selection layer the way xterm 6 does, and keeps it visible', () => {
     const XTERM_DEFAULT_SELECTION = 'rgba(255, 255, 255, 0.3)';
     const themeBlock = terminalSource.slice(
-      terminalSource.indexOf('const CONCLAVE_XTERM_THEMES = {'),
-      terminalSource.indexOf('const CONCLAVE_LIGHT_SKINS')
+      terminalSource.indexOf('const CONCLAVEHUB_XTERM_THEMES = {'),
+      terminalSource.indexOf('const CONCLAVEHUB_LIGHT_SKINS')
     );
     // The renderer only knows this spelling (xterm.js >= 5, and package.json pins ^6);
     // a palette key it does not know is dropped without an error, so the name IS the fix.

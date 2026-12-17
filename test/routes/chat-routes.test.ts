@@ -10,14 +10,14 @@ import { agentsRoot, createAgent, recordAgentSession, updateAgent } from '../../
 import { createWorkspace } from '../../src/agents/workspace-store.js';
 import { createChatService } from '../../src/web/chat-service.js';
 import { registerChatRoutes } from '../../src/web/routes/chat-routes.js';
-import { resetConclaveDbForTests } from '../../src/agents/conclave-db.js';
+import { resetConclaveHubDbForTests } from '../../src/agents/conclavehub-db.js';
 
 let app: FastifyInstance;
 const sent: string[] = [];
 
 beforeEach(async () => {
   await fs.rm(agentsRoot(), { recursive: true, force: true });
-  resetConclaveDbForTests();
+  resetConclaveHubDbForTests();
   await createAgent({ id: 'coder', name: 'Coder' });
   await createAgent({ id: 'outsider', name: 'Outsider' });
   await createWorkspace({ name: 'Shop', caseName: 'shop', agents: ['coder'] });
@@ -46,18 +46,18 @@ const agentPost = (sid: string, body: object) =>
   app.inject({
     method: 'POST',
     url: '/api/agents/self/post',
-    headers: { 'x-conclave-parent-session': sid },
+    headers: { 'x-conclavehub-parent-session': sid },
     payload: body,
   });
 
 describe('personal assistant', () => {
   const get = (sid: string, path: string) =>
-    app.inject({ url: `/api/agents/self/${path}`, headers: { 'x-conclave-parent-session': sid } });
+    app.inject({ url: `/api/agents/self/${path}`, headers: { 'x-conclavehub-parent-session': sid } });
   const remind = (payload: object) =>
     app.inject({
       method: 'POST',
       url: '/api/agents/self/reminders',
-      headers: { 'x-conclave-parent-session': 'sess-coder-0001' },
+      headers: { 'x-conclavehub-parent-session': 'sess-coder-0001' },
       payload,
     });
   const say = (ws: string, text: string) =>
@@ -95,7 +95,7 @@ describe('personal assistant', () => {
       app.inject({
         method: 'DELETE',
         url: `/api/agents/self/reminders/${again}`,
-        headers: { 'x-conclave-parent-session': 'sess-coder-0001' },
+        headers: { 'x-conclavehub-parent-session': 'sess-coder-0001' },
       });
     expect((await del()).statusCode).toBe(200);
     expect((await del()).statusCode).toBe(404);
@@ -122,7 +122,7 @@ describe('chat routes', () => {
     const r = await app.inject({
       method: 'POST',
       url: '/api/workspaces/shop/channels/general/messages',
-      headers: { 'x-conclave-parent-session': 'sess-coder-0001' },
+      headers: { 'x-conclavehub-parent-session': 'sess-coder-0001' },
       payload: { text: 'x' },
     });
     expect(r.statusCode).toBe(403);
@@ -174,7 +174,7 @@ describe('chat routes', () => {
       400
     );
     const folder = await resolveCasePath('shop');
-    expect(await fs.readFile(`${folder}/.conclave-files/.gitignore`, 'utf8')).toBe('*\n');
+    expect(await fs.readFile(`${folder}/.conclavehub-files/.gitignore`, 'utf8')).toBe('*\n');
 
     const post = await app.inject({
       method: 'POST',
@@ -185,7 +185,7 @@ describe('chat routes', () => {
     expect(post.json().data.files).toEqual([
       {
         name: 'My-Shot.png',
-        path: expect.stringMatching(new RegExp(`^\\.conclave-files/\\d{4}/\\d{2}/${name}$`)),
+        path: expect.stringMatching(new RegExp(`^\\.conclavehub-files/\\d{4}/\\d{2}/${name}$`)),
         size: png.length,
         mime: 'image/png',
       },

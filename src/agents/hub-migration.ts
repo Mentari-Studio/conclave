@@ -1,8 +1,8 @@
 /**
- * @fileoverview Hub-to-Member transfer stub (Conclave Pro feature).
+ * @fileoverview Hub-to-Member transfer stub (ConclaveHub Pro feature).
  *
  * Moving a self-hosted hub into another hub (or promoting a paired member to become the hub) lives in
- * `conclave-pro/`. Community Edition refuses all transfer endpoints.
+ * `conclavehub-pro/`. Community Edition refuses all transfer endpoints.
  */
 import { AgentStoreError } from './agent-store.js';
 
@@ -53,7 +53,7 @@ export interface HubMigrationPromoteResult {
   purged?: HubMigrationPurgeSummary;
 }
 
-const proRequired = () => new AgentStoreError('Moving a hub to another hub needs Conclave Pro', 'forbidden');
+const proRequired = () => new AgentStoreError('Moving a hub to another hub needs ConclaveHub Pro', 'forbidden');
 
 export function readHubRedirect(): HubRedirectRecord | undefined {
   return undefined;

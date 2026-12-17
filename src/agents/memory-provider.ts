@@ -1,5 +1,5 @@
 /**
- * @fileoverview Conclave memory provider seam (BRAINSTORM.md P2 #7).
+ * @fileoverview ConclaveHub memory provider seam (BRAINSTORM.md P2 #7).
  *
  * Built-in provider is `hybrid-fts5-cosine`:
  *   1. When a dense neural embedding provider is enabled (Ollama `/api/embed` or OpenAI-compatible
@@ -11,7 +11,7 @@
 import { z } from 'zod';
 import { getDataDir } from '../config/instance.js';
 import { openSecret, sealSecret } from '../secret-box.js';
-import { getDoc, putDoc } from './conclave-db.js';
+import { getDoc, putDoc } from './conclavehub-db.js';
 import {
   getDocEmbeddings,
   listAgentIndexedDocs,
@@ -46,7 +46,7 @@ export interface PublicEmbeddingConfig {
 }
 
 export function readEmbeddingConfig(): StoredEmbeddingConfig {
-  const envUrl = process.env.CONCLAVE_EMBEDDING_URL?.trim();
+  const envUrl = process.env.CONCLAVEHUB_EMBEDDING_URL?.trim();
   const stored = getDoc<StoredEmbeddingConfig>('embedding-config', 'global');
   if (stored) {
     const parsed = EmbeddingConfigSchema.safeParse(stored);
@@ -55,9 +55,9 @@ export function readEmbeddingConfig(): StoredEmbeddingConfig {
   if (envUrl) {
     return {
       enabled: true,
-      provider: process.env.CONCLAVE_EMBEDDING_PROVIDER === 'openai' ? 'openai' : 'ollama',
+      provider: process.env.CONCLAVEHUB_EMBEDDING_PROVIDER === 'openai' ? 'openai' : 'ollama',
       baseUrl: envUrl.replace(/\/+$/, ''),
-      model: process.env.CONCLAVE_EMBEDDING_MODEL?.trim() || 'nomic-embed-text',
+      model: process.env.CONCLAVEHUB_EMBEDDING_MODEL?.trim() || 'nomic-embed-text',
     };
   }
   return EmbeddingConfigSchema.parse({});
@@ -70,7 +70,7 @@ export function readPublicEmbeddingConfig(): PublicEmbeddingConfig {
     provider: cfg.provider,
     baseUrl: cfg.baseUrl,
     model: cfg.model,
-    hasApiKey: !!cfg.apiKeyEnc || !!process.env.CONCLAVE_EMBEDDING_API_KEY,
+    hasApiKey: !!cfg.apiKeyEnc || !!process.env.CONCLAVEHUB_EMBEDDING_API_KEY,
   };
 }
 
@@ -126,7 +126,7 @@ export async function fetchDenseEmbedding(
   if (!clean) return undefined;
   const base = cfg.baseUrl.replace(/\/+$/, '');
   const apiKey =
-    (cfg.apiKeyEnc ? openSecret(getDataDir(), cfg.apiKeyEnc) : undefined) || process.env.CONCLAVE_EMBEDDING_API_KEY;
+    (cfg.apiKeyEnc ? openSecret(getDataDir(), cfg.apiKeyEnc) : undefined) || process.env.CONCLAVEHUB_EMBEDDING_API_KEY;
   const headers: Record<string, string> = {
     'content-type': 'application/json',
     ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),

@@ -1,14 +1,14 @@
 /**
- * @fileoverview Safe, cross-platform Conclave web server restart triggered from the Web UI.
+ * @fileoverview Safe, cross-platform ConclaveHub web server restart triggered from the Web UI.
  *
- * Supports every way Conclave is run:
- * - Linux systemd user service (`systemctl --user restart conclave.service`)
+ * Supports every way ConclaveHub is run:
+ * - Linux systemd user service (`systemctl --user restart conclavehub.service`)
  * - macOS LaunchAgent (`launchctl kickstart -k gui/<uid>/<label>`)
  * - macOS KeepAlive LaunchDaemon & Docker container (graceful shutdown + exit 0 so supervisor relaunches)
- * - Standalone (`conclave web`) or detached background daemon (`conclave web -d`):
+ * - Standalone (`conclavehub web`) or detached background daemon (`conclavehub web -d`):
  *   spawns a tiny detached Node handoff helper that waits for this PID to exit and release
- *   the port, then relaunches the exact same command (appending to `~/.conclave/web.log` and
- *   updating `~/.conclave/web.pid` when running in daemon mode).
+ *   the port, then relaunches the exact same command (appending to `~/.conclavehub/web.log` and
+ *   updating `~/.conclavehub/web.pid` when running in daemon mode).
  *
  * Pure planning helpers are exported separately for unit testing without killing Vitest.
  */
@@ -95,14 +95,14 @@ export type TriggerRestartResult =
       message: string;
     };
 
-const RESPAWN_CFG_ENV = 'CONCLAVE_RESPAWN_CFG';
+const RESPAWN_CFG_ENV = 'CONCLAVEHUB_RESPAWN_CFG';
 const DEFAULT_RESTART_DELAY_MS = 250;
 const SHUTDOWN_FORCE_EXIT_MS = 4_000;
 
 let restartInFlight = false;
 
 export function isWebRestartEnabled(): boolean {
-  return process.env.CONCLAVE_DISABLE_WEB_RESTART !== '1';
+  return process.env.CONCLAVEHUB_DISABLE_WEB_RESTART !== '1';
 }
 
 export function resolveRunMode(supervisor: SupervisorKind, isDaemonPidfile: boolean): ServerRunMode {
@@ -215,7 +215,7 @@ export function planServerRestart(input: PlanRestartInput): RestartPlan {
 
 /**
  * Self-contained Node script run by the detached handoff helper.
- * Reads JSON config from `CONCLAVE_RESPAWN_CFG`, waits for `oldPid` to exit
+ * Reads JSON config from `CONCLAVEHUB_RESPAWN_CFG`, waits for `oldPid` to exit
  * and release its TCP port, then launches the replacement server detached.
  */
 export function buildRespawnHelperScript(): string {
@@ -235,7 +235,7 @@ export function buildRespawnHelperScript(): string {
     '    if (cfg.logPath) {',
     '      fs.mkdirSync(path.dirname(cfg.logPath), { recursive: true });',
     '      outFd = fs.openSync(cfg.logPath, "a");',
-    '      fs.writeSync(outFd, `\\n--- Conclave web restarted via UI at ${new Date().toISOString()} ---\\n`);',
+    '      fs.writeSync(outFd, `\\n--- ConclaveHub web restarted via UI at ${new Date().toISOString()} ---\\n`);',
     '    }',
     '  } catch { outFd = null; }',
     '  const env = { ...process.env };',
@@ -279,7 +279,7 @@ export function triggerServerRestart(
     return {
       ok: false,
       code: 'disabled',
-      message: 'Web server restart is disabled (CONCLAVE_DISABLE_WEB_RESTART=1).',
+      message: 'Web server restart is disabled (CONCLAVEHUB_DISABLE_WEB_RESTART=1).',
     };
   }
   if (restartInFlight) {

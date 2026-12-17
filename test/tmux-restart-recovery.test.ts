@@ -59,7 +59,7 @@ describe('TmuxManager restart recovery (test mode safety)', () => {
   it('should report all registered sessions as alive in test mode', async () => {
     manager.registerSession({
       sessionId: 'test-recovery-1',
-      muxName: 'conclave-de51ecaf',
+      muxName: 'conclavehub-de51ecaf',
       pid: 1,
       createdAt: Date.now(),
       workingDir: '/tmp',
@@ -96,7 +96,7 @@ describe('TmuxManager restart recovery (test mode safety)', () => {
   it('preserves remote SSH metadata across reconcile (mux-sessions.json round-trip source)', async () => {
     manager.registerSession({
       sessionId: 'remote-recovery-1',
-      muxName: 'conclave-de51ecaf',
+      muxName: 'conclavehub-de51ecaf',
       pid: 1,
       createdAt: Date.now(),
       workingDir: '/home/ubuntu/work',
@@ -124,7 +124,7 @@ describe('TmuxManager restart recovery (test mode safety)', () => {
   it('should not execute any tmux commands in test mode', async () => {
     manager.registerSession({
       sessionId: 'alive-session',
-      muxName: 'conclave-a11eeaaa',
+      muxName: 'conclavehub-a11eeaaa',
       pid: 1,
       createdAt: Date.now(),
       workingDir: '/tmp',
@@ -143,7 +143,7 @@ describe('TmuxManager restart recovery (test mode safety)', () => {
   it('should handle multiple sessions correctly in test mode', async () => {
     manager.registerSession({
       sessionId: 'session-1',
-      muxName: 'conclave-a11eeaaa',
+      muxName: 'conclavehub-a11eeaaa',
       pid: 1,
       createdAt: Date.now(),
       workingDir: '/tmp',
@@ -153,7 +153,7 @@ describe('TmuxManager restart recovery (test mode safety)', () => {
     });
     manager.registerSession({
       sessionId: 'session-2',
-      muxName: 'conclave-b22ffbbb',
+      muxName: 'conclavehub-b22ffbbb',
       pid: 2,
       createdAt: Date.now(),
       workingDir: '/tmp',
@@ -173,7 +173,7 @@ describe('TmuxManager restart recovery (test mode safety)', () => {
   it('should safely remove sessions via killSession in test mode', async () => {
     manager.registerSession({
       sessionId: 'kill-me',
-      muxName: 'conclave-deadbeef',
+      muxName: 'conclavehub-deadbeef',
       pid: 99999,
       createdAt: Date.now(),
       workingDir: '/tmp',

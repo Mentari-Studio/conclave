@@ -1,0 +1,1945 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ConclaveHub Studio — Per-Workspace 3D Room & Island Preview</title>
+    <style>
+      :root {
+        --bg-night: #060b14;
+        --glass: rgba(11, 21, 33, 0.8);
+        --glass-strong: rgba(9, 18, 29, 0.94);
+        --glass-border: rgba(148, 197, 214, 0.22);
+        --text: #eef6f9;
+        --muted: #98b4c2;
+        --teal: #18a5b5;
+        --cobalt: #3c8aff;
+        --gold: #f0b44c;
+        --pink: #f472b6;
+        --mint: #34d399;
+        --violet: #a78bfa;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: var(--bg-night);
+        color: var(--text);
+        font-family:
+          'DM Sans',
+          system-ui,
+          -apple-system,
+          sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      #canvas-wrap {
+        position: fixed;
+        inset: 0;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        cursor: grab;
+      }
+      canvas:active {
+        cursor: grabbing;
+      }
+
+      /* Top HUD */
+      .hud-top {
+        position: fixed;
+        top: 14px;
+        left: 16px;
+        right: 16px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 10px;
+        pointer-events: none;
+        z-index: 20;
+      }
+      .hud-pill {
+        pointer-events: auto;
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        padding: 6px 12px;
+        border-radius: 999px;
+        background: var(--glass);
+        border: 1px solid var(--glass-border);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+        box-shadow: 0 8px 28px rgba(0, 0, 0, 0.34);
+        font-size: 13px;
+      }
+      .brand-dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: var(--teal);
+        box-shadow: 0 0 12px var(--teal);
+        flex: none;
+      }
+      .ws-select {
+        background: rgba(255, 255, 255, 0.08);
+        color: var(--text);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-radius: 999px;
+        padding: 4px 12px;
+        font: inherit;
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+        outline: 0;
+      }
+      .ws-select option {
+        background: #0d1a28;
+        color: #eef6f9;
+      }
+      .status-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 10px;
+        border-radius: 999px;
+        font-size: 11.5px;
+        font-weight: 600;
+        background: rgba(255, 255, 255, 0.08);
+        color: var(--muted);
+      }
+      .status-pill.live {
+        background: rgba(52, 211, 153, 0.18);
+        color: #6ee7b7;
+      }
+      .status-pill.meeting {
+        background: rgba(167, 139, 250, 0.22);
+        color: #ddd6fe;
+      }
+      .pulse-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: currentColor;
+      }
+      .status-pill.live .pulse-dot,
+      .status-pill.meeting .pulse-dot {
+        animation: pulse 1.5s infinite;
+      }
+      @keyframes pulse {
+        0%,
+        100% {
+          opacity: 1;
+          transform: scale(1);
+        }
+        50% {
+          opacity: 0.4;
+          transform: scale(0.75);
+        }
+      }
+
+      .hud-controls {
+        pointer-events: auto;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 4px;
+        border-radius: 999px;
+        background: var(--glass);
+        border: 1px solid var(--glass-border);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+      }
+      .seg-btn {
+        border: 0;
+        background: transparent;
+        color: var(--muted);
+        font: inherit;
+        font-size: 12.5px;
+        font-weight: 600;
+        padding: 6px 12px;
+        border-radius: 999px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        transition: all 0.16s ease;
+        text-decoration: none;
+        white-space: nowrap;
+      }
+      .seg-btn:hover {
+        color: var(--text);
+        background: rgba(255, 255, 255, 0.08);
+      }
+      .seg-btn.active {
+        color: #fff;
+        background: linear-gradient(135deg, #0b7480, #1e6ad4);
+        box-shadow: 0 2px 12px rgba(24, 165, 181, 0.4);
+      }
+      .seg-btn.sim-active {
+        color: #091521;
+        background: linear-gradient(135deg, #f0b44c, #fde68a);
+      }
+      .icon-pill {
+        width: 30px;
+        height: 30px;
+        padding: 0;
+        justify-content: center;
+      }
+
+      /* 3D projected hotspot labels */
+      #labels-layer {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        z-index: 10;
+        overflow: hidden;
+      }
+      .hotspot {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        pointer-events: auto;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 11px;
+        border-radius: 999px;
+        background: rgba(9, 17, 28, 0.84);
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+        color: #f4fbff;
+        font-size: 11.5px;
+        font-weight: 600;
+        white-space: nowrap;
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42);
+        transition:
+          transform 0.16s ease,
+          border-color 0.16s ease,
+          background 0.16s ease,
+          opacity 0.2s ease;
+      }
+      .hotspot:hover,
+      .hotspot.selected {
+        transform: translate(-50%, -54%) scale(1.05);
+        border-color: var(--gold);
+        background: rgba(14, 42, 48, 0.95);
+      }
+      .hotspot .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        flex: none;
+      }
+      .hotspot .sub {
+        font-size: 10.5px;
+        color: var(--muted);
+        font-weight: 500;
+      }
+      .hotspot.agent-tag {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 2px;
+        padding: 5px 10px;
+        border-radius: 12px;
+        background: rgba(14, 42, 48, 0.92);
+        border-color: rgba(240, 180, 76, 0.55);
+      }
+      .hotspot.agent-tag .agent-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11.5px;
+      }
+      .hotspot.agent-tag .agent-task {
+        font-size: 10px;
+        color: #a5f3fc;
+        max-width: 170px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      /* Right Inspector Drawer */
+      .drawer {
+        position: fixed;
+        top: 68px;
+        right: 16px;
+        bottom: 68px;
+        width: 356px;
+        max-width: calc(100vw - 32px);
+        border-radius: 18px;
+        background: var(--glass-strong);
+        border: 1px solid var(--glass-border);
+        backdrop-filter: blur(18px);
+        -webkit-backdrop-filter: blur(18px);
+        box-shadow: 0 20px 56px rgba(0, 0, 0, 0.55);
+        z-index: 25;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        transform: translateX(390px);
+        opacity: 0;
+        pointer-events: none;
+        transition:
+          transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+          opacity 0.2s ease;
+      }
+      .drawer.open {
+        transform: translateX(0);
+        opacity: 1;
+        pointer-events: auto;
+      }
+      .drawer-head {
+        padding: 16px 18px 12px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .drawer-kicker {
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--gold);
+        margin-bottom: 4px;
+      }
+      .drawer-title {
+        margin: 0;
+        font-size: 17px;
+        font-weight: 700;
+      }
+      .drawer-close {
+        border: 0;
+        background: rgba(255, 255, 255, 0.08);
+        color: var(--text);
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        cursor: pointer;
+        font-size: 16px;
+      }
+      .drawer-tabs {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+        padding: 10px 18px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      }
+      .drawer-tabs button {
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        background: rgba(255, 255, 255, 0.04);
+        color: var(--muted);
+        border-radius: 10px;
+        padding: 7px 10px;
+        font: inherit;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .drawer-tabs button.active {
+        background: #eef6f9;
+        color: #0e2a30;
+        border-color: #eef6f9;
+      }
+      .drawer-body {
+        padding: 14px 18px 18px;
+        overflow-y: auto;
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .drawer-desc {
+        margin: 0;
+        font-size: 13px;
+        line-height: 1.5;
+        color: var(--muted);
+      }
+      .menu-map-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        align-self: flex-start;
+        padding: 4px 10px;
+        border-radius: 8px;
+        background: rgba(30, 106, 212, 0.18);
+        border: 1px solid rgba(60, 138, 255, 0.35);
+        color: #bfdbfe;
+        font-size: 11.5px;
+        font-weight: 600;
+      }
+      .item-card {
+        padding: 11px 13px;
+        border-radius: 12px;
+        background: rgba(255, 255, 255, 0.05);
+        border: 1px solid rgba(255, 255, 255, 0.09);
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .item-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .item-title {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text);
+      }
+      .item-badge {
+        font-size: 11px;
+        font-weight: 600;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: rgba(24, 165, 181, 0.22);
+        color: #8be9f3;
+        white-space: nowrap;
+      }
+      .item-badge.running {
+        background: rgba(52, 211, 153, 0.22);
+        color: #6ee7b7;
+      }
+      .item-meta {
+        font-size: 12px;
+        color: var(--muted);
+        line-height: 1.4;
+        word-break: break-word;
+      }
+      .drawer-foot {
+        padding: 12px 18px;
+        border-top: 1px solid rgba(255, 255, 255, 0.08);
+        display: flex;
+        gap: 8px;
+      }
+      .open-link {
+        flex: 1;
+        text-align: center;
+        text-decoration: none;
+        padding: 8px 12px;
+        border-radius: 10px;
+        background: linear-gradient(135deg, #0b7480, #1e6ad4);
+        color: #fff;
+        font-size: 12.5px;
+        font-weight: 600;
+      }
+      .open-link.secondary {
+        background: rgba(255, 255, 255, 0.08);
+        color: var(--text);
+        flex: 0 0 auto;
+      }
+
+      /* Bottom Menu-Mapped Legend Bar */
+      .hud-bottom {
+        position: fixed;
+        bottom: 14px;
+        left: 50%;
+        transform: translateX(-50%);
+        max-width: calc(100vw - 24px);
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: 6px 12px;
+        border-radius: 999px;
+        background: var(--glass);
+        border: 1px solid var(--glass-border);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+        box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+        z-index: 20;
+        overflow-x: auto;
+      }
+      .legend-btn {
+        border: 0;
+        background: transparent;
+        color: var(--text);
+        font: inherit;
+        font-size: 12px;
+        font-weight: 500;
+        padding: 4px 9px;
+        border-radius: 999px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        white-space: nowrap;
+      }
+      .legend-btn:hover,
+      .legend-btn.active {
+        background: rgba(255, 255, 255, 0.14);
+      }
+      .legend-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+      }
+      .keys-hint {
+        color: var(--muted);
+        font-size: 11px;
+        padding-left: 8px;
+        margin-left: 4px;
+        border-left: 1px solid rgba(255, 255, 255, 0.14);
+        white-space: nowrap;
+      }
+      .kbd {
+        display: inline-block;
+        padding: 1px 5px;
+        border-radius: 4px;
+        background: rgba(255, 255, 255, 0.1);
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 10px;
+        color: var(--text);
+      }
+
+      @media (max-width: 960px) {
+        .keys-hint {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="canvas-wrap"></div>
+    <div id="labels-layer"></div>
+
+    <header class="hud-top">
+      <div class="hud-pill">
+        <span id="ws-dot" class="brand-dot"></span>
+        <select id="ws-select" class="ws-select" aria-label="Select workspace room">
+          <option value="">Loading workspaces…</option>
+        </select>
+        <span id="ws-status" class="status-pill">
+          <span class="pulse-dot"></span>
+          <span id="ws-status-text">Checking live state…</span>
+        </span>
+      </div>
+
+      <div class="hud-controls" aria-label="Activity simulation mode">
+        <button id="sim-live" class="seg-btn active" type="button" title="Use real live ConclaveHub running jobs">
+          ● Live
+        </button>
+        <button id="sim-job" class="seg-btn" type="button" title="Preview room when jobs are running">
+          ⚡ Job Running
+        </button>
+        <button id="sim-meeting" class="seg-btn" type="button" title="Preview room during an active team meeting">
+          💬 Meeting Active
+        </button>
+        <button id="sim-idle" class="seg-btn" type="button" title="Preview quiet room when no jobs are running">
+          ◌ Idle
+        </button>
+      </div>
+
+      <div class="hud-controls" aria-label="Camera mode">
+        <button id="btn-room" class="seg-btn" type="button">⌂ Room</button>
+        <button id="btn-island" class="seg-btn active" type="button">✦ Island</button>
+        <button id="btn-orbit" class="seg-btn icon-pill active" type="button" title="Toggle gentle auto-orbit">
+          ↻
+        </button>
+        <button id="btn-theme" class="seg-btn icon-pill" type="button" title="Toggle Twilight / Daylight">☾</button>
+        <a id="app-back" class="seg-btn" href="/" title="Return to ConclaveHub Workspace">← App</a>
+      </div>
+    </header>
+
+    <aside id="drawer" class="drawer" aria-label="Station inspector">
+      <div class="drawer-head">
+        <div>
+          <div id="drawer-kicker" class="drawer-kicker">Menu Shortcut</div>
+          <h2 id="drawer-title" class="drawer-title">Station</h2>
+        </div>
+        <button id="drawer-close" class="drawer-close" type="button" aria-label="Close inspector">×</button>
+      </div>
+      <div class="drawer-tabs">
+        <button id="tab-in-room" type="button" class="active">Focus in Room</button>
+        <button id="tab-island" type="button">Island View</button>
+      </div>
+      <div id="drawer-body" class="drawer-body"></div>
+      <div class="drawer-foot">
+        <a id="drawer-link" class="open-link" href="/">Open Menu ↗</a>
+        <a id="drawer-link-2" class="open-link secondary" href="/" style="display: none">Secondary</a>
+      </div>
+    </aside>
+
+    <nav class="hud-bottom" aria-label="Workspace menu stations">
+      <button class="legend-btn" data-zone="computer">
+        <span class="legend-dot" style="background: #3c8aff"></span>Computer → Editor & Sessions
+      </button>
+      <button class="legend-btn" data-zone="meeting">
+        <span class="legend-dot" style="background: #a78bfa"></span>Meeting Table → Meeting & Chat
+      </button>
+      <button class="legend-btn" data-zone="workbench">
+        <span class="legend-dot" style="background: #34d399"></span>Workbench → Worktrees
+      </button>
+      <button class="legend-btn" data-zone="board">
+        <span class="legend-dot" style="background: #fb7185"></span>Wall Board → Tasks & Team
+      </button>
+      <button class="legend-btn" data-zone="shelves">
+        <span class="legend-dot" style="background: #f472b6"></span>Shelves → Skills & Learning
+      </button>
+      <button class="legend-btn" data-zone="terrarium">
+        <span class="legend-dot" style="background: #f0b44c"></span>Terrarium → Daemons & Dreams
+      </button>
+      <span class="keys-hint">
+        <span class="kbd">Drag</span> Orbit · <span class="kbd">Scroll</span> Zoom · <span class="kbd">WASD</span> Move
+      </span>
+    </nav>
+
+    <script type="module">
+      import * as THREE from './vendor/character-three.js';
+
+      // ───────────────────────────────────────────────────────────────────────
+      // 1. Live ConclaveHub State (Per-Workspace)
+      // ───────────────────────────────────────────────────────────────────────
+      const ACCENT_HEX = {
+        teal: 0x0b7480,
+        cobalt: 0x1e6ad4,
+        blue: 0x1e6ad4,
+        gold: 0xd99429,
+        amber: 0xd99429,
+        rose: 0xd9467a,
+        pink: 0xd9467a,
+        violet: 0x7c3aed,
+        purple: 0x7c3aed,
+        emerald: 0x059669,
+        green: 0x059669,
+      };
+      const ACCENT_CSS = {
+        teal: '#18a5b5',
+        cobalt: '#3c8aff',
+        blue: '#3c8aff',
+        gold: '#f0b44c',
+        amber: '#f0b44c',
+        rose: '#f472b6',
+        pink: '#f472b6',
+        violet: '#a78bfa',
+        purple: '#a78bfa',
+        emerald: '#34d399',
+        green: '#34d399',
+      };
+
+      const state = {
+        workspaces: [],
+        agentsById: new Map(),
+        allAgents: [],
+        tasks: [],
+        sessions: [],
+        daemons: null,
+        skillsByAgent: new Map(),
+        currentWsId: '',
+        /** 'live' | 'job' | 'meeting' | 'idle' */
+        simMode: 'live',
+      };
+
+      async function fetchJson(url) {
+        try {
+          const r = await fetch(url);
+          if (!r.ok) return null;
+          const j = await r.json();
+          return j?.data ?? j;
+        } catch {
+          return null;
+        }
+      }
+
+      function currentWorkspace() {
+        return state.workspaces.find((w) => w.id === state.currentWsId) || state.workspaces[0] || null;
+      }
+
+      function workspaceAgents(ws) {
+        if (!ws) return state.allAgents;
+        const ids = Array.isArray(ws.agents) && ws.agents.length ? ws.agents : [];
+        const resolved = ids.map((id) => state.agentsById.get(id)).filter(Boolean);
+        return resolved.length ? resolved : state.allAgents.slice(0, 4);
+      }
+
+      function workspaceTasks(ws) {
+        if (!ws) return state.tasks;
+        const key = (ws.caseName || ws.name || ws.id || '').toLowerCase();
+        return state.tasks.filter((t) => {
+          const tc = (t.caseName || '').toLowerCase();
+          return tc === key || tc.replace(/[-_\s]/g, '') === key.replace(/[-_\s]/g, '');
+        });
+      }
+
+      function workspaceSessions(ws) {
+        if (!ws) return state.sessions;
+        const key = (ws.caseName || ws.name || ws.id || '').toLowerCase();
+        return state.sessions.filter((s) => {
+          const wd = `${s.workingDir || ''} ${s.name || ''}`.toLowerCase();
+          return key && wd.includes(key);
+        });
+      }
+
+      /** Compute who should physically occupy the 3D room right now based on real jobs/meetings (or sim mode). */
+      function computeRoomActivity() {
+        const ws = currentWorkspace();
+        const roster = workspaceAgents(ws);
+        const tasks = workspaceTasks(ws);
+        const sessions = workspaceSessions(ws);
+
+        if (state.simMode === 'idle') {
+          return { mode: 'idle', statusLabel: 'Idle — 0 running jobs (room quiet)', workers: [], meetingMembers: [] };
+        }
+        if (state.simMode === 'meeting') {
+          return {
+            mode: 'meeting',
+            statusLabel: `Meeting active — ${roster.length} agent(s) at table`,
+            workers: [],
+            meetingMembers: roster.slice(0, 5).map((ag, idx) => ({
+              agent: ag,
+              note: idx === 0 ? 'Leading architecture sync' : `Reviewing ${ag.role || 'module'}`,
+              speaking: idx === 0,
+            })),
+          };
+        }
+        if (state.simMode === 'job') {
+          const lead = roster.find((a) => a.id === ws?.lead || a.roleId === 'lead') || roster[0];
+          const specialists = roster.filter((a) => a !== lead);
+          const workers = specialists.slice(0, 2).map((ag, i) => ({
+            agent: ag,
+            station: i === 0 ? 'computer' : 'workbench',
+            taskTitle: i === 0 ? 'Coding core feature & tests' : 'Building parallel worktree branch',
+          }));
+          const meetingMembers = [lead, ...specialists.slice(2, 4)].filter(Boolean).map((ag, i) => ({
+            agent: ag,
+            note: i === 0 ? 'Coordinating running jobs' : 'Standing by for handoff',
+            speaking: i === 0,
+          }));
+          return {
+            mode: 'job',
+            statusLabel: `Job running — ${workers.length + meetingMembers.length} active agent(s)`,
+            workers,
+            meetingMembers,
+          };
+        }
+
+        // REAL LIVE MODE: only populate the room when jobs or active sessions are actually running!
+        const runningTasks = tasks.filter((t) => t.state === 'running' || t.state === 'in_progress');
+        const busySessions = sessions.filter(
+          (s) => s.status === 'busy' || s.status === 'working' || s.status === 'running'
+        );
+
+        const activeMap = new Map();
+        for (const t of runningTasks) {
+          const ag = state.agentsById.get(t.to) || roster.find((a) => a.id === t.to);
+          if (ag) activeMap.set(ag.id, { agent: ag, taskTitle: t.title || 'Running task' });
+        }
+        for (const s of busySessions) {
+          const ag = roster.find((a) => (s.name || '').toLowerCase().includes((a.name || a.id).toLowerCase()));
+          if (ag && !activeMap.has(ag.id)) {
+            activeMap.set(ag.id, { agent: ag, taskTitle: s.name || 'Active session' });
+          }
+        }
+
+        const activeList = [...activeMap.values()];
+        if (activeList.length === 0) {
+          return {
+            mode: 'idle',
+            statusLabel: 'Live: Idle (0 running jobs — click ⚡ Job Running to preview)',
+            workers: [],
+            meetingMembers: [],
+          };
+        }
+
+        const workers = activeList.slice(0, 2).map((item, i) => ({
+          agent: item.agent,
+          station: i === 0 ? 'computer' : 'workbench',
+          taskTitle: item.taskTitle,
+        }));
+        const meetingMembers = activeList.slice(2, 6).map((item, i) => ({
+          agent: item.agent,
+          note: item.taskTitle,
+          speaking: i === 0,
+        }));
+        // If Lead is running a multi-agent job, seat Lead at the meeting table coordinating
+        if (activeList.length >= 2) {
+          const lead = roster.find((a) => a.id === ws?.lead || a.roleId === 'lead');
+          if (lead && !activeMap.has(lead.id)) {
+            meetingMembers.unshift({ agent: lead, note: 'Coordinating active job', speaking: true });
+          }
+        }
+        return {
+          mode: 'job',
+          statusLabel: `Live: ${activeList.length} job(s) running in this workspace`,
+          workers,
+          meetingMembers,
+        };
+      }
+
+      async function loadWorkspaceData(initial = false) {
+        const [workspaces, agents, tasks, sessions, daemons] = await Promise.all([
+          fetchJson('/api/workspaces'),
+          fetchJson('/api/agents'),
+          fetchJson('/api/tasks'),
+          fetchJson('/api/sessions'),
+          fetchJson('/api/daemons?limit=12'),
+        ]);
+
+        state.workspaces =
+          Array.isArray(workspaces) && workspaces.length
+            ? workspaces
+            : [{ id: 'default', name: 'Workspace', caseName: 'default', logo: { color: 'teal' }, agents: [] }];
+        state.allAgents =
+          Array.isArray(agents) && agents.length
+            ? agents
+            : [
+                { id: 'mira', name: 'Mira', role: 'Team Lead', roleId: 'lead', preferredCli: 'codex' },
+                { id: 'arun', name: 'Arun', role: 'Backend Engineer', preferredCli: 'opencode' },
+                { id: 'lena', name: 'Lena', role: 'Frontend Engineer', preferredCli: 'opencode' },
+              ];
+        state.agentsById = new Map(state.allAgents.map((a) => [a.id, a]));
+        state.tasks = Array.isArray(tasks) ? tasks : [];
+        state.sessions = Array.isArray(sessions) ? sessions : [];
+        state.daemons = daemons;
+
+        if (initial || !state.currentWsId) {
+          const urlWs = new URLSearchParams(location.search).get('ws');
+          const picked = state.workspaces.find((w) => w.id === urlWs) || state.workspaces[0];
+          state.currentWsId = picked.id;
+          const sel = document.getElementById('ws-select');
+          sel.innerHTML = '';
+          for (const w of state.workspaces) {
+            const opt = document.createElement('option');
+            opt.value = w.id;
+            opt.textContent = `Room: ${w.name || w.id}`;
+            if (w.id === state.currentWsId) opt.selected = true;
+            sel.appendChild(opt);
+          }
+        }
+
+        const ws = currentWorkspace();
+        const leadId = ws?.lead || state.allAgents[0]?.id;
+        if (leadId && !state.skillsByAgent.has(leadId)) {
+          const sk = await fetchJson(`/api/agents/${encodeURIComponent(leadId)}/skills`);
+          if (Array.isArray(sk)) state.skillsByAgent.set(leadId, sk);
+        }
+
+        applyWorkspaceRoom();
+      }
+
+      // ───────────────────────────────────────────────────────────────────────
+      // 2. Three.js Scene, Lighting & Renderer
+      // ───────────────────────────────────────────────────────────────────────
+      const wrap = document.getElementById('canvas-wrap');
+      const scene = new THREE.Scene();
+      let isNight = true;
+      scene.background = new THREE.Color(0x060b14);
+
+      const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.1, 160);
+      const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFShadowMap;
+      wrap.appendChild(renderer.domElement);
+
+      const hemiLight = new THREE.HemisphereLight(0xaad9f5, 0x3b2c22, 0.95);
+      scene.add(hemiLight);
+
+      const keyLight = new THREE.DirectionalLight(0xffe4b8, 1.45);
+      keyLight.position.set(11, 16, 10);
+      keyLight.castShadow = true;
+      keyLight.shadow.mapSize.set(1024, 1024);
+      keyLight.shadow.camera.near = 2;
+      keyLight.shadow.camera.far = 42;
+      keyLight.shadow.camera.left = -12;
+      keyLight.shadow.camera.right = 12;
+      keyLight.shadow.camera.top = 12;
+      keyLight.shadow.camera.bottom = -12;
+      scene.add(keyLight);
+
+      const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.55);
+      rimLight.position.set(-12, 8, -10);
+      scene.add(rimLight);
+
+      const warmFill = new THREE.DirectionalLight(0xfbbf24, 0.52);
+      warmFill.position.set(-6, 7, 10);
+      scene.add(warmFill);
+
+      const mat = (color, opts = {}) =>
+        new THREE.MeshLambertMaterial({ color, flatShading: opts.flat ?? false, ...opts });
+
+      function box(w, h, d, material, x = 0, y = 0, z = 0, shadow = true) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+        m.position.set(x, y, z);
+        if (shadow) {
+          m.castShadow = true;
+          m.receiveShadow = true;
+        }
+        return m;
+      }
+
+      function cyl(rt, rb, h, seg, material, x = 0, y = 0, z = 0) {
+        const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), material);
+        m.position.set(x, y, z);
+        m.castShadow = true;
+        m.receiveShadow = true;
+        return m;
+      }
+
+      // 3. Ambient Motes
+      const starsGroup = new THREE.Group();
+      scene.add(starsGroup);
+      const moteMeshes = [];
+      const moteColors = [0x8be9f3, 0xf0b44c, 0xf472b6, 0x34d399, 0xffffff];
+      for (let i = 0; i < 90; i++) {
+        const r = 13 + Math.random() * 24;
+        const theta = Math.random() * Math.PI * 2;
+        const phi = (Math.random() - 0.35) * Math.PI * 0.72;
+        const m = new THREE.Mesh(
+          new THREE.IcosahedronGeometry(0.04 + Math.random() * 0.1, 0),
+          new THREE.MeshBasicMaterial({
+            color: moteColors[i % moteColors.length],
+            transparent: true,
+            opacity: 0.45 + Math.random() * 0.45,
+          })
+        );
+        m.position.set(r * Math.cos(theta) * Math.cos(phi), r * Math.sin(phi) + 2, r * Math.sin(theta) * Math.cos(phi));
+        m.userData = { baseY: m.position.y, speed: 0.4 + Math.random() * 0.8, phase: Math.random() * 6.28 };
+        starsGroup.add(m);
+        moteMeshes.push(m);
+      }
+
+      // 4. Floating Island Diorama
+      const island = new THREE.Group();
+      scene.add(island);
+
+      const grassMat = mat(0x1f5a38, { flat: true });
+      const mossMat = mat(0x2d7a4a, { flat: true });
+      const earthMat = mat(0x2b2421, { flat: true });
+      const stoneMat = mat(0x3a4754, { flat: true });
+      const woodLight = mat(0xba7c42);
+      const woodDark = mat(0x8c5527);
+      const frameDark = mat(0x131a22);
+      const waterMat = new THREE.MeshLambertMaterial({
+        color: 0x38d9e8,
+        emissive: 0x0b7480,
+        emissiveIntensity: 0.45,
+        transparent: true,
+        opacity: 0.88,
+      });
+
+      island.add(cyl(7.8, 7.4, 0.7, 24, grassMat, 0, -0.35, 0));
+      island.add(cyl(7.4, 4.5, 2.3, 14, earthMat, 0, -1.8, 0));
+      island.add(cyl(4.5, 1.3, 2.2, 10, stoneMat, 0, -3.9, 0));
+
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        if (a > 0.35 && a < 1.15) continue;
+        const dist = 6.5 + (i % 3) * 0.4;
+        const boulder = new THREE.Mesh(
+          new THREE.IcosahedronGeometry(0.65 + (i % 3) * 0.22, 0),
+          i % 2 === 0 ? mossMat : grassMat
+        );
+        boulder.scale.set(1.3, 0.55, 1.1);
+        boulder.position.set(Math.cos(a) * dist, -0.05, Math.sin(a) * dist);
+        boulder.receiveShadow = true;
+        island.add(boulder);
+      }
+
+      const flowerColors = [0xf472b6, 0xf0b44c, 0x60a5fa, 0xfb7185, 0xfef08a];
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * Math.PI * 2 + 0.15;
+        if (a > 0.5 && a < 1.05) continue;
+        const dist = 5.7 + (i % 4) * 0.42;
+        const fx = Math.cos(a) * dist;
+        const fz = Math.sin(a) * dist;
+        island.add(cyl(0.05, 0.05, 0.35, 6, mossMat, fx, 0.18, fz));
+        const cap = new THREE.Mesh(
+          new THREE.SphereGeometry(0.14 + (i % 2) * 0.06, 8, 6),
+          mat(flowerColors[i % flowerColors.length], {
+            emissive: flowerColors[i % flowerColors.length],
+            emissiveIntensity: 0.18,
+          })
+        );
+        cap.position.set(fx, 0.38, fz);
+        island.add(cap);
+      }
+
+      for (let s = 0; s < 5; s++) {
+        island.add(box(2.1, 0.16, 0.52, s % 2 === 0 ? woodLight : woodDark, 2.2, 0.02 - s * 0.18, 4.95 + s * 0.48));
+      }
+
+      const pond = new THREE.Mesh(new THREE.CircleGeometry(1.15, 20), waterMat);
+      pond.rotation.x = -Math.PI / 2;
+      pond.position.set(-4.5, 0.03, 4.3);
+      island.add(pond);
+      island.add(box(0.95, 5.2, 0.22, waterMat, -4.75, -2.55, 5.35, false));
+
+      const droplets = [];
+      for (let i = 0; i < 12; i++) {
+        const d = new THREE.Mesh(
+          new THREE.SphereGeometry(0.11 + (i % 3) * 0.04, 6, 6),
+          new THREE.MeshBasicMaterial({ color: 0xa5f3fc, transparent: true, opacity: 0.85 })
+        );
+        d.position.set(-4.75 + (Math.random() - 0.5) * 0.7, -Math.random() * 5, 5.4 + (Math.random() - 0.5) * 0.15);
+        d.userData = { speed: 1.6 + Math.random() * 1.4 };
+        island.add(d);
+        droplets.push(d);
+      }
+
+      // 5. Glass-and-Timber Per-Workspace Studio Building
+      const studio = new THREE.Group();
+      island.add(studio);
+
+      for (let gx = -4; gx < 4; gx++) {
+        for (let gz = -3; gz < 4; gz++) {
+          studio.add(
+            box(1.22, 0.14, 1.22, (gx + gz) % 2 === 0 ? woodLight : woodDark, gx * 1.24 + 0.62, 0.07, gz * 1.24 + 0.62)
+          );
+        }
+      }
+
+      // Workspace-tinted rug & neon top accent strip (updates per workspace!)
+      const wsAccentMat = mat(0x0b7480, { emissive: 0x0b7480, emissiveIntensity: 0.25 });
+      const wsGlowStripMat = new THREE.MeshBasicMaterial({ color: 0x18a5b5 });
+      studio.add(box(5.6, 0.04, 4.2, wsAccentMat, 0.1, 0.16, 0.9));
+      studio.add(box(5.0, 0.05, 3.6, mat(0x162936), 0.1, 0.165, 0.9));
+      studio.add(box(4.4, 0.055, 3.0, mat(0x233847), 0.1, 0.17, 0.9));
+
+      const W = 10.0;
+      const D = 8.6;
+      const H = 4.4;
+      const ox = 0;
+      const oz = 0.6;
+      for (const [cx, cz] of [
+        [ox - W / 2, oz - D / 2],
+        [ox + W / 2, oz - D / 2],
+        [ox - W / 2, oz + D / 2],
+        [ox + W / 2, oz + D / 2],
+        [ox, oz - D / 2],
+        [ox - W / 2, oz],
+        [ox + W / 2, oz],
+      ]) {
+        studio.add(box(0.16, H, 0.16, frameDark, cx, H / 2, cz));
+      }
+      studio.add(box(W + 0.16, 0.16, 0.16, frameDark, ox, H, oz - D / 2));
+      studio.add(box(W + 0.16, 0.16, 0.16, frameDark, ox, H, oz + D / 2));
+      studio.add(box(0.16, 0.16, D + 0.16, frameDark, ox - W / 2, H, oz));
+      studio.add(box(0.16, 0.16, D + 0.16, frameDark, ox + W / 2, H, oz));
+      studio.add(box(0.12, 0.12, D, frameDark, ox, H, oz));
+      studio.add(box(W, 0.12, 0.12, frameDark, ox, H, oz));
+      // Glowing workspace color bar along back roof beam
+      studio.add(box(W - 0.4, 0.08, 0.08, wsGlowStripMat, ox, H - 0.12, oz - D / 2 + 0.08, false));
+
+      const glassMatBack = new THREE.MeshLambertMaterial({
+        color: 0x99d6ea,
+        transparent: true,
+        opacity: 0.13,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const glassMatFront = new THREE.MeshLambertMaterial({
+        color: 0x99d6ea,
+        transparent: true,
+        opacity: 0.15,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const roofGlass = new THREE.Mesh(new THREE.PlaneGeometry(W, D), glassMatFront);
+      roofGlass.rotation.x = Math.PI / 2;
+      roofGlass.position.set(ox, H + 0.02, oz);
+      studio.add(roofGlass);
+
+      const backGlass = new THREE.Mesh(new THREE.PlaneGeometry(W, H), glassMatBack);
+      backGlass.position.set(ox, H / 2, oz - D / 2);
+      studio.add(backGlass);
+
+      const leftGlass = new THREE.Mesh(new THREE.PlaneGeometry(D, H), glassMatBack);
+      leftGlass.rotation.y = Math.PI / 2;
+      leftGlass.position.set(ox - W / 2, H / 2, oz);
+      studio.add(leftGlass);
+
+      const rightGlass = new THREE.Mesh(new THREE.PlaneGeometry(D, H), glassMatFront);
+      rightGlass.rotation.y = Math.PI / 2;
+      rightGlass.position.set(ox + W / 2, H / 2, oz);
+      studio.add(rightGlass);
+
+      const frontLeftGlass = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.52, H), glassMatFront);
+      frontLeftGlass.position.set(ox - W * 0.24, H / 2, oz + D / 2);
+      studio.add(frontLeftGlass);
+
+      const lampGlowMat = new THREE.MeshBasicMaterial({ color: 0xffdf85 });
+      for (const [lx, lz] of [
+        [-2.4, -0.3],
+        [2.4, -0.3],
+      ]) {
+        studio.add(cyl(0.02, 0.02, 0.72, 6, frameDark, lx, H - 0.36, lz));
+        studio.add(cyl(0.28, 0.62, 0.24, 14, mat(0xe6a63b), lx, H - 0.74, lz));
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), lampGlowMat);
+        bulb.position.set(lx, H - 0.86, lz);
+        studio.add(bulb);
+      }
+
+      // ───────────────────────────────────────────────────────────────────────
+      // 6. Six Menu-Mapped Furniture Stations
+      // ───────────────────────────────────────────────────────────────────────
+      // A) COMPUTER DESK -> Editor & Live Sessions (screen glows bright when jobs run, dims on idle!)
+      const deskGroup = new THREE.Group();
+      deskGroup.position.set(-3.75, 0.14, 0.85);
+      deskGroup.add(box(1.5, 0.12, 3.6, woodLight, 0, 1.12, 0));
+      deskGroup.add(box(1.35, 1.06, 0.7, mat(0x1f2b36), 0, 0.53, -1.35));
+      deskGroup.add(box(1.35, 1.06, 0.7, mat(0x1f2b36), 0, 0.53, 1.35));
+      // Dual monitor setup
+      deskGroup.add(box(0.08, 0.96, 2.0, frameDark, -0.42, 1.75, 0));
+      const monitorScreenMat = new THREE.MeshBasicMaterial({ color: 0x0f2533 });
+      deskGroup.add(box(0.09, 0.84, 1.88, monitorScreenMat, -0.37, 1.75, 0, false));
+      deskGroup.add(box(0.12, 0.35, 0.25, frameDark, -0.45, 1.3, 0));
+      deskGroup.add(box(0.32, 0.05, 0.88, mat(0xdbeafe), 0.18, 1.21, 0));
+      // Pink mushroom desk lamp
+      deskGroup.add(cyl(0.08, 0.12, 0.28, 10, mat(0xfce7f3), -0.15, 1.32, -1.25));
+      const mushCap = new THREE.Mesh(
+        new THREE.SphereGeometry(0.28, 12, 8),
+        mat(0xf472b6, { emissive: 0xec4899, emissiveIntensity: 0.45 })
+      );
+      mushCap.scale.set(1, 0.65, 1);
+      mushCap.position.set(-0.15, 1.5, -1.25);
+      deskGroup.add(mushCap);
+      // Coding chair
+      deskGroup.add(box(0.75, 0.12, 0.75, mat(0x202a36), 1.08, 0.68, 0));
+      deskGroup.add(box(0.12, 0.9, 0.72, mat(0x202a36), 1.4, 1.15, 0));
+      deskGroup.add(cyl(0.08, 0.08, 0.65, 8, frameDark, 1.08, 0.35, 0));
+      studio.add(deskGroup);
+
+      // B) TEAM MEETING TABLE -> Live Meeting & Channels (filled with agents when job/meeting runs!)
+      const meetingGroup = new THREE.Group();
+      meetingGroup.position.set(2.35, 0.14, 1.75);
+      // Round oak & dark-glass conference table + active center ring
+      meetingGroup.add(cyl(1.45, 1.45, 0.12, 24, woodLight, 0, 1.04, 0));
+      meetingGroup.add(cyl(1.12, 1.12, 0.13, 24, mat(0x162633), 0, 1.045, 0));
+      const meetingGlowMat = new THREE.MeshBasicMaterial({ color: 0x334155 });
+      const meetingRing = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.035, 8, 28), meetingGlowMat);
+      meetingRing.rotation.x = Math.PI / 2;
+      meetingRing.position.set(0, 1.13, 0);
+      meetingGroup.add(meetingRing);
+      meetingGroup.add(cyl(0.22, 0.55, 1.0, 12, frameDark, 0, 0.5, 0));
+      // 5 meeting chairs arranged around the table
+      const CHAIR_ANGLES = [0, 1.25, 2.5, 3.75, 5.0];
+      for (const a of CHAIR_ANGLES) {
+        const cx = Math.cos(a) * 1.72;
+        const cz = Math.sin(a) * 1.72;
+        const ch = new THREE.Group();
+        ch.position.set(cx, 0, cz);
+        ch.rotation.y = -a + Math.PI / 2;
+        ch.add(box(0.58, 0.1, 0.58, mat(0x283645), 0, 0.62, 0));
+        ch.add(box(0.58, 0.65, 0.1, mat(0x283645), 0, 0.96, 0.26));
+        ch.add(cyl(0.06, 0.06, 0.6, 8, frameDark, 0, 0.31, 0));
+        meetingGroup.add(ch);
+      }
+      studio.add(meetingGroup);
+
+      // C) WORKBENCH -> Git Worktrees & Branches (center-left)
+      const benchGroup = new THREE.Group();
+      benchGroup.position.set(-0.95, 0.14, 1.9);
+      benchGroup.add(box(2.35, 0.14, 1.45, woodLight, 0, 1.08, 0));
+      for (const [lx, lz] of [
+        [-1.04, -0.6],
+        [1.04, -0.6],
+        [-1.04, 0.6],
+        [1.04, 0.6],
+      ]) {
+        benchGroup.add(box(0.1, 1.04, 0.1, frameDark, lx, 0.52, lz));
+      }
+      benchGroup.add(box(1.55, 0.03, 0.95, mat(0x168053), -0.1, 1.17, 0));
+      const holoMat = new THREE.MeshBasicMaterial({ color: 0x164e63 });
+      benchGroup.add(box(0.65, 0.05, 0.42, holoMat, -0.15, 1.21, 0.04, false));
+      // Articulated architect lamp
+      benchGroup.add(cyl(0.14, 0.16, 0.06, 12, frameDark, 0.85, 1.18, -0.38));
+      const arm1 = box(0.05, 0.72, 0.05, frameDark, 0.74, 1.5, -0.38);
+      arm1.rotation.z = 0.35;
+      benchGroup.add(arm1);
+      const arm2 = box(0.05, 0.56, 0.05, frameDark, 0.48, 1.9, -0.38);
+      arm2.rotation.z = -0.75;
+      benchGroup.add(arm2);
+      benchGroup.add(
+        cyl(0.1, 0.18, 0.15, 10, mat(0xf0b44c, { emissive: 0xf0b44c, emissiveIntensity: 0.4 }), 0.28, 1.76, -0.38)
+      );
+      studio.add(benchGroup);
+
+      // D) WALL KANBAN BOARD -> Tasks & Team Org (back-left wall)
+      const boardGroup = new THREE.Group();
+      boardGroup.position.set(-2.95, 2.35, -3.55);
+      boardGroup.add(box(2.5, 1.65, 0.1, frameDark, 0, 0, 0));
+      boardGroup.add(box(2.34, 1.48, 0.11, mat(0x0f1d2a), 0, 0, 0.02));
+      // 3 Kanban columns of sticky cards
+      const colColors = [0xf0b44c, 0x34d399, 0x3c8aff];
+      for (let c = 0; c < 3; c++) {
+        for (let r = 0; r < 3; r++) {
+          boardGroup.add(box(0.56, 0.28, 0.04, mat(colColors[c]), -0.72 + c * 0.72, 0.42 - r * 0.38, 0.09, false));
+        }
+      }
+      studio.add(boardGroup);
+
+      // E) DREAM TERRARIUM -> Background Daemons & Memory Dreaming (back center)
+      const terraGroup = new THREE.Group();
+      terraGroup.position.set(-0.2, 0.14, -3.05);
+      terraGroup.add(box(2.1, 1.12, 0.82, mat(0x22303c), 0, 0.56, 0));
+      terraGroup.add(box(2.2, 0.12, 0.9, woodLight, 0, 1.16, 0));
+      terraGroup.add(
+        box(
+          1.15,
+          0.8,
+          0.6,
+          new THREE.MeshLambertMaterial({ color: 0xbef264, transparent: true, opacity: 0.22 }),
+          -0.18,
+          1.62,
+          0
+        )
+      );
+      terraGroup.add(box(1.05, 0.14, 0.5, mat(0x2f4f38), -0.18, 1.29, 0));
+      terraGroup.add(box(0.75, 0.05, 0.08, new THREE.MeshBasicMaterial({ color: 0xfef08a }), -0.18, 1.98, 0, false));
+      for (const px of [-0.42, -0.15, 0.1]) {
+        const plant = new THREE.Mesh(new THREE.IcosahedronGeometry(0.21, 0), mat(0x34d399, { flat: true }));
+        plant.position.set(px, 1.48, 0);
+        terraGroup.add(plant);
+      }
+      const dreamOrb = new THREE.Mesh(
+        new THREE.SphereGeometry(0.18, 12, 10),
+        mat(0xf0b44c, { emissive: 0xf0b44c, emissiveIntensity: 0.75 })
+      );
+      dreamOrb.position.set(0.72, 1.56, 0);
+      terraGroup.add(dreamOrb);
+      studio.add(terraGroup);
+
+      // F) OPEN RESEARCH BOOKSHELF -> Skills & Learning (back-right wall)
+      const shelfGroup = new THREE.Group();
+      shelfGroup.position.set(2.95, 0.14, -3.05);
+      shelfGroup.add(box(2.7, 3.85, 0.1, woodDark, 0, 1.92, -0.26));
+      shelfGroup.add(box(0.12, 3.85, 0.62, woodDark, -1.31, 1.92, 0));
+      shelfGroup.add(box(0.12, 3.85, 0.62, woodDark, 1.31, 1.92, 0));
+      shelfGroup.add(box(2.74, 0.12, 0.64, woodDark, 0, 3.84, 0));
+      for (let row = 0; row < 5; row++) {
+        const sy = 0.35 + row * 0.72;
+        shelfGroup.add(box(2.54, 0.08, 0.56, woodLight, 0, sy, 0.02));
+        const bookColors = [0xef4444, 0x3b82f6, 0xf59e0b, 0x10b981, 0xec4899, 0x8b5cf6, 0x06b6d4];
+        for (let b = 0; b < 9; b++) {
+          const bh = 0.38 + ((b * 7 + row * 3) % 4) * 0.06;
+          shelfGroup.add(
+            box(
+              0.17,
+              bh,
+              0.36,
+              mat(bookColors[(b + row * 2) % bookColors.length]),
+              -1.04 + b * 0.26,
+              sy + bh / 2 + 0.04,
+              0.06
+            )
+          );
+        }
+      }
+      for (let i = 0; i < 12; i++) {
+        const side = i % 2 === 0 ? -1.34 : 1.34;
+        const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.14, 7, 5), mat(0x22c55e));
+        leaf.scale.set(1.4, 0.55, 0.6);
+        leaf.position.set(side, 3.6 - i * 0.26, 0.32);
+        shelfGroup.add(leaf);
+      }
+      studio.add(shelfGroup);
+
+      // ───────────────────────────────────────────────────────────────────────
+      // 7. Dynamic Live Agent Avatars (Rendered ONLY When Active!)
+      // ───────────────────────────────────────────────────────────────────────
+      const agentsGroup = new THREE.Group();
+      studio.add(agentsGroup);
+      const animatedAgents = [];
+
+      const SHIRT_COLORS = [0x0b7480, 0x1e6ad4, 0xd97706, 0xdb2777, 0x7c3aed, 0x059669];
+      const HAIR_COLORS = [0x1e293b, 0x451a03, 0x713f12, 0x312e81, 0x7c2d12];
+      const SKIN_COLORS = [0xf5cfa0, 0xe8b48a, 0xd69e72, 0xfadcc2];
+
+      function colorHash(str) {
+        let h = 0;
+        for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0;
+        return h;
+      }
+
+      function spawnAgentAvatar(ag, pos, rotY, seated, statusText, isSpeaking = false) {
+        const g = new THREE.Group();
+        g.position.set(pos[0], pos[1], pos[2]);
+        g.rotation.y = rotY;
+
+        const h = colorHash(ag.id || ag.name || 'a');
+        const shirt = mat(SHIRT_COLORS[h % SHIRT_COLORS.length]);
+        const hair = mat(HAIR_COLORS[(h >> 3) % HAIR_COLORS.length]);
+        const skin = mat(SKIN_COLORS[(h >> 5) % SKIN_COLORS.length]);
+        const pants = mat(0x1f2937);
+
+        const baseY = seated ? 0.36 : 0.0;
+        if (!seated) {
+          g.add(cyl(0.11, 0.1, 0.56, 8, pants, -0.13, 0.28, 0));
+          g.add(cyl(0.11, 0.1, 0.56, 8, pants, 0.13, 0.28, 0));
+        }
+        g.add(cyl(0.24, 0.28, 0.62, 10, shirt, 0, baseY + 0.82, 0));
+        const armL = cyl(0.08, 0.07, 0.45, 8, shirt, -0.32, baseY + 0.82, 0.1);
+        armL.rotation.z = 0.24;
+        armL.rotation.x = -0.45;
+        g.add(armL);
+        const armR = cyl(0.08, 0.07, 0.45, 8, shirt, 0.32, baseY + 0.82, 0.1);
+        armR.rotation.z = -0.24;
+        armR.rotation.x = -0.45;
+        g.add(armR);
+
+        const headY = baseY + 1.38;
+        const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.28, 14, 12), skin);
+        headMesh.position.set(0, headY, 0);
+        g.add(headMesh);
+        const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.3, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.58), hair);
+        hairCap.position.set(0, headY + 0.03, -0.02);
+        g.add(hairCap);
+
+        const isLead = ag.roleId === 'lead' || /lead/i.test(ag.role || '') || ag.id === currentWorkspace()?.lead;
+        if (isLead || isSpeaking) {
+          const ring = new THREE.Mesh(
+            new THREE.TorusGeometry(0.22, 0.026, 8, 20),
+            new THREE.MeshBasicMaterial({ color: isSpeaking ? 0x34d399 : 0xf0b44c })
+          );
+          ring.rotation.x = Math.PI / 2;
+          ring.position.set(0, headY + 0.42, 0);
+          g.add(ring);
+        }
+
+        agentsGroup.add(g);
+        animatedAgents.push({
+          agent: ag,
+          group: g,
+          baseY: pos[1],
+          phase: (h % 10) * 0.6,
+          statusText,
+          anchor: new THREE.Vector3(pos[0], pos[1] + headY + 0.62, pos[2]),
+          focusCam: new THREE.Vector3(pos[0] * 0.45, 2.4, Math.min(4.6, pos[2] + 2.6)),
+          focusTarget: new THREE.Vector3(pos[0], pos[1] + headY - 0.15, pos[2]),
+        });
+      }
+
+      // ───────────────────────────────────────────────────────────────────────
+      // 8. Menu-Mapped Zones & Inspector Drawer
+      // ───────────────────────────────────────────────────────────────────────
+      const wsBase = () => {
+        const ws = currentWorkspace();
+        return ws ? `/w/${encodeURIComponent(ws.id)}` : '';
+      };
+
+      const ZONES = {
+        computer: {
+          id: 'computer',
+          label: 'Computer',
+          menuHint: 'Editor & Sessions',
+          kicker: 'Station → Code Editor & Live Sessions',
+          color: '#3c8aff',
+          anchor: new THREE.Vector3(-3.7, 2.65, 0.85),
+          roomCam: new THREE.Vector3(-0.3, 2.3, 2.2),
+          roomTarget: new THREE.Vector3(-3.8, 1.55, 0.85),
+          getLinks: () => [
+            { href: `${wsBase()}/editor`, label: 'Open Code Editor ↗' },
+            { href: '/sessions', label: 'Sessions' },
+          ],
+          desc: 'Represents live CLI coding sessions and your built-in Monaco Code Editor for this workspace.',
+          getItems: () => {
+            const ws = currentWorkspace();
+            const sess = workspaceSessions(ws);
+            if (!sess.length) {
+              return [
+                { title: 'No live CLI sessions', badge: 'standby', meta: 'Monitors dim automatically when idle.' },
+              ];
+            }
+            return sess.slice(0, 6).map((s) => ({
+              title: s.name || s.id,
+              badge: s.status || 'idle',
+              meta: `${s.mode || 'cli'} · ${s.workingDir || ''}`,
+              running: s.status === 'busy' || s.status === 'working',
+            }));
+          },
+        },
+        meeting: {
+          id: 'meeting',
+          label: 'Meeting Table',
+          menuHint: 'Meeting & Chat',
+          kicker: 'Station → Live Meeting & Channels',
+          color: '#a78bfa',
+          anchor: new THREE.Vector3(2.35, 2.35, 1.75),
+          roomCam: new THREE.Vector3(-0.2, 2.65, 4.35),
+          roomTarget: new THREE.Vector3(2.35, 1.25, 1.75),
+          getLinks: () => [
+            { href: `${wsBase()}/general`, label: 'Open Workspace Chat ↗' },
+            { href: '/activity', label: 'Activity' },
+          ],
+          desc: 'Populated automatically by your agents whenever a job is running or a Live Meeting is active.',
+          getItems: () => {
+            const ws = currentWorkspace();
+            const act = computeRoomActivity();
+            const items = [];
+            if (act.meetingMembers.length) {
+              for (const m of act.meetingMembers) {
+                items.push({
+                  title: `${m.agent.name || m.agent.id} (${m.agent.role || 'Agent'})`,
+                  badge: m.speaking ? 'speaking' : 'at table',
+                  meta: m.note,
+                  running: true,
+                });
+              }
+            } else {
+              items.push({
+                title: 'Meeting table quiet',
+                badge: 'empty',
+                meta: 'Click "💬 Meeting Active" or "⚡ Job Running" above to preview agents filling the table.',
+              });
+            }
+            for (const ch of (ws?.channels || []).slice(0, 4)) {
+              items.push({ title: `#${ch.id}`, badge: 'channel', meta: ch.topic || 'Workspace channel' });
+            }
+            return items;
+          },
+        },
+        workbench: {
+          id: 'workbench',
+          label: 'Workbench',
+          menuHint: 'Git Worktrees',
+          kicker: 'Station → Parallel Git Worktrees',
+          color: '#34d399',
+          anchor: new THREE.Vector3(-0.95, 2.15, 1.9),
+          roomCam: new THREE.Vector3(-0.95, 2.45, 4.5),
+          roomTarget: new THREE.Vector3(-0.95, 1.2, 1.85),
+          getLinks: () => [{ href: `${wsBase()}/tasks`, label: 'Open Workspace Tasks & Worktrees ↗' }],
+          desc: 'Parallel Git worktrees where specialist agents build features simultaneously without stepping on main.',
+          getItems: () => {
+            const ws = currentWorkspace();
+            const tks = workspaceTasks(ws);
+            return [
+              {
+                title: `Repository: ${ws?.caseName || ws?.name || 'default'}`,
+                badge: ws?.host || 'local',
+                meta: `Lead: ${ws?.lead || 'unassigned'} · ${workspaceAgents(ws).length} agent(s) assigned`,
+              },
+              ...tks.slice(0, 5).map((t) => ({
+                title: t.title || t.id,
+                badge: t.state || 'queued',
+                meta: `Agent: ${t.to || '—'}`,
+                running: t.state === 'running',
+              })),
+            ];
+          },
+        },
+        board: {
+          id: 'board',
+          label: 'Wall Board',
+          menuHint: 'Tasks & Team',
+          kicker: 'Station → Tasks Board & Org Chart',
+          color: '#fb7185',
+          anchor: new THREE.Vector3(-2.95, 3.35, -3.35),
+          roomCam: new THREE.Vector3(-2.4, 2.35, 0.35),
+          roomTarget: new THREE.Vector3(-2.95, 2.35, -3.55),
+          getLinks: () => [
+            { href: '/tasks', label: 'Open Tasks Board ↗' },
+            { href: '/agents', label: 'Agents' },
+          ],
+          desc: 'Workspace task queue, review items, and agent reporting hierarchy (Lead → Specialists).',
+          getItems: () => {
+            const ws = currentWorkspace();
+            const tks = workspaceTasks(ws);
+            const roster = workspaceAgents(ws);
+            return [
+              ...tks.slice(0, 4).map((t) => ({
+                title: t.title || t.id,
+                badge: t.state || 'queued',
+                meta: `Assigned to ${t.to || 'agent'}`,
+                running: t.state === 'running',
+              })),
+              ...roster.map((a) => ({
+                title: `${a.name || a.id}${a.id === ws?.lead ? ' ★ Lead' : ''}`,
+                badge: a.preferredCli || 'cli',
+                meta: a.role || 'Specialist',
+              })),
+            ];
+          },
+        },
+        shelves: {
+          id: 'shelves',
+          label: 'Shelves',
+          menuHint: 'Skills & Learning',
+          kicker: 'Station → Skills Library & Learning',
+          color: '#f472b6',
+          anchor: new THREE.Vector3(2.95, 3.65, -2.6),
+          roomCam: new THREE.Vector3(1.75, 2.35, 0.9),
+          roomTarget: new THREE.Vector3(2.95, 2.15, -3.0),
+          getLinks: () => [
+            { href: '/skills', label: 'Open Skills ↗' },
+            { href: '/learning', label: 'Learning' },
+          ],
+          desc: 'Reusable skills learned by your agents and installed Skill Hub packs.',
+          getItems: () => {
+            const ws = currentWorkspace();
+            const leadId = ws?.lead || state.allAgents[0]?.id;
+            const skills = state.skillsByAgent.get(leadId) || [];
+            if (!skills.length) {
+              return [
+                {
+                  title: 'Skills & Learning Shelf',
+                  badge: 'ready',
+                  meta: 'Skills mastered by this workspace’s agents appear here.',
+                },
+              ];
+            }
+            return skills.slice(0, 7).map((s) => ({
+              title: s.name || s.id,
+              badge: s.state || 'active',
+              meta: s.description || 'Reusable agent skill',
+            }));
+          },
+        },
+        terrarium: {
+          id: 'terrarium',
+          label: 'Terrarium',
+          menuHint: 'Daemons & Dreams',
+          kicker: 'Station → Background Daemons & Dreaming',
+          color: '#f0b44c',
+          anchor: new THREE.Vector3(-0.2, 2.4, -2.75),
+          roomCam: new THREE.Vector3(-0.2, 2.25, 0.65),
+          roomTarget: new THREE.Vector3(-0.2, 1.55, -3.0),
+          getLinks: () => [{ href: '/settings?tab=Automations', label: 'Open Background Daemons ↗' }],
+          desc: 'Memory Dreaming, Skill Curator, Proactive Heartbeat, Usage Monitor, and Quota Failover.',
+          getItems: () => {
+            const latestObj = state.daemons?.latest ?? {};
+            const featured = ['dreaming', 'curator', 'heartbeat', 'usageMonitor', 'quotaFailover']
+              .map((k) => latestObj[k])
+              .filter(Boolean);
+            if (!featured.length) {
+              return [
+                { title: 'No daemon runs yet', badge: 'idle', meta: 'Run Dreaming from Settings → Automations.' },
+              ];
+            }
+            return featured.map((r) => ({
+              title: `${r.daemon}${r.agentId ? ` (${r.agentId})` : ''}`,
+              badge: r.status,
+              meta: `${r.modelUsed} — ${r.summary}`,
+              running: r.status === 'success',
+            }));
+          },
+        },
+      };
+
+      const labelsLayer = document.getElementById('labels-layer');
+      const labelEntries = [];
+      let selectedId = null;
+
+      function applyWorkspaceRoom() {
+        const ws = currentWorkspace();
+        const colKey = ws?.logo?.color || 'teal';
+        const hex = ACCENT_HEX[colKey] || 0x0b7480;
+        const css = ACCENT_CSS[colKey] || '#18a5b5';
+
+        wsAccentMat.color.setHex(hex);
+        wsAccentMat.emissive.setHex(hex);
+        wsGlowStripMat.color.setHex(hex);
+        document.getElementById('ws-dot').style.background = css;
+        document.getElementById('ws-dot').style.boxShadow = `0 0 12px ${css}`;
+        document.getElementById('app-back').href = ws ? `/w/${encodeURIComponent(ws.id)}/general` : '/';
+
+        // Rebuild room occupants based on live running jobs / meetings (or sim toggle)
+        while (agentsGroup.children.length) agentsGroup.remove(agentsGroup.children[0]);
+        animatedAgents.length = 0;
+
+        const act = computeRoomActivity();
+        const statusEl = document.getElementById('ws-status');
+        statusEl.className = `status-pill ${act.mode === 'job' ? 'live' : act.mode === 'meeting' ? 'meeting' : ''}`;
+        document.getElementById('ws-status-text').textContent = act.statusLabel;
+
+        // Visual room feedback: screens & meeting table ring glow when active, dim when idle!
+        const hasCoding = act.workers.length > 0;
+        const hasMeeting = act.meetingMembers.length > 0;
+        monitorScreenMat.color.setHex(hasCoding ? 0x22d3ee : 0x0f2533);
+        holoMat.color.setHex(hasCoding ? 0x34d399 : 0x164e63);
+        meetingGlowMat.color.setHex(hasMeeting ? 0xa78bfa : 0x334155);
+
+        // Place active worker agents at Coding Computer Desk or Worktrees Workbench
+        for (const w of act.workers) {
+          if (w.station === 'computer') {
+            spawnAgentAvatar(w.agent, [-2.68, 0.14, 0.85], -Math.PI / 2, true, `⚡ ${w.taskTitle}`);
+          } else {
+            spawnAgentAvatar(w.agent, [-0.95, 0.14, 2.9], Math.PI, false, `⚡ ${w.taskTitle}`);
+          }
+        }
+
+        // Place meeting/coordinating agents seated around the Team Meeting Table!
+        act.meetingMembers.slice(0, CHAIR_ANGLES.length).forEach((m, idx) => {
+          const a = CHAIR_ANGLES[idx];
+          const mx = 2.35 + Math.cos(a) * 1.65;
+          const mz = 1.75 + Math.sin(a) * 1.65;
+          const rotY = -a - Math.PI / 2;
+          spawnAgentAvatar(m.agent, [mx, 0.14, mz], rotY, true, `💬 ${m.note}`, m.speaking);
+        });
+
+        rebuildHotspots();
+        if (selectedId && ZONES[selectedId]) openZone(selectedId, false);
+      }
+
+      function rebuildHotspots() {
+        labelsLayer.innerHTML = '';
+        labelEntries.length = 0;
+
+        for (const z of Object.values(ZONES)) {
+          const el = document.createElement('button');
+          el.type = 'button';
+          el.className = 'hotspot';
+          el.dataset.id = z.id;
+          el.innerHTML = `<span class="dot" style="background:${z.color}"></span><span>${z.label}</span><span class="sub">· ${z.menuHint}</span>`;
+          el.addEventListener('click', () => openZone(z.id, true));
+          labelsLayer.appendChild(el);
+          labelEntries.push({ el, anchor: z.anchor, id: z.id, kind: 'zone' });
+        }
+
+        for (const a of animatedAgents) {
+          const el = document.createElement('button');
+          el.type = 'button';
+          el.className = 'hotspot agent-tag';
+          el.dataset.id = `agent:${a.agent.id}`;
+          el.innerHTML = `<span class="agent-row"><span class="dot" style="background:#34d399"></span><span>${a.agent.name || a.agent.id}</span></span><span class="agent-task"></span>`;
+          el.querySelector('.agent-task').textContent = a.statusText;
+          el.addEventListener('click', () => openAgent(a));
+          labelsLayer.appendChild(el);
+          labelEntries.push({ el, anchor: a.anchor, id: `agent:${a.agent.id}`, kind: 'agent' });
+        }
+        highlightSelected();
+      }
+
+      const drawer = document.getElementById('drawer');
+      const drawerKicker = document.getElementById('drawer-kicker');
+      const drawerTitle = document.getElementById('drawer-title');
+      const drawerBody = document.getElementById('drawer-body');
+      const drawerLink = document.getElementById('drawer-link');
+      const drawerLink2 = document.getElementById('drawer-link-2');
+      const tabInRoom = document.getElementById('tab-in-room');
+      const tabIsland = document.getElementById('tab-island');
+
+      function renderDrawer(menuLabel, desc, items, links) {
+        drawerBody.innerHTML = '';
+        const chip = document.createElement('div');
+        chip.className = 'menu-map-chip';
+        chip.textContent = menuLabel;
+        drawerBody.appendChild(chip);
+
+        const p = document.createElement('p');
+        p.className = 'drawer-desc';
+        p.textContent = desc;
+        drawerBody.appendChild(p);
+
+        for (const it of items) {
+          const card = document.createElement('div');
+          card.className = 'item-card';
+          card.innerHTML = `<div class="item-row"><span class="item-title"></span><span class="item-badge"></span></div><div class="item-meta"></div>`;
+          card.querySelector('.item-title').textContent = it.title;
+          const badge = card.querySelector('.item-badge');
+          badge.textContent = it.badge;
+          if (it.running) badge.classList.add('running');
+          card.querySelector('.item-meta').textContent = it.meta;
+          drawerBody.appendChild(card);
+        }
+
+        const primary = links[0] || { href: '/', label: 'Open in ConclaveHub ↗' };
+        drawerLink.href = primary.href;
+        drawerLink.textContent = primary.label;
+        if (links[1]) {
+          drawerLink2.style.display = 'inline-block';
+          drawerLink2.href = links[1].href;
+          drawerLink2.textContent = links[1].label;
+        } else {
+          drawerLink2.style.display = 'none';
+        }
+      }
+
+      function highlightSelected() {
+        for (const entry of labelEntries) entry.el.classList.toggle('selected', entry.id === selectedId);
+        document
+          .querySelectorAll('.legend-btn')
+          .forEach((b) => b.classList.toggle('active', b.dataset.zone === selectedId));
+      }
+
+      function openZone(zoneId, moveCamera = true) {
+        const z = ZONES[zoneId];
+        if (!z) return;
+        selectedId = zoneId;
+        highlightSelected();
+        drawerKicker.textContent = z.kicker;
+        drawerTitle.textContent = `${z.label} — ${currentWorkspace()?.name || 'Workspace'}`;
+        renderDrawer(`Menu ConclaveHub: ${z.menuHint}`, z.desc, z.getItems(), z.getLinks());
+        drawer.classList.add('open');
+        if (moveCamera) setMode('room', { cam: z.roomCam, target: z.roomTarget });
+      }
+
+      function openAgent(a) {
+        selectedId = `agent:${a.agent.id}`;
+        highlightSelected();
+        drawerKicker.textContent = `Active Agent · ${a.agent.role || 'Specialist'}`;
+        drawerTitle.textContent = a.agent.name || a.agent.id;
+        renderDrawer(
+          `Status: ${a.statusText}`,
+          'Currently active inside this workspace room.',
+          [
+            {
+              title: 'Primary CLI Engine',
+              badge: a.agent.preferredCli || 'default',
+              meta: a.agent.preferredModel ? `Model: ${a.agent.preferredModel}` : 'Uses Lead/Worker fallback chain',
+              running: true,
+            },
+            { title: 'Workspace Role', badge: a.agent.roleId || 'agent', meta: a.agent.role || 'Specialist' },
+          ],
+          [{ href: `/agents/${encodeURIComponent(a.agent.id)}`, label: `Open ${a.agent.name || a.agent.id} ↗` }]
+        );
+        drawer.classList.add('open');
+        setMode('room', { cam: a.focusCam, target: a.focusTarget });
+      }
+
+      document.getElementById('drawer-close').addEventListener('click', () => {
+        drawer.classList.remove('open');
+        selectedId = null;
+        highlightSelected();
+      });
+
+      // ───────────────────────────────────────────────────────────────────────
+      // 9. Controls (Workspace Switcher, Activity Sim, Room ↔ Island Camera)
+      // ───────────────────────────────────────────────────────────────────────
+      document.getElementById('ws-select').addEventListener('change', (e) => {
+        state.currentWsId = e.currentTarget.value;
+        applyWorkspaceRoom();
+      });
+
+      const simButtons = {
+        live: document.getElementById('sim-live'),
+        job: document.getElementById('sim-job'),
+        meeting: document.getElementById('sim-meeting'),
+        idle: document.getElementById('sim-idle'),
+      };
+      for (const [modeKey, btn] of Object.entries(simButtons)) {
+        btn.addEventListener('click', () => {
+          state.simMode = modeKey;
+          for (const [k, b] of Object.entries(simButtons)) {
+            b.classList.toggle('active', k === modeKey && k === 'live');
+            b.classList.toggle('sim-active', k === modeKey && k !== 'live');
+          }
+          applyWorkspaceRoom();
+        });
+      }
+
+      const PRESETS = {
+        island: {
+          cam: new THREE.Vector3(13.2, 9.8, 14.8),
+          target: new THREE.Vector3(0, 1.3, 0.5),
+        },
+        room: {
+          cam: new THREE.Vector3(-0.1, 2.55, 5.2),
+          target: new THREE.Vector3(0.2, 1.5, -1.2),
+        },
+      };
+
+      let viewMode = 'island';
+      let autoOrbit = true;
+      const camPos = PRESETS.island.cam.clone();
+      const camTarget = PRESETS.island.target.clone();
+      const desiredPos = PRESETS.island.cam.clone();
+      const desiredTarget = PRESETS.island.target.clone();
+
+      const btnRoom = document.getElementById('btn-room');
+      const btnIsland = document.getElementById('btn-island');
+      const btnOrbit = document.getElementById('btn-orbit');
+      const btnTheme = document.getElementById('btn-theme');
+
+      function setMode(mode, custom = null) {
+        viewMode = mode;
+        btnRoom.classList.toggle('active', mode === 'room');
+        btnIsland.classList.toggle('active', mode === 'island');
+        tabInRoom.classList.toggle('active', mode === 'room');
+        tabIsland.classList.toggle('active', mode === 'island');
+        if (mode === 'room') autoOrbit = false;
+        btnOrbit.classList.toggle('active', autoOrbit);
+
+        const p = custom || PRESETS[mode];
+        desiredPos.copy(p.cam);
+        desiredTarget.copy(p.target);
+      }
+
+      btnRoom.addEventListener('click', () => setMode('room'));
+      btnIsland.addEventListener('click', () => setMode('island'));
+      tabInRoom.addEventListener('click', () => {
+        if (selectedId && ZONES[selectedId]) openZone(selectedId, true);
+        else setMode('room');
+      });
+      tabIsland.addEventListener('click', () => setMode('island'));
+      btnOrbit.addEventListener('click', () => {
+        autoOrbit = !autoOrbit;
+        btnOrbit.classList.toggle('active', autoOrbit);
+      });
+      btnTheme.addEventListener('click', () => {
+        isNight = !isNight;
+        scene.background = new THREE.Color(isNight ? 0x060b14 : 0xdbeeff);
+        hemiLight.intensity = isNight ? 0.95 : 1.18;
+        keyLight.intensity = isNight ? 1.45 : 1.55;
+        starsGroup.visible = isNight;
+        btnTheme.textContent = isNight ? '☾' : '☀';
+      });
+
+      document.querySelectorAll('.legend-btn').forEach((btn) => {
+        btn.addEventListener('click', () => openZone(btn.dataset.zone, true));
+      });
+
+      let dragging = false;
+      let lastX = 0;
+      let lastY = 0;
+      renderer.domElement.addEventListener('pointerdown', (e) => {
+        dragging = true;
+        autoOrbit = false;
+        btnOrbit.classList.remove('active');
+        lastX = e.clientX;
+        lastY = e.clientY;
+      });
+      window.addEventListener('pointerup', () => (dragging = false));
+      window.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        const dx = (e.clientX - lastX) * 0.0065;
+        const dy = (e.clientY - lastY) * 0.0055;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        const offset = desiredPos.clone().sub(desiredTarget);
+        const radius = offset.length();
+        const theta = Math.atan2(offset.x, offset.z) - dx;
+        let phi = Math.acos(Math.max(-0.98, Math.min(0.98, offset.y / radius))) - dy;
+        phi = Math.max(0.22, Math.min(Math.PI * 0.49, phi));
+        desiredPos.set(
+          desiredTarget.x + radius * Math.sin(phi) * Math.sin(theta),
+          desiredTarget.y + radius * Math.cos(phi),
+          desiredTarget.z + radius * Math.sin(phi) * Math.cos(theta)
+        );
+      });
+
+      renderer.domElement.addEventListener(
+        'wheel',
+        (e) => {
+          e.preventDefault();
+          const offset = desiredPos.clone().sub(desiredTarget);
+          offset.setLength(Math.max(2.6, Math.min(26, offset.length() * (1 + e.deltaY * 0.0009))));
+          desiredPos.copy(desiredTarget).add(offset);
+        },
+        { passive: false }
+      );
+
+      const keys = new Set();
+      window.addEventListener('keydown', (e) => {
+        if (document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'SELECT') return;
+        keys.add(e.key.toLowerCase());
+      });
+      window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      // 10. Render Loop
+      const tmpProj = new THREE.Vector3();
+      const forward = new THREE.Vector3();
+      const rightVec = new THREE.Vector3();
+      let t0 = performance.now();
+
+      function tick(now) {
+        requestAnimationFrame(tick);
+        const dt = Math.min(0.05, (now - t0) / 1000);
+        t0 = now;
+        const sec = now * 0.001;
+
+        island.position.y = Math.sin(sec * 0.85) * 0.08;
+        if (autoOrbit && viewMode === 'island') {
+          const offset = desiredPos.clone().sub(desiredTarget);
+          const angle = dt * 0.14;
+          const cos = Math.cos(angle);
+          const sin = Math.sin(angle);
+          desiredPos.set(
+            desiredTarget.x + offset.x * cos - offset.z * sin,
+            desiredPos.y,
+            desiredTarget.z + offset.x * sin + offset.z * cos
+          );
+        }
+
+        if (keys.size > 0) {
+          camera.getWorldDirection(forward);
+          forward.y = 0;
+          forward.normalize();
+          rightVec.crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+          const speed = (viewMode === 'room' ? 3.2 : 6.0) * dt;
+          const move = new THREE.Vector3();
+          if (keys.has('w') || keys.has('arrowup')) move.addScaledVector(forward, speed);
+          if (keys.has('s') || keys.has('arrowdown')) move.addScaledVector(forward, -speed);
+          if (keys.has('d') || keys.has('arrowright')) move.addScaledVector(rightVec, speed);
+          if (keys.has('a') || keys.has('arrowleft')) move.addScaledVector(rightVec, -speed);
+          if (keys.has('e')) move.y += speed * 0.7;
+          if (keys.has('q')) move.y -= speed * 0.7;
+          if (move.lengthSq() > 0) {
+            autoOrbit = false;
+            btnOrbit.classList.remove('active');
+            desiredPos.add(move);
+            desiredTarget.add(move);
+          }
+        }
+
+        const lerp = 1 - Math.exp(-5.5 * dt);
+        camPos.lerp(desiredPos, lerp);
+        camTarget.lerp(desiredTarget, lerp);
+        camera.position.copy(camPos);
+        camera.lookAt(camTarget);
+
+        const targetGlassOpacity = viewMode === 'room' ? 0.02 : 0.15;
+        glassMatFront.opacity += (targetGlassOpacity - glassMatFront.opacity) * lerp;
+
+        for (const d of droplets) {
+          d.position.y -= d.userData.speed * dt;
+          if (d.position.y < -5.1) d.position.y = 0.02;
+        }
+        dreamOrb.position.y = 1.56 + Math.sin(sec * 2.2) * 0.07;
+        for (const m of moteMeshes) {
+          m.position.y = m.userData.baseY + Math.sin(sec * m.userData.speed + m.userData.phase) * 0.35;
+        }
+        for (const a of animatedAgents) {
+          a.group.position.y = a.baseY + Math.sin(sec * 2.2 + a.phase) * 0.028;
+        }
+
+        renderer.render(scene, camera);
+
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        for (const entry of labelEntries) {
+          if (viewMode === 'island' && entry.kind === 'agent') {
+            entry.el.style.opacity = '0';
+            entry.el.style.pointerEvents = 'none';
+            continue;
+          }
+          tmpProj.copy(entry.anchor);
+          tmpProj.y += island.position.y;
+          tmpProj.project(camera);
+          const visible = tmpProj.z < 1 && tmpProj.z > -1;
+          if (!visible) {
+            entry.el.style.opacity = '0';
+            entry.el.style.pointerEvents = 'none';
+            continue;
+          }
+          entry.el.style.left = `${(tmpProj.x * 0.5 + 0.5) * w}px`;
+          entry.el.style.top = `${(-tmpProj.y * 0.5 + 0.5) * h}px`;
+          entry.el.style.opacity = '1';
+          entry.el.style.pointerEvents = 'auto';
+        }
+      }
+
+      loadWorkspaceData(true);
+      setInterval(() => {
+        if (state.simMode === 'live') void loadWorkspaceData(false);
+      }, 8000);
+      requestAnimationFrame(tick);
+    </script>
+  </body>
+</html>

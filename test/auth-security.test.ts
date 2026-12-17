@@ -27,8 +27,8 @@ function basicAuthHeader(user: string, pass: string): string {
 }
 
 async function startAuthServer(): Promise<{ server: WebServer; baseUrl: string }> {
-  process.env.CONCLAVE_PASSWORD = TEST_PASS;
-  process.env.CONCLAVE_USERNAME = TEST_USER;
+  process.env.CONCLAVEHUB_PASSWORD = TEST_PASS;
+  process.env.CONCLAVEHUB_USERNAME = TEST_USER;
   const server = new WebServer(0, false, true);
   await server.start();
   return { server, baseUrl: `http://localhost:${server.boundPort}` };
@@ -41,9 +41,9 @@ async function getSessionCookie(baseUrl: string): Promise<string> {
   expect(res.status).toBe(200);
   const setCookie = res.headers.get('set-cookie');
   expect(setCookie).toBeTruthy();
-  const cookieMatch = setCookie!.match(/conclave_session=([^;]+)/);
+  const cookieMatch = setCookie!.match(/conclavehub_session=([^;]+)/);
   expect(cookieMatch).toBeTruthy();
-  return `conclave_session=${cookieMatch![1]}`;
+  return `conclavehub_session=${cookieMatch![1]}`;
 }
 
 async function exhaustAuthFailures(baseUrl: string, prefix: string): Promise<void> {
@@ -60,8 +60,8 @@ describe('Auth Security', () => {
   let baseUrl: string;
 
   beforeAll(async () => {
-    process.env.CONCLAVE_PASSWORD = TEST_PASS;
-    process.env.CONCLAVE_USERNAME = TEST_USER;
+    process.env.CONCLAVEHUB_PASSWORD = TEST_PASS;
+    process.env.CONCLAVEHUB_USERNAME = TEST_USER;
     server = new WebServer(0, false, true);
     await server.start();
     baseUrl = `http://localhost:${server.boundPort}`;
@@ -69,8 +69,8 @@ describe('Auth Security', () => {
 
   afterAll(async () => {
     await server.stop();
-    delete process.env.CONCLAVE_PASSWORD;
-    delete process.env.CONCLAVE_USERNAME;
+    delete process.env.CONCLAVEHUB_PASSWORD;
+    delete process.env.CONCLAVEHUB_USERNAME;
   });
 
   describe('Basic Auth', () => {
@@ -123,7 +123,7 @@ describe('Auth Security', () => {
       expect(res.status).toBe(200);
       const setCookie = res.headers.get('set-cookie');
       expect(setCookie).toBeTruthy();
-      expect(setCookie).toContain('conclave_session=');
+      expect(setCookie).toContain('conclavehub_session=');
       expect(setCookie).toContain('HttpOnly');
       expect(setCookie).toContain('SameSite=Lax');
     });
@@ -134,9 +134,9 @@ describe('Auth Security', () => {
         headers: { Authorization: basicAuthHeader(TEST_USER, TEST_PASS) },
       });
       const setCookie = authRes.headers.get('set-cookie')!;
-      const cookieMatch = setCookie.match(/conclave_session=([^;]+)/);
+      const cookieMatch = setCookie.match(/conclavehub_session=([^;]+)/);
       expect(cookieMatch).toBeTruthy();
-      const cookie = `conclave_session=${cookieMatch![1]}`;
+      const cookie = `conclavehub_session=${cookieMatch![1]}`;
 
       // Use the cookie without Basic Auth header
       const res = await fetch(`${baseUrl}/api/status`, {
@@ -147,7 +147,7 @@ describe('Auth Security', () => {
 
     it('should reject requests with invalid session cookie', async () => {
       const res = await fetch(`${baseUrl}/api/status`, {
-        headers: { Cookie: 'conclave_session=invalid-token-value' },
+        headers: { Cookie: 'conclavehub_session=invalid-token-value' },
       });
       expect(res.status).toBe(401);
     });
@@ -160,9 +160,9 @@ describe('Auth Security', () => {
         headers: { Authorization: basicAuthHeader(TEST_USER, TEST_PASS) },
       });
       const setCookie = authRes.headers.get('set-cookie')!;
-      const cookieMatch = setCookie.match(/conclave_session=([^;]+)/);
+      const cookieMatch = setCookie.match(/conclavehub_session=([^;]+)/);
       expect(cookieMatch).toBeTruthy();
-      const cookie = `conclave_session=${cookieMatch![1]}`;
+      const cookie = `conclavehub_session=${cookieMatch![1]}`;
 
       // Verify cookie works
       const beforeRes = await fetch(`${baseUrl}/api/status`, {
@@ -227,7 +227,7 @@ describe('Auth Security', () => {
       });
 
       expect(res.status).toBe(200);
-      expect(res.headers.get('set-cookie')).toContain('conclave_session=');
+      expect(res.headers.get('set-cookie')).toContain('conclavehub_session=');
     });
 
     it('should clear failed attempt count after correct credentials recover access', async () => {
@@ -249,10 +249,10 @@ describe('Auth Security', () => {
       // After a restart the open tab's background requests carry only a dead cookie.
       for (let i = 0; i < AUTH_FAILURE_MAX * 3; i++) {
         const res = await fetch(`${rateBaseUrl}/api/status`, {
-          headers: { Cookie: 'conclave_session=stale-from-before-restart' },
+          headers: { Cookie: 'conclavehub_session=stale-from-before-restart' },
         });
         expect(res.status).toBe(401);
-        expect(res.headers.get('www-authenticate')).toBe('Basic realm="Conclave"');
+        expect(res.headers.get('www-authenticate')).toBe('Basic realm="ConclaveHub"');
       }
 
       // None of them were guesses: the wrong-password bucket is still empty.
@@ -265,7 +265,7 @@ describe('Auth Security', () => {
       // A 429 never makes a browser show its login dialog; a 401 challenge does.
       const res = await fetch(`${rateBaseUrl}/api/status`);
       expect(res.status).toBe(401);
-      expect(res.headers.get('www-authenticate')).toBe('Basic realm="Conclave"');
+      expect(res.headers.get('www-authenticate')).toBe('Basic realm="ConclaveHub"');
 
       const wrong = await fetch(`${rateBaseUrl}/api/status`, {
         headers: { Authorization: basicAuthHeader(TEST_USER, 'still-wrong') },
@@ -383,17 +383,17 @@ describe('No-Auth Server Startup Policy', () => {
   let server: WebServer;
 
   beforeAll(async () => {
-    delete process.env.CONCLAVE_PASSWORD;
-    delete process.env.CONCLAVE_USERNAME;
-    delete process.env.CONCLAVE_ALLOW_UNAUTHENTICATED_NETWORK;
+    delete process.env.CONCLAVEHUB_PASSWORD;
+    delete process.env.CONCLAVEHUB_USERNAME;
+    delete process.env.CONCLAVEHUB_ALLOW_UNAUTHENTICATED_NETWORK;
     server = new WebServer(0, false, true, '127.0.0.1');
     await server.start();
   });
 
   afterAll(async () => {
-    delete process.env.CONCLAVE_PASSWORD;
-    delete process.env.CONCLAVE_USERNAME;
-    delete process.env.CONCLAVE_ALLOW_UNAUTHENTICATED_NETWORK;
+    delete process.env.CONCLAVEHUB_PASSWORD;
+    delete process.env.CONCLAVEHUB_USERNAME;
+    delete process.env.CONCLAVEHUB_ALLOW_UNAUTHENTICATED_NETWORK;
     await server.stop();
   });
 
@@ -415,20 +415,20 @@ describe('No-Auth Server Startup Policy', () => {
 
     const warned = warnSpy.mock.calls.flat().join('\n');
     expect(warned).toMatch(/non-loopback host|NO password/i);
-    expect(warned).toMatch(/CONCLAVE_PASSWORD/);
+    expect(warned).toMatch(/CONCLAVEHUB_PASSWORD/);
 
     warnSpy.mockRestore();
     await networkServer.stop();
   });
 
-  it('allows non-loopback startup when CONCLAVE_PASSWORD is configured', async () => {
-    process.env.CONCLAVE_PASSWORD = TEST_PASS;
+  it('allows non-loopback startup when CONCLAVEHUB_PASSWORD is configured', async () => {
+    process.env.CONCLAVEHUB_PASSWORD = TEST_PASS;
     const networkServer = new WebServer(0, false, true, '0.0.0.0');
 
     await networkServer.start();
     await networkServer.stop();
 
-    delete process.env.CONCLAVE_PASSWORD;
+    delete process.env.CONCLAVEHUB_PASSWORD;
   });
 
   it('allows non-loopback startup with the explicit unauthenticated-network override', async () => {
@@ -441,12 +441,12 @@ describe('No-Auth Server Startup Policy', () => {
   });
 
   it('allows non-loopback startup with the explicit unauthenticated-network env override', async () => {
-    process.env.CONCLAVE_ALLOW_UNAUTHENTICATED_NETWORK = 'true';
+    process.env.CONCLAVEHUB_ALLOW_UNAUTHENTICATED_NETWORK = 'true';
     const networkServer = new WebServer(0, false, true, '0.0.0.0');
 
     await networkServer.start();
     await networkServer.stop();
 
-    delete process.env.CONCLAVE_ALLOW_UNAUTHENTICATED_NETWORK;
+    delete process.env.CONCLAVEHUB_ALLOW_UNAUTHENTICATED_NETWORK;
   });
 });

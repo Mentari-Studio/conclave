@@ -1,7 +1,7 @@
 /**
- * @fileoverview Enterprise Messaging Connectors (MS Teams, Google Chat) stub (Conclave Pro feature).
+ * @fileoverview Enterprise Messaging Connectors (MS Teams, Google Chat) stub (ConclaveHub Pro feature).
  *
- * Full implementation lives in `conclave-pro/src/agents/enterprise-channels.ts` (`enterprise-channels`).
+ * Full implementation lives in `conclavehub-pro/src/agents/enterprise-channels.ts` (`enterprise-channels`).
  */
 import { AgentStoreError } from './agent-store.js';
 
@@ -16,7 +16,7 @@ export interface EnterpriseChannelPublic {
   allowedEmails: string[];
 }
 
-const proRequired = () => new AgentStoreError('Enterprise messaging connectors require Conclave Pro', 'forbidden');
+const proRequired = () => new AgentStoreError('Enterprise messaging connectors require ConclaveHub Pro', 'forbidden');
 
 export function listEnterpriseChannels(): EnterpriseChannelPublic[] {
   throw proRequired();

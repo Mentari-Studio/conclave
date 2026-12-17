@@ -30,7 +30,7 @@
  * Loaded via `vm` with a stubbed context (no jsdom — jsdom is broken on this
  * box; see connection-indicator.test.ts). We extract the REAL
  * `_beginBufferLoad`/`_finishBufferLoad` mixin methods from terminal-ui.js by
- * running it against a fake `ConclaveApp` and capturing `ConclaveApp.prototype`,
+ * running it against a fake `ConclaveHubApp` and capturing `ConclaveHubApp.prototype`,
  * then copy them onto a minimal stub whose `batchTerminalWrite` is a spy. This
  * exercises the real flush/discard logic without a full xterm fake.
  */
@@ -40,10 +40,10 @@ import { resolve } from 'node:path';
 import vm from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
 
-/** Run terminal-ui.js in a vm against a fake ConclaveApp and return the captured prototype mixin. */
+/** Run terminal-ui.js in a vm against a fake ConclaveHubApp and return the captured prototype mixin. */
 function loadTerminalMixin(): Record<string, unknown> {
   const source = readFileSync(resolve(import.meta.dirname, '../src/web/public/terminal-ui.js'), 'utf8');
-  const FakeConclaveApp = function () {} as unknown as { prototype: Record<string, unknown> };
+  const FakeConclaveHubApp = function () {} as unknown as { prototype: Record<string, unknown> };
   const context = vm.createContext({
     console,
     performance,
@@ -52,13 +52,13 @@ function loadTerminalMixin(): Record<string, unknown> {
     setInterval: vi.fn(),
     clearInterval: vi.fn(),
     requestAnimationFrame: vi.fn(),
-    ConclaveApp: FakeConclaveApp,
+    ConclaveHubApp: FakeConclaveHubApp,
     // terminal-ui.js IIFE is invoked with `window`; it reads/writes a few globals.
     window: { addEventListener: vi.fn(), removeEventListener: vi.fn() },
     document: { addEventListener: vi.fn() },
   });
   vm.runInContext(source, context);
-  return FakeConclaveApp.prototype;
+  return FakeConclaveHubApp.prototype;
 }
 
 const mixin = loadTerminalMixin();

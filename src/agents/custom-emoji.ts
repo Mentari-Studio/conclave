@@ -1,10 +1,10 @@
 /**
  * @fileoverview Custom emoji (Mattermost parity, Phase 4): small images the owner uploads, used as `:name:`
- * in message text and as reactions. Server-wide like Mattermost; stored as blobs in `conclave.db`.
+ * in message text and as reactions. Server-wide like Mattermost; stored as blobs in `conclavehub.db`.
  */
 
 import { AgentStoreError } from './agent-store.js';
-import { db } from './conclave-db.js';
+import { db } from './conclavehub-db.js';
 import { imageMagicMatchesExt } from '../web/routes/session-routes.js';
 
 export const CUSTOM_EMOJI_NAME = /^[a-z0-9_-]{1,32}$/;

@@ -28,7 +28,7 @@ export async function createStyledPaneCapture() {
         }
         throw new Error(`Unexpected tmux command: ${command}`);
       });
-      return manager.capturePaneBuffer('conclave-629', undefined, { fullHistory });
+      return manager.capturePaneBuffer('conclavehub-629', undefined, { fullHistory });
     };
   } finally {
     vi.unstubAllEnvs();

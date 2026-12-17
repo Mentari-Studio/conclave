@@ -43,10 +43,10 @@ function btn() {
 }
 
 function loadApp(confirmResult = true) {
-  const ConclaveApp = function ConclaveApp(this: unknown) {} as unknown as new () => Record<string, unknown>;
+  const ConclaveHubApp = function ConclaveHubApp(this: unknown) {} as unknown as new () => Record<string, unknown>;
   const store: Record<string, string> = {};
   const context = vm.createContext({
-    ConclaveApp,
+    ConclaveHubApp,
     console: { ...console, warn: vi.fn(), error: vi.fn() },
     localStorage: {
       getItem: (k: string) => store[k] ?? null,
@@ -54,7 +54,7 @@ function loadApp(confirmResult = true) {
       removeItem: () => {},
     },
     escapeHtml: (s: string) => String(s),
-    ConclaveBase: { base: '', url: (p: string) => p },
+    ConclaveHubBase: { base: '', url: (p: string) => p },
     rendersAsPage: () => false,
     document: { getElementById: () => null, addEventListener: vi.fn() },
     window: { addEventListener: vi.fn(), open: vi.fn(), innerWidth: 1000, innerHeight: 800 },
@@ -98,7 +98,7 @@ function loadApp(confirmResult = true) {
   };
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const app = new ConclaveApp() as Record<string, any>;
+  const app = new ConclaveHubApp() as Record<string, any>;
   app.$ = (id: string) => elements[id] ?? null;
   app._resetFilePreviewEdit = () => {};
   app._isExternalPreviewPath = () => false;
@@ -205,7 +205,7 @@ describe('file viewer expand', () => {
 
     app.toggleFilePreviewExpanded();
     expect(winClasses.has('expanded')).toBe(true);
-    expect(store['conclave:filePreviewExpanded']).toBe('1');
+    expect(store['conclavehub:filePreviewExpanded']).toBe('1');
     expect(expand.attrs['aria-pressed']).toBe('true');
     // aria-pressed carries the state; the label stays fixed, like the MD/Lines/Wrap toggles.
     expect(expand.title).toBe('Expand');
@@ -219,7 +219,7 @@ describe('file viewer expand', () => {
 
   it('re-applies a remembered expanded state when a preview opens', async () => {
     const { app, winClasses, store } = loadApp();
-    store['conclave:filePreviewExpanded'] = '1';
+    store['conclavehub:filePreviewExpanded'] = '1';
 
     await app.openFilePreview('/ws/a.pdf', 's1');
 

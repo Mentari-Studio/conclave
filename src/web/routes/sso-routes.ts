@@ -1,5 +1,5 @@
 /**
- * @fileoverview OAuth2 / OIDC SSO stub (Conclave Pro feature).
+ * @fileoverview OAuth2 / OIDC SSO stub (ConclaveHub Pro feature).
  */
 
 import type { FastifyInstance } from 'fastify';
@@ -56,6 +56,6 @@ export function registerSsoRoutes(app: FastifyInstance, _ctx: AuthPort): void {
     providerName: 'SSO',
   }));
   app.get('/api/auth/sso/login', async (_req, reply) => {
-    return reply.code(403).send({ error: 'Conclave Pro required for SSO / OAuth2' });
+    return reply.code(403).send({ error: 'ConclaveHub Pro required for SSO / OAuth2' });
   });
 }

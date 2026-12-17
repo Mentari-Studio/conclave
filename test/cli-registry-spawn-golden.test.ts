@@ -11,7 +11,7 @@
  *
  * ⚠️ If a change here makes one of these fail, the question is never "what is the new string?"
  * It is "which real CLI invocation just changed, and is that intended?" A byte that moves in
- * this file is a byte that moves in a command line Conclave executes.
+ * this file is a byte that moves in a command line ConclaveHub executes.
  *
  * Coverage note: every mode with a launch spec is pinned, `grok` and `deepseek` included.
  * Grok had no parity coverage at all in the first draft of the registry, and deepseek did not
@@ -429,17 +429,17 @@ describe('copilot', () => {
   });
 
   it("pins the tab's name as --name", () => {
-    expect(render({ mode: 'copilot' as never, sessionId: SID, sessionName: 'w4-Conclave' } as never)).toBe(
-      'copilot --name "w4-Conclave"'
+    expect(render({ mode: 'copilot' as never, sessionId: SID, sessionName: 'w4-ConclaveHub' } as never)).toBe(
+      'copilot --name "w4-ConclaveHub"'
     );
   });
 
   it('drops --name next to --resume and --continue, which copilot refuses to combine', () => {
     const named = (copilotConfig: SpawnBridgeOptions['copilotConfig']) =>
-      render({ mode: 'copilot' as never, sessionId: SID, sessionName: 'w4-Conclave', copilotConfig } as never);
+      render({ mode: 'copilot' as never, sessionId: SID, sessionName: 'w4-ConclaveHub', copilotConfig } as never);
     expect(named({ resumeSessionId: '0c02c30f' })).toBe('copilot --resume 0c02c30f');
     expect(named({ continueSession: true })).toBe('copilot --continue');
-    expect(named({ allowAll: true, model: 'auto' })).toBe('copilot --yolo --name "w4-Conclave" --model auto');
+    expect(named({ allowAll: true, model: 'auto' })).toBe('copilot --yolo --name "w4-ConclaveHub" --model auto');
   });
 
   it('prefers an explicit resume id over --continue', () => {

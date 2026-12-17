@@ -1,9 +1,9 @@
 /**
- * @fileoverview The server side of Conclave delegation (src/agents/delegation.ts) and the usage monitor
+ * @fileoverview The server side of ConclaveHub delegation (src/agents/delegation.ts) and the usage monitor
  * (src/agents/usage-monitor.ts). Worker and probe sessions start through the SAME routes a user would use
  * (worktree create, POST /api/quick-start, POST /api/sessions), in-process, so every check those routes
  * make still applies. A background start (the watcher) has no request to borrow credentials from, so it
- * presents the server's own login (env), as `conclave agent` does.
+ * presents the server's own login (env), as `conclavehub agent` does.
  */
 import fs from 'node:fs/promises';
 import { join } from 'node:path';
@@ -46,7 +46,7 @@ import { detectUsageLimitPause } from '../usage-limit-patterns.js';
 import { getLatestPlanUsage, setLatestPlanUsage } from './plan-usage-latest.js';
 import { agentLaunchPayload } from './routes/agent-routes.js';
 import { SseEvent } from './sse-events.js';
-import { internalHeader } from './conclave-auth.js';
+import { internalHeader } from './conclavehub-auth.js';
 
 interface Ctx {
   sessions: Map<string, { paneExit?: unknown; totalCost: number; isWorking?: boolean }>;
@@ -57,16 +57,19 @@ interface Ctx {
 
 /** Basic credentials of this server, when it has a password (single-user mode). */
 export function internalAuthHeaders(): Record<string, string> {
-  const pass = process.env.CONCLAVE_PASSWORD;
-  // Multi-user mode has no shared password: this process signs its own calls (conclave-auth.ts).
+  const pass = process.env.CONCLAVEHUB_PASSWORD;
+  // Multi-user mode has no shared password: this process signs its own calls (conclavehub-auth.ts).
   if (!pass) return internalHeader();
-  const user = process.env.CONCLAVE_USERNAME || 'admin';
+  const user = process.env.CONCLAVEHUB_USERNAME || 'admin';
   return { authorization: `Basic ${Buffer.from(`${user}:${pass}`).toString('base64')}` };
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export function createConclaveRuntime(app: FastifyInstance, ctx: Ctx): { deps: DelegationDeps; monitor: UsageMonitor } {
+export function createConclaveHubRuntime(
+  app: FastifyInstance,
+  ctx: Ctx
+): { deps: DelegationDeps; monitor: UsageMonitor } {
   // Fastify refuses an empty body under a JSON content-type, so a bodyless call (DELETE) must not send one.
   const headers = (body?: unknown) =>
     body === undefined ? internalAuthHeaders() : { 'content-type': 'application/json', ...internalAuthHeaders() };
@@ -261,7 +264,7 @@ export function createConclaveRuntime(app: FastifyInstance, ctx: Ctx): { deps: D
         agentFirstPrompt: firstPrompt,
         ...(choice.endpoint
           ? {
-              ...(choice.cli === 'codex' && process.env.CONCLAVE_AGENT_CODEX_SANDBOX !== 'strict'
+              ...(choice.cli === 'codex' && process.env.CONCLAVEHUB_AGENT_CODEX_SANDBOX !== 'strict'
                 ? { codexConfig: { dangerouslyBypassApprovals: true } }
                 : {}),
               customModel: {
@@ -349,7 +352,7 @@ export function createConclaveRuntime(app: FastifyInstance, ctx: Ctx): { deps: D
         if (parent && !parent.paneExit) {
           const summary = task.result?.summary || task.reason || `status ${task.state}`;
           const note =
-            `[Conclave · Task ${task.state}] "${task.title}" (${task.id}) assigned to ${task.to}: ${summary.slice(0, 600)}` +
+            `[ConclaveHub · Task ${task.state}] "${task.title}" (${task.id}) assigned to ${task.to}: ${summary.slice(0, 600)}` +
             (task.state === 'review' ? ' — Inspect with task_result and call accept_task or reject_task.' : '');
           void app
             .inject({

@@ -1,4 +1,4 @@
-/** Conclave meeting coordinator with fake sessions: turn order per mode, limits, moderator tools. */
+/** ConclaveHub meeting coordinator with fake sessions: turn order per mode, limits, moderator tools. */
 import { describe, it, expect, beforeEach } from 'vitest';
 import fs from 'node:fs/promises';
 import { dataPath } from '../src/config/instance.js';
@@ -6,7 +6,7 @@ import { agentsRoot, createAgent } from '../src/agents/agent-store.js';
 import { createWorkspace, type Workspace } from '../src/agents/workspace-store.js';
 import { clearMeetings, getMeeting, roundOrder } from '../src/agents/meeting-store.js';
 import { createMeetingService } from '../src/web/meeting-service.js';
-import { resetConclaveDbForTests } from '../src/agents/conclave-db.js';
+import { resetConclaveHubDbForTests } from '../src/agents/conclavehub-db.js';
 
 let ws: Workspace;
 let prompts: Array<{ to: string; text: string }>;
@@ -40,7 +40,7 @@ const lastTimer = () => timers.filter((t) => !t.cleared).at(-1)!;
 
 beforeEach(async () => {
   await fs.rm(agentsRoot(), { recursive: true, force: true });
-  resetConclaveDbForTests();
+  resetConclaveHubDbForTests();
   clearMeetings();
   for (const id of ['lead', 'ann', 'bob']) await createAgent({ id, name: id.toUpperCase() });
   ws = await createWorkspace({ name: 'Shop', caseName: 'shop', agents: ['lead', 'ann', 'bob'], lead: 'lead' });

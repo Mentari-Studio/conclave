@@ -1,7 +1,7 @@
 /**
- * @fileoverview Cloud Sandbox Execution Providers (E2B, Daytona, Modal) stub (Conclave Pro feature).
+ * @fileoverview Cloud Sandbox Execution Providers (E2B, Daytona, Modal) stub (ConclaveHub Pro feature).
  *
- * Full implementation lives in `conclave-pro/src/agents/cloud-sandbox.ts` (`cloud-sandboxes`).
+ * Full implementation lives in `conclavehub-pro/src/agents/cloud-sandbox.ts` (`cloud-sandboxes`).
  */
 import { AgentStoreError } from './agent-store.js';
 
@@ -25,7 +25,7 @@ export interface CloudSandboxExecResult {
 }
 
 const proRequired = () =>
-  new AgentStoreError('Cloud sandboxes (E2B, Daytona, Modal) require Conclave Pro', 'forbidden');
+  new AgentStoreError('Cloud sandboxes (E2B, Daytona, Modal) require ConclaveHub Pro', 'forbidden');
 
 export function getCloudSandboxConfig(): CloudSandboxPublicConfig {
   throw proRequired();

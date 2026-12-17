@@ -1,19 +1,19 @@
 /**
- * @fileoverview Centralized configuration and run-history ledger for Conclave background daemons:
+ * @fileoverview Centralized configuration and run-history ledger for ConclaveHub background daemons:
  *  - `dreaming`      3-phase memory consolidation (Light -> REM -> Deep Sleep) + Dream Diary
  *  - `curator`       Idle skill curation (merge duplicates, rewrite vague skills, archive unused)
  *  - `heartbeat`     Proactive workspace health check (pending decisions, failed/review tasks)
  *  - `usageMonitor`  Periodic subscription/quota usage refresh
  *  - `quotaFailover` Automatic cross-CLI/free-model quota failover watcher
  *
- * Persisted in `conclave.db` (`daemon` docs: `config` and `runs`). Every daemon run records the
+ * Persisted in `conclavehub.db` (`daemon` docs: `config` and `runs`). Every daemon run records the
  * exact model/mode used, success/failure status, human-readable output summary, and exact output
  * file paths so users can inspect everything from `Settings → Automations`.
  */
 
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { getDoc, putDoc } from './conclave-db.js';
+import { getDoc, putDoc } from './conclavehub-db.js';
 
 export type DaemonId = 'dreaming' | 'curator' | 'heartbeat' | 'usageMonitor' | 'quotaFailover';
 export type DaemonRunStatus = 'success' | 'failed' | 'skipped';

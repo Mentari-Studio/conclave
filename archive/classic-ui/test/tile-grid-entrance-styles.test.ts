@@ -173,7 +173,7 @@ describe('a reload restoring the grid', () => {
     const queue = captureQueue();
     try {
       localStore.set(
-        'conclave:tile-grid',
+        'conclavehub:tile-grid',
         JSON.stringify({
           v: 1,
           open: true,

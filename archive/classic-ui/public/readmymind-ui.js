@@ -22,15 +22,15 @@
  *
  * Backend: src/web/routes/readmymind-routes.ts, design: docs/readmymind-plan.md.
  *
- * @mixin Extends ConclaveApp.prototype via Object.assign
- * @dependency app.js (ConclaveApp class, this.sessions, this.activeSessionId, showToast)
+ * @mixin Extends ConclaveHubApp.prototype via Object.assign
+ * @dependency app.js (ConclaveHubApp class, this.sessions, this.activeSessionId, showToast)
  * @dependency mobile-handlers.js (MobileDetection.isTouchDevice, focus policy)
  * @dependency settings-ui.js (loadAppSettingsFromStorage)
  * @dependency api-client.js at runtime (this._apiJson; loads later but is only called after init)
  * @loadorder 11.3, after panels-ui.js, before ultracode-panel.js
  */
 
-Object.assign(ConclaveApp.prototype, {
+Object.assign(ConclaveHubApp.prototype, {
   /** Synced setting, default OFF, opt-in via App Settings → Panels. */
   readMyMindEnabled() {
     return this.loadAppSettingsFromStorage().readMyMindEnabled === true;
@@ -120,7 +120,7 @@ Object.assign(ConclaveApp.prototype, {
     alternates.replaceChildren();
     // The container is data-i18n-skip (suggestion text must never be mistaken
     // for app copy), so the one piece of app copy inside it is pre-translated.
-    const translate = window.conclaveT || ((s) => s);
+    const translate = window.conclavehubT || ((s) => s);
     state.suggestions.forEach((suggestion, index) => {
       if (index === state.selected) return;
       const row = document.createElement('button');

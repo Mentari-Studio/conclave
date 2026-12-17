@@ -2,7 +2,7 @@
  * @fileoverview Git worktrees of a local case (src/git-worktrees.ts holds the rules):
  *
  *   GET    /api/cases/:name/worktrees             the case repository's worktrees, which of them
- *                                                 Conclave manages, and the live sessions in each
+ *                                                 ConclaveHub manages, and the live sessions in each
  *   POST   /api/cases/:name/worktrees             create `<case>/.claude/worktrees/<name>` on a
  *                                                 new branch (`{ name, branch?, base? }`)
  *   DELETE /api/cases/:name/worktrees/:worktree   `git worktree remove` WITHOUT --force, refused
@@ -71,7 +71,7 @@ const defaultDockerWorkspaces = async (): Promise<string[]> =>
   (await readDockerCases(getDataDir()).catch(() => [])).map((c) => c.hostWorkspacePath).filter(Boolean);
 
 /**
- * Every workspace skills folder a session of some registry CLI gets Conclave's agent skill in
+ * Every workspace skills folder a session of some registry CLI gets ConclaveHub's agent skill in
  * (`capabilities.agentSkillDir`), read from the registry at call time as data, never by CLI id.
  */
 const registryAgentSkillDirs = (): string[] => {
@@ -100,7 +100,7 @@ export interface CaseWorktreeInfo extends CaseWorktree {
 export interface CaseWorktreeList {
   caseName: string;
   repoRoot: string;
-  /** `<repo>/.claude/worktrees`, where Conclave creates and removes worktrees. */
+  /** `<repo>/.claude/worktrees`, where ConclaveHub creates and removes worktrees. */
   worktreesDir: string;
   worktrees: CaseWorktreeInfo[];
   truncated: boolean;
@@ -293,7 +293,7 @@ export function registerWorktreeRoutes(
 
   const execGit = promisify(execFile);
 
-  // Declarative repo config (`conclave.yaml` / `.conclave.yaml` / `conclave.json`).
+  // Declarative repo config (`conclavehub.yaml` / `.conclavehub.yaml` / `conclavehub.json`).
   app.get('/api/cases/:name/repo-config', async (req, reply) => {
     const { name } = req.params as { name: string };
     const resolved = await caseRepository(req, reply, name);
@@ -400,9 +400,9 @@ export function registerWorktreeRoutes(
               '-C',
               target.path,
               '-c',
-              'user.name=Conclave',
+              'user.name=ConclaveHub',
               '-c',
-              'user.email=conclave@local',
+              'user.email=conclavehub@local',
               'commit',
               '-m',
               msg,

@@ -1,7 +1,7 @@
 /**
- * @fileoverview Conclave organization and delegation routes (BRAINSTORM.md P3 §1-§4).
+ * @fileoverview ConclaveHub organization and delegation routes (BRAINSTORM.md P3 §1-§4).
  *
- * Human (refused with the X-Conclave-Parent-Session header):
+ * Human (refused with the X-ConclaveHub-Parent-Session header):
  * - GET/PUT /api/org                       org chart + limits
  * - POST    /api/tasks { to, title, brief, caseName?, worktree?, deadlineMinutes?, budgetUsd? }
  * - POST    /api/tasks/:id/retry
@@ -107,12 +107,12 @@ const DelegateSchema = z
 const HumanTaskSchema = DelegateSchema.extend({ caseName: caseName.optional() }).strict();
 
 export function humanOnly(req: FastifyRequest, what: string): void {
-  if (req.headers['x-conclave-parent-session']) throw new AgentStoreError(`Only the user ${what}`, 'forbidden');
+  if (req.headers['x-conclavehub-parent-session']) throw new AgentStoreError(`Only the user ${what}`, 'forbidden');
 }
 
 /** Who is asking: 'human', or the agent of the calling session (its id + session). */
 export async function asker(req: FastifyRequest): Promise<{ id: string; sessionId?: string; caseName?: string }> {
-  if (!req.headers['x-conclave-parent-session']) return { id: ORG_ROOT };
+  if (!req.headers['x-conclavehub-parent-session']) return { id: ORG_ROOT };
   const c = await resolveCaller(req, 'self');
   return { id: c.agent.id, sessionId: c.sessionId, caseName: c.caseName };
 }
@@ -140,7 +140,7 @@ export function registerAgentOrgRoutes(
         summary: `Refreshed ${readings.length} quota source(s): ${readings
           .map((r) => `${r.source}${r.remainingPct !== undefined ? ` ${Math.round(r.remainingPct)}%` : ''}`)
           .join(', ')}.`,
-        outputPaths: ['conclave.db (quota)'],
+        outputPaths: ['conclavehub.db (quota)'],
         durationMs: Date.now() - startedAt,
       });
       return readings;
@@ -151,7 +151,7 @@ export function registerAgentOrgRoutes(
         status: 'failed',
         modelUsed: 'system (quota poll)',
         summary: 'Quota usage refresh failed.',
-        outputPaths: ['conclave.db (quota)'],
+        outputPaths: ['conclavehub.db (quota)'],
         error: err instanceof Error ? err.message : String(err),
         durationMs: Date.now() - startedAt,
       });
@@ -260,7 +260,7 @@ export function registerAgentOrgRoutes(
             taskChanged.length || chatSwitched.length
               ? `Switched ${chatSwitched.length} chat/Lead session(s) and updated ${taskChanged.length} task(s).`
               : 'All active agent sessions healthy — no quota failover needed.',
-          outputPaths: ['conclave.db (quota, tasks)'],
+          outputPaths: ['conclavehub.db (quota, tasks)'],
           durationMs: Date.now() - startedAt,
         });
         return { success: true, data: { run, latest: latestRunByDaemon(), runs: listDaemonRuns({ limit: 30 }) } };
@@ -599,7 +599,7 @@ export function registerAgentOrgRoutes(
     try {
       const who = await asker(req);
       if (who.id === ORG_ROOT)
-        throw new AgentStoreError('"self" needs the X-Conclave-Parent-Session header', 'invalid');
+        throw new AgentStoreError('"self" needs the X-ConclaveHub-Parent-Session header', 'invalid');
       const allowed = new Set(delegatesOf(await orgForCase(who.caseName), who.id));
       const team = (await listAgents())
         .filter((a) => allowed.has(a.id))
@@ -615,7 +615,7 @@ export function registerAgentOrgRoutes(
     try {
       const who = await asker(req);
       if (who.id === ORG_ROOT)
-        throw new AgentStoreError('"self" needs the X-Conclave-Parent-Session header', 'invalid');
+        throw new AgentStoreError('"self" needs the X-ConclaveHub-Parent-Session header', 'invalid');
       const b = DelegateSchema.parse(req.body ?? {});
       if (!(await getAgent(b.to))) throw new AgentStoreError(`Agent "${b.to}" not found`, 'not_found');
       const r = await delegate(
@@ -638,7 +638,7 @@ export function registerAgentOrgRoutes(
     if (!agentGate(req, reply)) return;
     try {
       const who = await asker(req);
-      if (!who.sessionId) throw new AgentStoreError('"self" needs the X-Conclave-Parent-Session header', 'invalid');
+      if (!who.sessionId) throw new AgentStoreError('"self" needs the X-ConclaveHub-Parent-Session header', 'invalid');
       return { success: true, data: await reportResult(who.sessionId, req.body ?? {}, deps) };
     } catch (err) {
       return agentErrorReply(reply, err);
@@ -679,7 +679,7 @@ export function registerAgentOrgRoutes(
     if (!agentGate(req, reply)) return;
     try {
       const who = await asker(req);
-      if (!who.sessionId) throw new AgentStoreError('"self" needs the X-Conclave-Parent-Session header', 'invalid');
+      if (!who.sessionId) throw new AgentStoreError('"self" needs the X-ConclaveHub-Parent-Session header', 'invalid');
       const b = z
         .object({
           question: z.string().trim().min(1).max(2000),
@@ -723,7 +723,7 @@ export function registerAgentOrgRoutes(
       if (approver === 'lead' && ws?.id && leadAgentId && notifyLead) {
         const optsText = item.options.length ? ` Options: ${item.options.join(' | ')}.` : '';
         const leadPrompt =
-          `[Conclave · Worker Decision (${item.id})] ${item.agentName} needs a technical approval: "${item.question}".${optsText} ` +
+          `[ConclaveHub · Worker Decision (${item.id})] ${item.agentName} needs a technical approval: "${item.question}".${optsText} ` +
           `Use resolve_decision(decision_id="${item.id}", answer="...") to unblock them directly, or call escalate_decision(decision_id="${item.id}", reason="...") if the human user must decide.`;
         void notifyLead(ws.id, leadAgentId, leadPrompt).catch(() => undefined);
       } else {

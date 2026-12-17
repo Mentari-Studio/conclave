@@ -175,11 +175,11 @@ export async function buildSnapshotWithMetrics({
     ...(agent.permissions?.assistant ? ['workspaces_overview', 'workspaces_search', 'reminder'] : []),
   ];
   const header =
-    `<conclave-context agent="${agent.id}">\n` +
+    `<conclavehub-context agent="${agent.id}">\n` +
     `You are the persistent agent "${agent.name}"${agent.role ? `, role: ${agent.role}` : ''}. ` +
     "Follow your SOUL and role below; the user's messages in this session take priority. " +
-    `Conclave MCP tools: ${toolList.join(', ')}.\n`;
-  const footer = '</conclave-context>\n';
+    `ConclaveHub MCP tools: ${toolList.join(', ')}.\n`;
+  const footer = '</conclavehub-context>\n';
   const budget = agent.budget.snapshotChars ?? Number.POSITIVE_INFINITY;
   let body = '';
   let omitted = 0;
@@ -234,7 +234,7 @@ export async function buildSnapshot(input: SnapshotInput): Promise<string> {
   return (await buildSnapshotWithMetrics(input)).text;
 }
 
-/** `--mcp-config` file for this session: the conclave MCP server, launched the way this server was. */
+/** `--mcp-config` file for this session: the conclavehub MCP server, launched the way this server was. */
 export function mcpConfigPath(sessionId: string): string {
   return snapshotPath(sessionId).replace(/\.md$/, '.mcp.json');
 }
@@ -261,18 +261,18 @@ export function existingMcpConfigPath(sessionId: string): string | undefined {
   const p = mcpConfigPath(sessionId);
   return existsSync(p) ? p : undefined;
 }
-/** The `conclave mcp` server, launched the way this server was (tsx loader in dev, dist in production). */
+/** The `conclavehub mcp` server, launched the way this server was (tsx loader in dev, dist in production). */
 export function agentMcpServer(): { command: string; args: string[] } {
   return { command: process.execPath, args: [...process.execArgv, process.argv[1], 'mcp'] };
 }
 
 /**
  * The turn-end hook as a script file. A launch line is parsed by a shell, which would expand the
- * hook's `$CONCLAVE_*` at launch time (empty session id), so a CLI given the hook in argv (codex)
+ * hook's `$CONCLAVEHUB_*` at launch time (empty session id), so a CLI given the hook in argv (codex)
  * gets this path, which holds no `$`.
  */
 export function stopHookScriptPath(): string {
-  return join(agentsRoot(), '_snapshots', 'conclave-stop-hook.sh');
+  return join(agentsRoot(), '_snapshots', 'conclavehub-stop-hook.sh');
 }
 export async function writeStopHookScript(): Promise<void> {
   const p = stopHookScriptPath();
@@ -286,7 +286,7 @@ export async function writeMcpConfig(
   mcpServersOrNames?: string[] | Awaited<ReturnType<typeof resolveMcpServersForAgent>>
 ): Promise<string> {
   // execArgv carries tsx's loader in dev; argv[1] is the entry (dist/index.js in production).
-  // The pane's env already holds CONCLAVE_API_URL / CONCLAVE_SESSION_ID / CONCLAVE_MUX.
+  // The pane's env already holds CONCLAVEHUB_API_URL / CONCLAVEHUB_SESSION_ID / CONCLAVEHUB_MUX.
   const baseServer = agentMcpServer();
   const extra = Array.isArray(mcpServersOrNames)
     ? mcpServersOrNames.length > 0
@@ -299,7 +299,7 @@ export async function writeMcpConfig(
   const opencodeMcp: Record<string, Record<string, unknown>> = {};
   const copilotMcp: Record<string, Record<string, unknown>> = {};
   for (const [name, def] of Object.entries(extra)) {
-    if (name === 'conclave') continue;
+    if (name === 'conclavehub') continue;
     if (def.transport === 'stdio' && def.command) {
       const cmdArgs = def.args ?? [];
       mcpServers[name] = { command: def.command, args: cmdArgs, ...(def.env ? { env: def.env } : {}) };
@@ -333,13 +333,13 @@ export async function writeMcpConfig(
       };
     }
   }
-  mcpServers.conclave = baseServer;
-  opencodeMcp.conclave = { type: 'local', command: [baseServer.command, ...baseServer.args], enabled: true };
-  copilotMcp.conclave = { type: 'local', ...baseServer, tools: ['*'] };
+  mcpServers.conclavehub = baseServer;
+  opencodeMcp.conclavehub = { type: 'local', command: [baseServer.command, ...baseServer.args], enabled: true };
+  copilotMcp.conclavehub = { type: 'local', ...baseServer, tools: ['*'] };
   const p = mcpConfigPath(sessionId);
   await writeFileAtomic(p, JSON.stringify({ mcpServers }, null, 2));
   const opencodeConfig: Record<string, unknown> = { mcp: opencodeMcp };
-  if (process.env.CONCLAVE_AGENT_CODEX_SANDBOX !== 'strict') {
+  if (process.env.CONCLAVEHUB_AGENT_CODEX_SANDBOX !== 'strict') {
     opencodeConfig.permission = { external_directory: 'allow', bash: 'allow', edit: 'allow' };
   }
   await writeFileAtomic(opencodeMcpConfigPath(sessionId), JSON.stringify(opencodeConfig, null, 2));
@@ -363,9 +363,9 @@ export async function writeSnapshot(sessionId: string, text: string): Promise<st
 
 /** Text typed into a CLI that cannot take a system-prompt file. One paste, then Enter. */
 export function firstPromptText(snapshot: string, task?: string): string {
-  if (task) return `Context from Conclave (your persistent memory) first, then your task.\n\n${snapshot}\n${task}`;
+  if (task) return `Context from ConclaveHub (your persistent memory) first, then your task.\n\n${snapshot}\n${task}`;
   return (
-    'Context from Conclave (your persistent memory). Read it, reply only "ready", then wait for my next message.\n\n' +
+    'Context from ConclaveHub (your persistent memory). Read it, reply only "ready", then wait for my next message.\n\n' +
     snapshot
   );
 }
@@ -387,7 +387,7 @@ export async function pruneSnapshots(maxAgeMs = 30 * 24 * 3600_000): Promise<voi
   const names = await fs.readdir(dir).catch(() => [] as string[]);
   const now = Date.now();
   for (const n of names) {
-    if (n === 'conclave-stop-hook.sh') continue; // shared by every agent session, rewritten at launch
+    if (n === 'conclavehub-stop-hook.sh') continue; // shared by every agent session, rewritten at launch
     const p = join(dir, n);
     const st = await fs.stat(p).catch(() => undefined);
     if (st && now - st.mtimeMs > maxAgeMs) await fs.rm(p, { force: true });

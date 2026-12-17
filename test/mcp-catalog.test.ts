@@ -22,14 +22,14 @@ describe('mcp-catalog', () => {
   let prevDataDir: string | undefined;
 
   beforeEach(async () => {
-    dir = await fs.mkdtemp(join(tmpdir(), 'conclave-mcp-cat-'));
-    prevDataDir = process.env.CONCLAVE_DATA_DIR;
-    process.env.CONCLAVE_DATA_DIR = dir;
+    dir = await fs.mkdtemp(join(tmpdir(), 'conclavehub-mcp-cat-'));
+    prevDataDir = process.env.CONCLAVEHUB_DATA_DIR;
+    process.env.CONCLAVEHUB_DATA_DIR = dir;
   });
 
   afterEach(async () => {
-    if (prevDataDir === undefined) delete process.env.CONCLAVE_DATA_DIR;
-    else process.env.CONCLAVE_DATA_DIR = prevDataDir;
+    if (prevDataDir === undefined) delete process.env.CONCLAVEHUB_DATA_DIR;
+    else process.env.CONCLAVEHUB_DATA_DIR = prevDataDir;
     await fs.rm(dir, { recursive: true, force: true });
   });
 
@@ -75,14 +75,14 @@ describe('mcp-catalog', () => {
     expect(await listMcpCatalog()).toEqual([]);
   });
 
-  it('discovers CLI MCPs read-only and skips reserved conclave name', async () => {
+  it('discovers CLI MCPs read-only and skips reserved conclavehub name', async () => {
     const home = join(dir, 'home');
     await fs.mkdir(home, { recursive: true });
     await fs.writeFile(
       join(home, '.claude.json'),
       JSON.stringify({
         mcpServers: {
-          conclave: { command: 'fake', args: [] },
+          conclavehub: { command: 'fake', args: [] },
           forma: { command: 'forma-3d-mcp', args: ['--stdio'], env: { FORMA_KEY: 'abc' } },
         },
       })
@@ -96,7 +96,7 @@ describe('mcp-catalog', () => {
     expect(JSON.stringify(listed)).not.toContain('abc');
   });
 
-  it('merges extra MCPs into session configs while keeping conclave', async () => {
+  it('merges extra MCPs into session configs while keeping conclavehub', async () => {
     const sid = 'sess-mcp-1';
     await writeMcpConfig(sid, {
       forma: { transport: 'stdio', command: 'forma-3d-mcp', args: [] },
@@ -106,10 +106,10 @@ describe('mcp-catalog', () => {
     const oc = JSON.parse(await fs.readFile(opencodeMcpConfigPath(sid), 'utf-8'));
     const cp = JSON.parse(await fs.readFile(copilotMcpConfigPath(sid), 'utf-8'));
 
-    expect(Object.keys(std.mcpServers)).toEqual(['forma', 'linear', 'conclave']);
+    expect(Object.keys(std.mcpServers)).toEqual(['forma', 'linear', 'conclavehub']);
     expect(oc.mcp.forma.type).toBe('local');
     expect(oc.mcp.linear.type).toBe('remote');
-    expect(cp.mcpServers.conclave.tools).toEqual(['*']);
+    expect(cp.mcpServers.conclavehub.tools).toEqual(['*']);
 
     await removeSnapshot(sid);
   });

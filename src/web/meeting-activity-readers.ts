@@ -3,7 +3,7 @@ import { open, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
-import type { Db } from '../agents/conclave-db.js';
+import type { Db } from '../agents/conclavehub-db.js';
 import { codexHomeDir } from '../codex-rollout-format.js';
 import { findLiveCodexRollout } from '../codex-transcript.js';
 import { findClaudeTranscript } from '../edit-history-local-source.js';

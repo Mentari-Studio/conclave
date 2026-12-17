@@ -10,8 +10,8 @@
          Cleartext is allowed for Tailscale/LAN IPs (WireGuard encrypts Tailscale); prefer https via `tailscale serve`. -->
     <application
         android:allowBackup="false"
-        android:label="Conclave"
-        android:icon="@drawable/conclave_logo"
+        android:label="ConclaveHub"
+        android:icon="@drawable/conclavehub_logo"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="true">
         <provider

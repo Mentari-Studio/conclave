@@ -5,7 +5,7 @@ description: Find out how a project builds, tests and runs before changing it. U
 
 # Detect the stack
 
-1. Read the project's own rules first: CONCLAVE.md, AGENTS.md, CLAUDE.md, CONTRIBUTING.md, README.md. What they say wins over everything below.
+1. Read the project's own rules first: CONCLAVEHUB.md, AGENTS.md, CLAUDE.md, CONTRIBUTING.md, README.md. What they say wins over everything below.
 2. Look for the manifest:
    - `package.json`: scripts, dependencies; the lock file names the package manager (package-lock: npm, pnpm-lock, yarn.lock, bun.lock)
    - `pyproject.toml`, `requirements.txt`, `uv.lock`, `environment.yml`: Python

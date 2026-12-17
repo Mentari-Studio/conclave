@@ -19,14 +19,14 @@ import {
   revokeUserDeviceTokens,
   verifyDeviceToken,
 } from '../src/device-tokens.js';
-import { closeConclaveDb, resetConclaveDbForTests } from '../src/agents/conclave-db.js';
+import { closeConclaveHubDb, resetConclaveHubDbForTests } from '../src/agents/conclavehub-db.js';
 
 vi.spyOn(TmuxManager, 'isTmuxAvailable').mockReturnValue(true);
 
-const storeFile = () => dataPath('conclave.db');
+const storeFile = () => dataPath('conclavehub.db');
 
 function clearStore(): void {
-  resetConclaveDbForTests();
+  resetConclaveHubDbForTests();
 }
 
 describe('device token store', () => {
@@ -59,7 +59,7 @@ describe('device token store', () => {
 
   it('survives a restart (re-read from disk)', () => {
     const { token } = mintDeviceToken({ label: 't' });
-    closeConclaveDb();
+    closeConclaveHubDb();
     expect(verifyDeviceToken(token)).toBeDefined();
   });
 
@@ -85,12 +85,12 @@ describe('device token store', () => {
   });
 
   it('a corrupt database fails closed and is never overwritten', () => {
-    resetConclaveDbForTests();
+    resetConclaveHubDbForTests();
     writeFileSync(storeFile(), '{not json');
     expect(() => mintDeviceToken({ label: 't' })).toThrow(/refusing/);
     expect(verifyDeviceToken('cmdt_' + 'a'.repeat(64))).toBeUndefined();
     expect(readFileSync(storeFile(), 'utf8')).toBe('{not json');
-    resetConclaveDbForTests();
+    resetConclaveHubDbForTests();
   });
 });
 
@@ -103,8 +103,8 @@ describe('device tokens over HTTP (single-user)', () => {
 
   beforeAll(async () => {
     clearStore();
-    process.env.CONCLAVE_PASSWORD = PASS;
-    process.env.CONCLAVE_USERNAME = USER;
+    process.env.CONCLAVEHUB_PASSWORD = PASS;
+    process.env.CONCLAVEHUB_USERNAME = USER;
     server = new WebServer(0, false, true);
     await server.start();
     base = `http://localhost:${server.boundPort}`;
@@ -112,8 +112,8 @@ describe('device tokens over HTTP (single-user)', () => {
 
   afterAll(async () => {
     await server.stop();
-    delete process.env.CONCLAVE_PASSWORD;
-    delete process.env.CONCLAVE_USERNAME;
+    delete process.env.CONCLAVEHUB_PASSWORD;
+    delete process.env.CONCLAVEHUB_USERNAME;
   });
 
   const mint = (auth: string) =>

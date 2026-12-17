@@ -1,10 +1,10 @@
 /**
- * @fileoverview The Conclave Desktop connect page (packages/desktop/assets/connect.html), driven in
+ * @fileoverview The ConclaveHub Desktop connect page (packages/desktop/assets/connect.html), driven in
  * a real browser through every state of both tabs.
  *
- * The page is the app's whole interface before Conclave's own UI loads. It asks the native side for
+ * The page is the app's whole interface before ConclaveHub's own UI loads. It asks the native side for
  * things with `window.ipc.postMessage(JSON)` and hears back through
- * `window.__conclaveDesktop.onNative(msg)`: here a stub records the first and the test plays the
+ * `window.__conclavehubDesktop.onNative(msg)`: here a stub records the first and the test plays the
  * second. The page is served with the Content-Security-Policy the app serves it with, read out of
  * packages/desktop/src/assets.rs, so a script that policy would block fails here as it would in the
  * app.
@@ -32,11 +32,11 @@ const icon = readFileSync(resolve(PKG, 'assets/icon.png'));
 const assetsRs = readFileSync(resolve(PKG, 'src/assets.rs'), 'utf8');
 // The connect page's real CSP (assets::CSP), so a check that needs eval or an outside resource
 // fails here as it would in the app. Only img-src also admits the test origin, since the icon
-// comes from http://app.test here, not conclaveapp:.
+// comes from http://app.test here, not conclavehubapp:.
 const CSP = /const CSP: &str = "([^"]*)";/.exec(assetsRs)![1];
-const CSP_HERE = CSP.replace('img-src conclaveapp:', 'img-src conclaveapp: http://app.test');
+const CSP_HERE = CSP.replace('img-src conclavehubapp:', 'img-src conclavehubapp: http://app.test');
 const WEBKIT_NOTICE =
-  'Conclave needs a newer WebKit than this Mac has: macOS 13.3 or later, or Safari 16.4 or later on macOS 11 and 12.';
+  'ConclaveHub needs a newer WebKit than this Mac has: macOS 13.3 or later, or Safari 16.4 or later on macOS 11 and 12.';
 
 // The native side as the page sees it: `ipc.postMessage` records what the page asks for.
 const IPC_STUB = `window.__posted = []; Object.defineProperty(window, 'ipc', { value: Object.freeze({ postMessage: function (s) { window.__posted.push(JSON.parse(s)); } }) });`;
@@ -45,8 +45,8 @@ const IPC_STUB = `window.__posted = []; Object.defineProperty(window, 'ipc', { v
 declare global {
   interface Window {
     __posted: any[];
-    __conclaveDesktop: { onNative(msg: unknown): void };
-    __conclaveStaticBlocks?: boolean;
+    __conclavehubDesktop: { onNative(msg: unknown): void };
+    __conclavehubStaticBlocks?: boolean;
     ipc: { postMessage(message: string): void };
   }
 }
@@ -82,7 +82,7 @@ async function everyState(browser: Browser) {
   await serveConnect(page);
   await page.addInitScript(IPC_STUB);
   const posted = () => page.evaluate(() => window.__posted.filter((m) => m.cmd !== 'localStatus'));
-  const native = (msg) => page.evaluate((m) => window.__conclaveDesktop.onNative(m), msg);
+  const native = (msg) => page.evaluate((m) => window.__conclavehubDesktop.onNative(m), msg);
   const visible = (sel) => page.locator(sel).isVisible();
   const remoteTab = () => page.click('#tab-remote');
 
@@ -124,7 +124,7 @@ async function everyState(browser: Browser) {
     'a WebKit with static blocks: no notice, Connect enabled',
     !(await visible('#webkit')) &&
       !(await page.isDisabled('#connect')) &&
-      (await page.evaluate(() => window.__conclaveStaticBlocks)) === true
+      (await page.evaluate(() => window.__conclavehubStaticBlocks)) === true
   );
   check(
     'the icon loads under the CSP',
@@ -248,7 +248,7 @@ async function everyState(browser: Browser) {
   await native({
     type: 'serverStartResult',
     ok: true,
-    output: 'Conclave started (pid 123)',
+    output: 'ConclaveHub started (pid 123)',
     url: 'http://127.0.0.1:3000/',
   });
   p = await posted();
@@ -316,10 +316,10 @@ async function everyState(browser: Browser) {
   await native({
     type: 'probeResult',
     url: 'http://h/',
-    outcome: { kind: 'notConclave', status: 404 },
+    outcome: { kind: 'notConclaveHub', status: 404 },
     canStart: false,
   });
-  check('notConclave shows the status', (await page.textContent('#status')).includes('HTTP 404'));
+  check('notConclaveHub shows the status', (await page.textContent('#status')).includes('HTTP 404'));
   await native({ type: 'serverStartResult', ok: false, output: '<img src=x onerror="window.__xss=1">' });
   check(
     'server output is rendered as text, not HTML',
@@ -327,8 +327,8 @@ async function everyState(browser: Browser) {
   );
   await native({ type: 'probeResult', url: 'http://h/', outcome: { kind: 'hostNotAllowed' }, canStart: false });
   check(
-    'hostNotAllowed names CONCLAVE_ALLOWED_HOSTS',
-    (await page.textContent('#status')).includes('CONCLAVE_ALLOWED_HOSTS')
+    'hostNotAllowed names CONCLAVEHUB_ALLOWED_HOSTS',
+    (await page.textContent('#status')).includes('CONCLAVEHUB_ALLOWED_HOSTS')
   );
 
   // 7. Preferences, forget, cancel, external links.
@@ -350,7 +350,7 @@ async function everyState(browser: Browser) {
   check('forget posted', p[2].cmd === 'forget' && p[2].url === 'http://127.0.0.1:3000/', p[2]);
   check(
     'help link goes out through the app',
-    p[3].cmd === 'openExternal' && p[3].url.startsWith('https://github.com/arkiven4/conclave'),
+    p[3].cmd === 'openExternal' && p[3].url.startsWith('https://github.com/Mentari-Studio/conclavehub'),
     p[3]
   );
 
@@ -393,7 +393,7 @@ async function everyState(browser: Browser) {
   await native({ type: 'probeResult', url: 'http://10.0.0.5:3000/', outcome: { kind: 'refused' }, canStart: false });
   check('chips enabled again after the result', !(await page.isDisabled('.chip button')));
 
-  // 9. Starting Conclave: no Cancel, and the result connects only to the server that was asked for.
+  // 9. Starting ConclaveHub: no Cancel, and the result connects only to the server that was asked for.
   await page.fill('#url', '127.0.0.1:3000');
   await page.click('#connect');
   await native({ type: 'probeResult', url: 'http://127.0.0.1:3000/', outcome: { kind: 'refused' }, canStart: true });
@@ -413,7 +413,7 @@ async function everyState(browser: Browser) {
   await native({ type: 'serverStartResult', ok: true, output: 'started', url: 'http://127.0.0.1:4000/' });
   check(
     'serverStartResult for another URL does not connect',
-    (await posted()).length === n0 && (await page.textContent('#status')).includes('Conclave started'),
+    (await posted()).length === n0 && (await page.textContent('#status')).includes('ConclaveHub started'),
     (await posted()).slice(n0)
   );
   await native({ type: 'probeResult', url: 'http://127.0.0.1:3000/', outcome: { kind: 'refused' }, canStart: true });
@@ -454,7 +454,7 @@ async function everyState(browser: Browser) {
     (await visible('#spinner')) &&
       !(await visible('#cancel')) &&
       (await page.isDisabled('#connect')) &&
-      (await page.textContent('#status')).includes('Starting Conclave')
+      (await page.textContent('#status')).includes('Starting ConclaveHub')
   );
   await native({ type: 'serverStartResult', ok: true, output: '', url: 'http://127.0.0.1:3000/' });
   p = await posted();
@@ -470,7 +470,7 @@ async function everyState(browser: Browser) {
     autoConnect: true,
     startFullscreen: false,
     version: '0.1.0',
-    notice: 'Conclave did not open. Check that the server is still running.',
+    notice: 'ConclaveHub did not open. Check that the server is still running.',
   });
   check(
     'init.notice shown and no auto-connect',
@@ -654,11 +654,11 @@ async function everyState(browser: Browser) {
   await native({ type: 'opening', version: null });
   check(
     'opening without a version',
-    (await page.textContent('#status')) === 'Opening Conclave…',
+    (await page.textContent('#status')) === 'Opening ConclaveHub…',
     await page.textContent('#status')
   );
   await native({ type: 'opening', version: '1.47.0' });
-  check('opening with a version', (await page.textContent('#status')) === 'Opening Conclave 1.47.0…');
+  check('opening with a version', (await page.textContent('#status')) === 'Opening ConclaveHub 1.47.0…');
   n0 = (await posted()).length;
   await page.click('#cancel');
   p = (await posted()).slice(n0);
@@ -700,7 +700,7 @@ async function everyState(browser: Browser) {
   check(
     'switching to This Mac asks about this Mac once',
     (await all()).filter((m) => m.cmd === 'localStatus').length === 1 &&
-      (await page.textContent('#local-title')).includes('Looking for Conclave')
+      (await page.textContent('#local-title')).includes('Looking for ConclaveHub')
   );
   await page.click('#tab-remote');
   await page.click('#tab-local');
@@ -842,7 +842,7 @@ async function everyState(browser: Browser) {
   // Port 3000 is a dev server; the install took 3001.
   await native({
     type: 'localStatus',
-    status: st16('other', { installed: false, outcome: { kind: 'notConclave', status: 404 } }),
+    status: st16('other', { installed: false, outcome: { kind: 'notConclaveHub', status: 404 } }),
   });
   check('something else on 3000 does not end a wait for 3001', await visible('#local-stop'));
   await page.clock.runFor(3100);
@@ -859,7 +859,7 @@ async function everyState(browser: Browser) {
   });
   p = (await all()).slice(n0);
   check(
-    'the installed server answering on its port opens Conclave',
+    'the installed server answering on its port opens ConclaveHub',
     p.length === 1 &&
       p[0].cmd === 'connect' &&
       p[0].url === 'http://127.0.0.1:3001/' &&
@@ -1038,7 +1038,11 @@ async function everyState(browser: Browser) {
       !(await visible('#local-install')) &&
       (await page.textContent('#local-title')).includes('being installed')
   );
-  await native({ type: 'error', message: 'Conclave Desktop could not read the saved password.', needsPassword: true });
+  await native({
+    type: 'error',
+    message: 'ConclaveHub Desktop could not read the saved password.',
+    needsPassword: true,
+  });
   check(
     'an unreadable saved password shows the login fields (review #8)',
     (await visible('#login')) && (await visible('#form'))
@@ -1047,10 +1051,10 @@ async function everyState(browser: Browser) {
 
   await native({
     type: 'localStatus',
-    status: st16('other', { installed: false, outcome: { kind: 'notConclave', status: 404 } }),
+    status: st16('other', { installed: false, outcome: { kind: 'notConclaveHub', status: 404 } }),
   });
   check(
-    'a dev server on 3000 with no Conclave: Install still offered, says why',
+    'a dev server on 3000 with no ConclaveHub: Install still offered, says why',
     (await visible('#local-install')) && (await page.textContent('#local-detail')).includes('next free port')
   );
   await native({ type: 'localStatus', status: st16('other', { installed: true, outcome: { kind: 'tlsUntrusted' } }) });
@@ -1079,7 +1083,7 @@ async function everyState(browser: Browser) {
     (await visible('#ssh')) &&
       (await visible('#oneliner')) &&
       (await page.textContent('#oneliner')) ===
-        'curl -fsSL https://raw.githubusercontent.com/arkiven4/conclave/main/install.sh | bash'
+        'curl -fsSL https://raw.githubusercontent.com/Mentari-Studio/conclavehub/main/install.sh | bash'
   );
   n0 = (await all()).length;
   await page.click('#ssh-install');
@@ -1106,7 +1110,7 @@ async function everyState(browser: Browser) {
   check(
     'remote install started: address suggested, instructions shown',
     (await page.inputValue('#url')) === 'http://build-box:3000' &&
-      (await page.textContent('#status')).includes('installing Conclave on build-box') &&
+      (await page.textContent('#status')).includes('installing ConclaveHub on build-box') &&
       !(await page.isDisabled('#ssh-install'))
   );
   check(
@@ -1147,7 +1151,7 @@ async function layoutAndLimits(browser: Browser) {
     await serveConnect(page);
     await page.addInitScript(IPC_STUB);
     await page.goto('http://app.test/index.html' + (query || ''));
-    const native = (msg) => page.evaluate((m) => window.__conclaveDesktop.onNative(m), msg);
+    const native = (msg) => page.evaluate((m) => window.__conclavehubDesktop.onNative(m), msg);
     const posted = (cmd) => page.evaluate((c) => window.__posted.filter((m) => m.cmd === c), cmd);
     const top = (sel) => page.evaluate((s) => Math.round(document.querySelector(s).getBoundingClientRect().top), sel);
     return { ctx, page, errors, native, posted, top };
@@ -1284,7 +1288,7 @@ async function layoutAndLimits(browser: Browser) {
   );
   await t.ctx.close();
 
-  // e. An automatic connect to the Conclave on this Mac does not look at this Mac first.
+  // e. An automatic connect to the ConclaveHub on this Mac does not look at this Mac first.
   t = await open({ width: 1280, height: 820 }, '');
   await t.native({ type: 'init', servers: [{ url: 'http://127.0.0.1:3000/' }], autoConnect: true, version: '0.1.0' });
   check('auto-connect (local): the connect goes out', (await t.posted('connect')).length === 1);
@@ -1388,7 +1392,7 @@ async function clicksKeysAndStates(browser: Browser) {
     await serveConnect(page);
     await page.addInitScript(IPC_STUB);
     await page.goto('http://app.test/index.html' + (query || ''));
-    const native = (msg) => page.evaluate((m) => window.__conclaveDesktop.onNative(m), msg);
+    const native = (msg) => page.evaluate((m) => window.__conclavehubDesktop.onNative(m), msg);
     const posted = (cmd) => page.evaluate((c) => window.__posted.filter((m) => m.cmd === c), cmd);
     return { ctx, page, errors, native, posted };
   };
@@ -1428,7 +1432,7 @@ async function clicksKeysAndStates(browser: Browser) {
           .map((chip) => chip.firstChild.title.replace('Connect to ', ''))
           .filter((url) => url !== m.url)
           .map((url) => ({ url }));
-        window.__conclaveDesktop.onNative({ type: 'servers', servers: left });
+        window.__conclavehubDesktop.onNative({ type: 'servers', servers: left });
       }
       return n;
     };
@@ -1510,7 +1514,7 @@ async function clicksKeysAndStates(browser: Browser) {
   await t.native(localStatus({}));
   await t.page.keyboard.press('Enter');
   check(
-    'Return on This Mac presses Open Conclave',
+    'Return on This Mac presses Open ConclaveHub',
     (await t.posted('connect')).length === 1 && (await t.posted('connect'))[0].url === 'http://127.0.0.1:3000/'
   );
   check('the connect shows Cancel', await t.page.locator('#cancel').isVisible());
@@ -1616,7 +1620,7 @@ async function clicksKeysAndStates(browser: Browser) {
   await t.native({ type: 'init', servers: [{ url: 'http://build-box:3000/' }], autoConnect: false, version: '0.1.0' });
   await t.page.click('#connect');
   await t.native({ type: 'opening', version: '1.48.0' });
-  check('Opening Conclave shows the spinner', await t.page.locator('#spinner').isVisible());
+  check('Opening ConclaveHub shows the spinner', await t.page.locator('#spinner').isVisible());
   await t.native({ type: 'error', message: 'Could not open https://sso.example.com/login?return=' + 'x'.repeat(400) });
   const fit = await t.page.evaluate(() => ({
     right: document.querySelector('#status-text').getBoundingClientRect().right,
@@ -1672,7 +1676,7 @@ async function clicksKeysAndStates(browser: Browser) {
   check('ssh install: no page errors', t.errors.length === 0, t.errors);
   await t.ctx.close();
 
-  // j. A Conclave that is still starting: shown as that, looked at again, and opened if that was asked.
+  // j. A ConclaveHub that is still starting: shown as that, looked at again, and opened if that was asked.
   t = await open(WIDE, '');
   await t.native({ type: 'init', servers: [{ url: 'http://127.0.0.1:3000/' }], autoConnect: true, version: '0.1.0' });
   await t.native({ type: 'probeResult', url: 'http://127.0.0.1:3000/', outcome: { kind: 'refused' }, canStart: true });
@@ -1760,7 +1764,7 @@ async function clicksKeysAndStates(browser: Browser) {
 }
 
 // A WebKit without class static blocks (older than Safari 16.4), which
-// Conclave's terminal needs: the page says so and never connects.
+// ConclaveHub's terminal needs: the page says so and never connects.
 async function tooOld(browser: Browser, how: 'setter' | 'syntax') {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 820 }, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
@@ -1768,13 +1772,16 @@ async function tooOld(browser: Browser, how: 'setter' | 'syntax') {
   page.on('pageerror', (e) => errors.push(e.name + ': ' + e.message));
   if (how === 'syntax') {
     // The probe script made unparseable at the token an older parser rejects.
-    const probe = 'void class { static { window.__conclaveStaticBlocks = true; } };';
+    const probe = 'void class { static { window.__conclavehubStaticBlocks = true; } };';
     if (!html.includes(probe)) throw new Error('probe script not found in connect.html');
-    await serveConnect(page, html.replace(probe, 'void class { static @{ window.__conclaveStaticBlocks = true; } };'));
+    await serveConnect(
+      page,
+      html.replace(probe, 'void class { static @{ window.__conclavehubStaticBlocks = true; } };')
+    );
   } else {
     // The static block's assignment lands in a setter that drops it, as if it never ran.
     await page.addInitScript(() =>
-      Object.defineProperty(window, '__conclaveStaticBlocks', {
+      Object.defineProperty(window, '__conclavehubStaticBlocks', {
         get: function () {
           return undefined;
         },
@@ -1786,7 +1793,7 @@ async function tooOld(browser: Browser, how: 'setter' | 'syntax') {
   }
   await page.addInitScript(IPC_STUB);
   const posted = () => page.evaluate(() => window.__posted.filter((m) => m.cmd !== 'localStatus'));
-  const native = (msg) => page.evaluate((m) => window.__conclaveDesktop.onNative(m), msg);
+  const native = (msg) => page.evaluate((m) => window.__conclavehubDesktop.onNative(m), msg);
   const tag = how === 'syntax' ? ' (probe is a SyntaxError)' : ' (static block never ran)';
 
   await page.goto('http://app.test/index.html');
@@ -1901,7 +1908,7 @@ async function tooOld(browser: Browser, how: 'setter' | 'syntax') {
   await ctx.close();
 }
 
-describe('Conclave Desktop connect page', () => {
+describe('ConclaveHub Desktop connect page', () => {
   let browser: Browser;
 
   beforeAll(async () => {
@@ -1926,6 +1933,6 @@ describe('Conclave Desktop connect page', () => {
   walk('every state of both tabs, from first run to an install', everyState);
   walk('a layout that holds still, and fields too long for the app', layoutAndLimits);
   walk('double clicks, keys, tabs, a starting server and screen readers', clicksKeysAndStates);
-  walk('a WebKit too old for Conclave, found by a setter', (b) => tooOld(b, 'setter'));
-  walk('a WebKit too old for Conclave, found by a syntax error', (b) => tooOld(b, 'syntax'));
+  walk('a WebKit too old for ConclaveHub, found by a setter', (b) => tooOld(b, 'setter'));
+  walk('a WebKit too old for ConclaveHub, found by a syntax error', (b) => tooOld(b, 'syntax'));
 });

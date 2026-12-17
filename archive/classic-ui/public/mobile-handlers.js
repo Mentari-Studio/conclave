@@ -22,7 +22,7 @@
  * @loadorder 2 of 15 — loaded after constants.js, before voice-input.js
  */
 
-// Conclave — Mobile detection, keyboard handling, and swipe navigation
+// ConclaveHub — Mobile detection, keyboard handling, and swipe navigation
 // Loaded after constants.js, before app.js
 
 // ═══════════════════════════════════════════════════════════════

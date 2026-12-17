@@ -107,10 +107,10 @@ describe('webview routes → SSE, end to end', () => {
   const apps: FastifyInstance[] = [];
 
   beforeEach(async () => {
-    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'conclave-webview-sse-'));
-    savedDataDir = process.env.CONCLAVE_DATA_DIR;
-    savedMode = process.env.CONCLAVE_MULTIUSER;
-    process.env.CONCLAVE_DATA_DIR = tmpDir;
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'conclavehub-webview-sse-'));
+    savedDataDir = process.env.CONCLAVEHUB_DATA_DIR;
+    savedMode = process.env.CONCLAVEHUB_MULTIUSER;
+    process.env.CONCLAVEHUB_DATA_DIR = tmpDir;
     cleanup = new CleanupManager();
     manager = new SseStreamManager({ getSessionStateWithRespawn: () => null }, cleanup);
   });
@@ -118,10 +118,10 @@ describe('webview routes → SSE, end to end', () => {
   afterEach(async () => {
     for (const app of apps.splice(0)) await app.close();
     cleanup.dispose();
-    if (savedDataDir === undefined) delete process.env.CONCLAVE_DATA_DIR;
-    else process.env.CONCLAVE_DATA_DIR = savedDataDir;
-    if (savedMode === undefined) delete process.env.CONCLAVE_MULTIUSER;
-    else process.env.CONCLAVE_MULTIUSER = savedMode;
+    if (savedDataDir === undefined) delete process.env.CONCLAVEHUB_DATA_DIR;
+    else process.env.CONCLAVEHUB_DATA_DIR = savedDataDir;
+    if (savedMode === undefined) delete process.env.CONCLAVEHUB_MULTIUSER;
+    else process.env.CONCLAVEHUB_MULTIUSER = savedMode;
     await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
   });
 

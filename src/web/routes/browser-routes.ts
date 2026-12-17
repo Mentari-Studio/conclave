@@ -15,7 +15,7 @@ import {
 import { agentErrorReply, agentGate } from './agent-routes.js';
 
 function browserKey(req: FastifyRequest): string {
-  const sid = req.headers['x-conclave-parent-session'];
+  const sid = req.headers['x-conclavehub-parent-session'];
   if (typeof sid === 'string' && sid.trim()) return `sess:${sid.trim().slice(0, 80)}`;
   return 'default';
 }

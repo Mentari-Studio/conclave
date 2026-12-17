@@ -500,25 +500,25 @@ export const WebviewChanged = 'webview:changed' as const;
 /** Owner-scoped layout invalidation. Payload contains only `{ owner, version }`. */
 export const TabLayoutChanged = 'tab:layoutChanged' as const;
 
-/** Conclave: an agent, its review or the curator saved a skill (`{ agentId, name, version, status, writer, blocked? }`). */
+/** ConclaveHub: an agent, its review or the curator saved a skill (`{ agentId, name, version, status, writer, blocked? }`). */
 export const AgentSkillLearned = 'agent:skillLearned' as const;
-/** Conclave: a delegated task changed (`{ task, change }`; created, started, held, done, failed, cancelled, rerouted). */
+/** ConclaveHub: a delegated task changed (`{ task, change }`; created, started, held, done, failed, cancelled, rerouted). */
 export const AgentTask = 'agent:task' as const;
-/** Conclave: the usage monitor has a new reading (`{ readings }`). */
+/** ConclaveHub: the usage monitor has a new reading (`{ readings }`). */
 export const AgentUsage = 'agent:usage' as const;
-/** Conclave: a chat message was posted (`{ workspace, message }`). */
+/** ConclaveHub: a chat message was posted (`{ workspace, message }`). */
 export const ChatMessage = 'chat:message' as const;
-/** Conclave: a user's read mark moved (`{ user, workspace, channel, ts }`); their other devices follow. */
+/** ConclaveHub: a user's read mark moved (`{ user, workspace, channel, ts }`); their other devices follow. */
 export const ChatRead = 'chat:read' as const;
-/** Conclave: a meeting changed (`{ meeting, change }`; created, turn, said, note, paused, closing, ended, ...). */
-export const Conclaveing = 'agent:meeting' as const;
-/** Conclave: a transient reaction in a meeting (`{ mid, emoji }`). */
+/** ConclaveHub: a meeting changed (`{ meeting, change }`; created, turn, said, note, paused, closing, ended, ...). */
+export const ConclaveHubing = 'agent:meeting' as const;
+/** ConclaveHub: a transient reaction in a meeting (`{ mid, emoji }`). */
 export const MeetingReaction = 'agent:meetingReaction' as const;
-/** Conclave: activity for a leased meeting, sent only to its viewers. */
+/** ConclaveHub: activity for a leased meeting, sent only to its viewers. */
 export const MeetingActivity = 'agent:meetingActivity' as const;
-/** Conclave: multi-user human presence & live typing/talking state in a meeting (`{ mid, users }`). */
+/** ConclaveHub: multi-user human presence & live typing/talking state in a meeting (`{ mid, users }`). */
 export const MeetingPresence = 'agent:meetingPresence' as const;
-/** Conclave: a newer Android OTA APK was published (`{ versionCode, versionName, sha256, sizeBytes, releaseNotes, uploadedAt }`). */
+/** ConclaveHub: a newer Android OTA APK was published (`{ versionCode, versionName, sha256, sizeBytes, releaseNotes, uploadedAt }`). */
 export const AndroidUpdate = 'android:update' as const;
 
 // ─── Namespace Re-export ─────────────────────────────────────────────────────
@@ -747,13 +747,13 @@ export const SseEvent = {
   WebviewChanged,
   TabLayoutChanged,
 
-  // Conclave
+  // ConclaveHub
   AgentSkillLearned,
   AgentTask,
   AgentUsage,
   ChatMessage,
   ChatRead,
-  Conclaveing,
+  ConclaveHubing,
   MeetingReaction,
   MeetingActivity,
   MeetingPresence,

@@ -118,7 +118,7 @@ export const BODY_CLASSES = {
 
 // Settings localStorage keys
 export const STORAGE_KEYS = {
-  SETTINGS_MOBILE: 'conclave-app-settings-mobile',
-  SETTINGS_DESKTOP: 'conclave-app-settings',
-  NOTIFICATION_PREFS_MOBILE: 'conclave-notification-prefs-mobile',
+  SETTINGS_MOBILE: 'conclavehub-app-settings-mobile',
+  SETTINGS_DESKTOP: 'conclavehub-app-settings',
+  NOTIFICATION_PREFS_MOBILE: 'conclavehub-notification-prefs-mobile',
 } as const;

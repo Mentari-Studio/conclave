@@ -40,32 +40,37 @@ const cases = [
     name: 'launch',
     build: () => buildRemoteLaunchCommand({ remote, sessionId: id, mode: 'shell' }),
     command: 'new-session',
-    socket: 'conclave-remote',
+    socket: 'conclavehub-remote',
   },
-  { name: 'attach', build: () => buildRemoteAttachCommand(remote, discovered), command: 'attach', socket: 'conclave' },
+  {
+    name: 'attach',
+    build: () => buildRemoteAttachCommand(remote, discovered),
+    command: 'attach',
+    socket: 'conclavehub',
+  },
   {
     name: 'alive probe',
     build: () => buildRemoteSessionAliveCommand(remote, remoteTmuxSessionName(id)),
     command: 'has-session',
-    socket: 'conclave-remote',
+    socket: 'conclavehub-remote',
   },
   {
     name: 'discovery',
     build: () => buildRemoteListSessionsCommand(remote),
     command: 'list-sessions',
-    socket: 'conclave',
+    socket: 'conclavehub',
   },
   {
     name: 'history and screen capture',
     build: () => buildRemoteScrollbackCommand(remote, id, 100, 0, marker),
     command: 'capture-pane',
-    socket: 'conclave-remote',
+    socket: 'conclavehub-remote',
   },
   {
     name: 'cleanup',
     build: () => buildRemoteKillCommand({ remote, sessionId: id }),
     command: 'kill-session',
-    socket: 'conclave-remote',
+    socket: 'conclavehub-remote',
   },
 ];
 

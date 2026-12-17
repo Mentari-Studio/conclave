@@ -1,6 +1,6 @@
 /**
  * @fileoverview `@fastify/static`'s `setHeaders` callback is what sets Cache-Control
- * on every asset Conclave serves, and v10 silently changed its contract.
+ * on every asset ConclaveHub serves, and v10 silently changed its contract.
  *
  * In v9 the first argument was a Node `ServerResponse`, so the body called
  * `res.setHeader(...)`. In v10 it is a `FastifyReply`, which has no `setHeader`, so
@@ -86,11 +86,11 @@ describe('static asset Cache-Control headers', () => {
   });
 
   it('makes the workspace UI revalidate, since its imports cannot carry ?v=', async () => {
-    // conclave/app.js imports chat.js and ui/tokens.css @imports Open Props under stable names,
+    // conclavehub/app.js imports chat.js and ui/tokens.css @imports Open Props under stable names,
     // so pinning any of them for a year kept browsers on the last release's chat UI.
     for (const file of [
-      'conclave/chat.js',
-      'conclave/style.css',
+      'conclavehub/chat.js',
+      'conclavehub/style.css',
       'ui/tokens.css',
       'ui/vendor/open-props/easings.min.css',
     ]) {

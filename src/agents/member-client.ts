@@ -1,11 +1,11 @@
 /**
- * @fileoverview Conclave member side of hub + members (BRAINSTORM.md P3 §6). A member keeps no agent data:
+ * @fileoverview ConclaveHub member side of hub + members (BRAINSTORM.md P3 §6). A member keeps no agent data:
  * it long-polls the hub for jobs, starts the CLI locally with the snapshot the hub built, and forwards every
  * agent call its sessions make (`/api/agents/self/*`, `/api/tasks*`) to the hub. Connection is member → hub only.
  *
- * - Config (conclave.db, kind `member-config`): hub URL, member token, and the LOCAL allowlist (CLIs, case
+ * - Config (conclavehub.db, kind `member-config`): hub URL, member token, and the LOCAL allowlist (CLIs, case
  *   names). The hub cannot widen it: a job outside it is refused and reported.
- * - Session map (conclave.db, kind `member-session`): local session id → hub job, so forwarding survives a
+ * - Session map (conclavehub.db, kind `member-session`): local session id → hub job, so forwarding survives a
  *   restart.
  * - Hub offline: forwarded calls fail with "hub unreachable"; nothing is queued (a queue would need merging).
  *   Every hub job's snapshot is cached per agent (`member-snapshots/<agent>.md`, 0600, read-only copy), so the
@@ -16,7 +16,7 @@
 import { z } from 'zod';
 import { dataPath } from '../config/instance.js';
 import { AGENT_ID_PATTERN, AgentStoreError, serialized, writeFileAtomic } from './agent-store.js';
-import { db, deleteDoc, getDoc, putDoc } from './conclave-db.js';
+import { db, deleteDoc, getDoc, putDoc } from './conclavehub-db.js';
 import fs from 'node:fs/promises';
 import type { MemberJob, StartJob } from './hub-members.js';
 import { writeMcpConfig, writeSnapshot } from './snapshot.js';
@@ -240,7 +240,7 @@ export function createMemberClient(deps: MemberDeps) {
       if (d?.jobId && d.sessionId) await setSession(localId, { ...e, jobId: d.jobId, hubSessionId: d.sessionId });
       else if (res?.status === 403)
         await setSession(localId, { ...e, cli: undefined }); // refused for good: stop asking
-      else deps.log?.(`[conclave member] hub did not adopt offline session ${localId}: HTTP ${res?.status ?? '-'}`);
+      else deps.log?.(`[conclavehub member] hub did not adopt offline session ${localId}: HTTP ${res?.status ?? '-'}`);
     }
   }
 
@@ -259,7 +259,7 @@ export function createMemberClient(deps: MemberDeps) {
         clis: cfg.clis,
         cases: cfg.cases,
       });
-      deps.log?.(`[conclave member] hub moved to ${nextUrl}; switched automatically`);
+      deps.log?.(`[conclavehub member] hub moved to ${nextUrl}; switched automatically`);
       return 'switched';
     }
     status = {
@@ -267,7 +267,7 @@ export function createMemberClient(deps: MemberDeps) {
       lastError: `Hub moved to ${nextUrl} — re-pair in Computers`,
       at: Date.now(),
     };
-    deps.log?.(`[conclave member] ${status.lastError}`);
+    deps.log?.(`[conclavehub member] ${status.lastError}`);
     return 'needs-repair';
   }
 
@@ -312,7 +312,7 @@ export function createMemberClient(deps: MemberDeps) {
       return 0;
     } catch (err) {
       status = { state: 'offline', lastError: (err as Error).message.slice(0, 200), at: Date.now() };
-      deps.log?.(`[conclave member] hub unreachable: ${status.lastError}`);
+      deps.log?.(`[conclavehub member] hub unreachable: ${status.lastError}`);
       return 10_000;
     }
   }

@@ -1,6 +1,6 @@
 /** Custom emoji (Mattermost parity Phase 4): name rules, image bytes checked, list, delete. */
 import { describe, it, expect, beforeEach } from 'vitest';
-import { resetConclaveDbForTests } from '../src/agents/conclave-db.js';
+import { resetConclaveHubDbForTests } from '../src/agents/conclavehub-db.js';
 import {
   addCustomEmoji,
   deleteCustomEmoji,
@@ -11,7 +11,7 @@ import {
 
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
 
-beforeEach(() => resetConclaveDbForTests());
+beforeEach(() => resetConclaveHubDbForTests());
 
 describe('custom emoji', () => {
   it('stores a real image under a valid name and serves it back', () => {

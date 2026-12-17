@@ -17,9 +17,9 @@ function loadPolicy() {
   vm.runInContext(read('src/web/public/constants.js'), context, { filename: 'constants.js' });
   return (
     context.window as {
-      ConclaveTabOverflow: { resolveTabOrientation: (input: unknown) => string };
+      ConclaveHubTabOverflow: { resolveTabOrientation: (input: unknown) => string };
     }
-  ).ConclaveTabOverflow;
+  ).ConclaveHubTabOverflow;
 }
 
 describe('vertical tab orientation policy', () => {

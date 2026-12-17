@@ -1,8 +1,8 @@
 /**
  * @fileoverview VAPID key auto-generation and push subscription CRUD.
  *
- * Persists VAPID keys to ~/.conclave/push-keys.json and subscriptions
- * to ~/.conclave/push-subscriptions.json. Debounced saves prevent
+ * Persists VAPID keys to ~/.conclavehub/push-keys.json and subscriptions
+ * to ~/.conclavehub/push-subscriptions.json. Debounced saves prevent
  * excessive disk I/O during rapid subscription updates.
  */
 

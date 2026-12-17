@@ -1,6 +1,6 @@
 /**
- * @fileoverview Conclave chat (BRAINSTORM H4, K, L step 4): messages of a workspace's channels and
- * DMs, threads everywhere. Stored in conclave.db (`messages`, with an FTS5 index), written through one
+ * @fileoverview ConclaveHub chat (BRAINSTORM H4, K, L step 4): messages of a workspace's channels and
+ * DMs, threads everywhere. Stored in conclavehub.db (`messages`, with an FTS5 index), written through one
  * serialized writer. History is kept whole.
  *
  * A message is top level, or a reply in a thread (`thread` = the root's id). A channel read returns
@@ -15,7 +15,7 @@ import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { AgentStoreError, serialized } from './agent-store.js';
 import { groupsOf } from './chat-access.js';
-import { db, tx } from './conclave-db.js';
+import { db, tx } from './conclavehub-db.js';
 import { redactSecrets } from './text-safety.js';
 import { TASK_CHANNEL, type Workspace } from './workspace-store.js';
 

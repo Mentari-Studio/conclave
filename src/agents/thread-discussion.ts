@@ -101,7 +101,7 @@ export function turnPrompt(d: Discussion, wsName: string, name: (id: string) => 
       : `Round ${d.round} of ${d.rounds}. This is an internal turn for the other participants. ` +
         'Give the reasoning and technical detail they need.';
   return [
-    `[Conclave] Discussion in workspace "${wsName}", #${d.channel}, with ${d.participants.map(name).join(', ')}.`,
+    `[ConclaveHub] Discussion in workspace "${wsName}", #${d.channel}, with ${d.participants.map(name).join(', ')}.`,
     `Topic: ${d.topic}`,
     '',
     head,

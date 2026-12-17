@@ -41,7 +41,7 @@ describe('Settings Modal', () => {
       await context.close();
     });
 
-    it('uses conclave-app-settings-mobile localStorage key', async () => {
+    it('uses conclavehub-app-settings-mobile localStorage key', async () => {
       const key = await page.evaluate(() => {
         return (window as any).app?.getSettingsStorageKey?.() ?? null;
       });
@@ -51,10 +51,10 @@ describe('Settings Modal', () => {
       } else {
         // Verify by checking what key is used when saving settings
         await page.evaluate(() => {
-          localStorage.setItem('conclave-app-settings-mobile', JSON.stringify({ testFlag: true }));
+          localStorage.setItem('conclavehub-app-settings-mobile', JSON.stringify({ testFlag: true }));
         });
         const stored = await page.evaluate(() => {
-          return localStorage.getItem('conclave-app-settings-mobile');
+          return localStorage.getItem('conclavehub-app-settings-mobile');
         });
         expect(stored).toContain('testFlag');
       }

@@ -1,6 +1,6 @@
 /**
  * @fileoverview Case management routes.
- * Handles CRUD for cases (directories under ~/conclave-cases and linked folders),
+ * Handles CRUD for cases (directories under ~/conclavehub-cases and linked folders),
  * cloning a repository into a new case (`/api/cases/clone` + `/clone-preflight`,
  * issue #236 — the URL-safety rules live in `src/git-clone.ts`), fix-plan reading,
  * and ralph-wizard file serving.
@@ -121,7 +121,7 @@ import type { AdoptedContainerProbe, DockerBrowseResult, DockerContainerInfo } f
 import { buildDockerRemoveCommand } from '../../tmux-manager.js';
 import {
   checkRemoteTmuxAvailable,
-  listRemoteConclaveSessions,
+  listRemoteConclaveHubSessions,
   readRemoteCases,
   readRemoteHosts,
   remoteDisplayPath,
@@ -129,7 +129,7 @@ import {
   writeRemoteHosts,
 } from '../../remote-hosts.js';
 
-const CONCLAVE_CONFIG_DIR = getDataDir();
+const CONCLAVEHUB_CONFIG_DIR = getDataDir();
 const SAFE_CASE_NAME = /^[a-zA-Z0-9_-]+$/;
 const DOCKER_EXPORTS_DIR = dataPath('docker-exports');
 /** Auto-created host profile for the one-click "Run in Docker" case flow. */
@@ -293,10 +293,10 @@ async function ensureCaseImage(
 async function caseVisibleToCaller(name: string, req: FastifyRequest): Promise<boolean> {
   if (!SAFE_CASE_NAME.test(name)) return false;
   const user = getAuthUser(req);
-  if ((await readRemoteCases(CONCLAVE_CONFIG_DIR)).some((c) => c.name === name && canAccessOwned(user, c.owner))) {
+  if ((await readRemoteCases(CONCLAVEHUB_CONFIG_DIR)).some((c) => c.name === name && canAccessOwned(user, c.owner))) {
     return true;
   }
-  if ((await readDockerCases(CONCLAVE_CONFIG_DIR)).some((c) => c.name === name && canAccessOwned(user, c.owner))) {
+  if ((await readDockerCases(CONCLAVEHUB_CONFIG_DIR)).some((c) => c.name === name && canAccessOwned(user, c.owner))) {
     return true;
   }
   const linkedCases = await readLinkedCases();
@@ -329,7 +329,7 @@ export function registerCaseRoutes(
       for (const e of entries) {
         if (e.isDirectory() && SAFE_CASE_NAME.test(e.name)) {
           const casePath = join(listBase, e.name);
-          // Only a directory Conclave scaffolded for an agent spawn carries a marker,
+          // Only a directory ConclaveHub scaffolded for an agent spawn carries a marker,
           // so this stays absent for every human-created, linked or cloned case.
           const marker = await readAgentCaseMarker(casePath);
           cases.push({
@@ -367,9 +367,9 @@ export function registerCaseRoutes(
     }
 
     // Get remote cases (owner-scoped; legacy no-owner = admin-only)
-    const remoteHosts = await readRemoteHosts(CONCLAVE_CONFIG_DIR);
+    const remoteHosts = await readRemoteHosts(CONCLAVEHUB_CONFIG_DIR);
     const remoteHostMap = new Map(remoteHosts.map((host) => [host.id, host]));
-    for (const remoteCase of await readRemoteCases(CONCLAVE_CONFIG_DIR)) {
+    for (const remoteCase of await readRemoteCases(CONCLAVEHUB_CONFIG_DIR)) {
       const host = remoteHostMap.get(remoteCase.hostId);
       if (!host || !SAFE_CASE_NAME.test(remoteCase.name)) continue;
       if (!admin && !canAccessOwned(user, remoteCase.owner)) continue;
@@ -395,9 +395,9 @@ export function registerCaseRoutes(
     }
 
     // Get docker cases
-    const dockerHosts = await readDockerHosts(CONCLAVE_CONFIG_DIR);
+    const dockerHosts = await readDockerHosts(CONCLAVEHUB_CONFIG_DIR);
     const dockerHostMap = new Map(dockerHosts.map((host) => [host.id, host]));
-    for (const dockerCase of await readDockerCases(CONCLAVE_CONFIG_DIR)) {
+    for (const dockerCase of await readDockerCases(CONCLAVEHUB_CONFIG_DIR)) {
       const host = dockerHostMap.get(dockerCase.hostId);
       if (!host || !SAFE_CASE_NAME.test(dockerCase.name)) continue;
       if (!admin && !canAccessOwned(user, dockerCase.owner)) continue;
@@ -515,7 +515,7 @@ export function registerCaseRoutes(
       reply.code(409);
       return createErrorResponse(
         ApiErrorCode.ALREADY_EXISTS,
-        'A case with this name already exists in conclave-cases.'
+        'A case with this name already exists in conclavehub-cases.'
       );
     }
     const linkedCases = await readLinkedCases();
@@ -620,12 +620,20 @@ export function registerCaseRoutes(
       }
       const gitignorePath = join(casePath, '.gitignore');
       if (!existsSync(gitignorePath)) {
-        writeFileSync(gitignorePath, '.claude/worktrees/\n.conclave/\nnode_modules/\n', 'utf-8');
+        writeFileSync(gitignorePath, '.claude/worktrees/\n.conclavehub/\nnode_modules/\n', 'utf-8');
       }
       execFileSync('git', ['add', 'CLAUDE.md', '.gitignore'], { cwd: casePath, stdio: 'ignore', timeout: 5_000 });
       execFileSync(
         'git',
-        ['-c', 'user.name=Conclave', '-c', 'user.email=conclave@local', 'commit', '-m', 'chore: initialize workspace'],
+        [
+          '-c',
+          'user.name=ConclaveHub',
+          '-c',
+          'user.email=conclavehub@local',
+          'commit',
+          '-m',
+          'chore: initialize workspace',
+        ],
         { cwd: casePath, stdio: 'ignore', timeout: 5_000 }
       );
     } catch {
@@ -682,7 +690,7 @@ export function registerCaseRoutes(
    * Ask a remote what it has, without cloning anything.
    *
    * Two jobs: tell the user whether the URL they typed can be cloned *anonymously*
-   * (Conclave supplies no credentials, so "private" and "typo" both have to be
+   * (ConclaveHub supplies no credentials, so "private" and "typo" both have to be
    * distinguishable from "fine"), and hand back the branch/tag lists so the ref
    * field is a picker instead of a guess.
    *
@@ -733,7 +741,7 @@ export function registerCaseRoutes(
    *
    * Repository contents win over scaffolding: an existing CLAUDE.md is left
    * alone, and hooks are MERGED into whatever `.claude/settings.local.json` the
-   * repo ships (`writeHooksConfig` preserves non-Conclave handlers). A repo that
+   * repo ships (`writeHooksConfig` preserves non-ConclaveHub handlers). A repo that
    * ships its own hooks is reported back as a warning, because those run on the
    * user's machine the moment a session starts in the case.
    */
@@ -817,7 +825,7 @@ export function registerCaseRoutes(
           reply.code(409);
           return createErrorResponse(
             ApiErrorCode.ALREADY_EXISTS,
-            'A case with this name already exists in conclave-cases.'
+            'A case with this name already exists in conclavehub-cases.'
           );
         }
       } else {
@@ -829,8 +837,8 @@ export function registerCaseRoutes(
       // clone can never be the thing that discovers the collision (it would have
       // spent minutes of network first, and git's own error is about a directory).
       const linkedCases = await readLinkedCases();
-      const dockerCases = await readDockerCases(CONCLAVE_CONFIG_DIR);
-      const remoteCases = await readRemoteCases(CONCLAVE_CONFIG_DIR);
+      const dockerCases = await readDockerCases(CONCLAVEHUB_CONFIG_DIR);
+      const remoteCases = await readRemoteCases(CONCLAVEHUB_CONFIG_DIR);
       const linkedAs = Object.entries(linkedCases).find(([, p]) => p === casePath)?.[0];
       if (linkedAs && customPath !== undefined) {
         reply.code(409);
@@ -879,7 +887,7 @@ export function registerCaseRoutes(
         reply.code(503);
         return createErrorResponse(
           ApiErrorCode.OPERATION_FAILED,
-          'Could not read the Docker case list, so Conclave cannot tell whether that folder is a Docker case workspace. Try again.'
+          'Could not read the Docker case list, so ConclaveHub cannot tell whether that folder is a Docker case workspace. Try again.'
         );
       }
 
@@ -926,7 +934,7 @@ export function registerCaseRoutes(
         }
         if (repoShipsClaudeSettings(casePath)) {
           warnings.push(
-            'This repository ships its own .claude/settings files. Conclave merged its hooks alongside them without removing anything — review them before starting a session, since repo-supplied hooks run on this machine.'
+            'This repository ships its own .claude/settings files. ConclaveHub merged its hooks alongside them without removing anything — review them before starting a session, since repo-supplied hooks run on this machine.'
           );
         }
         // A repository can ship `.claude` (or the settings file) as a symlink
@@ -936,7 +944,7 @@ export function registerCaseRoutes(
         const hooksBlocker = await settingsWriteBlocker(casePath);
         if (hooksBlocker) {
           warnings.push(
-            `Conclave hooks were NOT installed: ${hooksBlocker}. Conclave refuses to write through repository-controlled links; replace the link with a real file or directory if you want hooks in this case.`
+            `ConclaveHub hooks were NOT installed: ${hooksBlocker}. ConclaveHub refuses to write through repository-controlled links; replace the link with a real file or directory if you want hooks in this case.`
           );
         } else {
           await writeHooksConfig(casePath);
@@ -984,7 +992,7 @@ export function registerCaseRoutes(
   // Hosts are machine-level infra config (ssh users/identity paths): non-admins get an
   // empty list in multi-user mode, matching the admin-only write side. No-op otherwise.
   app.get('/api/remote-hosts', async (req) =>
-    isMultiUserMode() && !isAdmin(req) ? [] : readRemoteHosts(CONCLAVE_CONFIG_DIR)
+    isMultiUserMode() && !isAdmin(req) ? [] : readRemoteHosts(CONCLAVEHUB_CONFIG_DIR)
   );
 
   // Hosts are machine-level resources: only admins may define them in multi-user mode.
@@ -993,11 +1001,11 @@ export function registerCaseRoutes(
       ? null
       : (reply.code(403), createErrorResponse(ApiErrorCode.FORBIDDEN, 'Admin only in multi-user mode'));
 
-  // COD-105 — discover `conclave-*` tmux sessions already running on a remote
-  // host (created by the remote's own Conclave, another instance, or this one)
-  // so the operator can attach to one this Conclave didn't launch. Explicit
+  // COD-105 — discover `conclavehub-*` tmux sessions already running on a remote
+  // host (created by the remote's own ConclaveHub, another instance, or this one)
+  // so the operator can attach to one this ConclaveHub didn't launch. Explicit
   // trigger only (Decision A): the frontend calls this on a "Discover" click,
-  // never automatically on host select. listRemoteConclaveSessions never throws
+  // never automatically on host select. listRemoteConclaveHubSessions never throws
   // (returns [] on unreachable/no-tmux/no-sessions) and is ssh-guarded under test.
   // Hosts are admin-only infra in multi-user mode, so discovery is too.
   app.get(
@@ -1006,9 +1014,9 @@ export function registerCaseRoutes(
       const denied = adminOnly(req, reply);
       if (denied) return denied;
       const { hostId } = req.params as { hostId: string };
-      const host = (await readRemoteHosts(CONCLAVE_CONFIG_DIR)).find((item) => item.id === hostId);
+      const host = (await readRemoteHosts(CONCLAVEHUB_CONFIG_DIR)).find((item) => item.id === hostId);
       if (!host) return createErrorResponse(ApiErrorCode.NOT_FOUND, 'Remote host not found');
-      const sessions = await listRemoteConclaveSessions(host);
+      const sessions = await listRemoteConclaveHubSessions(host);
       return { success: true, data: { sessions } };
     }
   );
@@ -1017,11 +1025,11 @@ export function registerCaseRoutes(
     const denied = adminOnly(req, reply);
     if (denied) return denied;
     const host = parseBody(RemoteHostSchema, req.body);
-    const hosts = await readRemoteHosts(CONCLAVE_CONFIG_DIR);
+    const hosts = await readRemoteHosts(CONCLAVEHUB_CONFIG_DIR);
     if (hosts.some((item) => item.id === host.id)) {
       return createErrorResponse(ApiErrorCode.ALREADY_EXISTS, 'Remote host already exists');
     }
-    await writeRemoteHosts(CONCLAVE_CONFIG_DIR, [...hosts, host]);
+    await writeRemoteHosts(CONCLAVEHUB_CONFIG_DIR, [...hosts, host]);
     return { success: true, data: { host } };
   });
 
@@ -1030,12 +1038,12 @@ export function registerCaseRoutes(
     if (denied) return denied;
     const { id } = req.params as { id: string };
     const host = parseBody(RemoteHostSchema, { ...(req.body as object), id });
-    const hosts = await readRemoteHosts(CONCLAVE_CONFIG_DIR);
+    const hosts = await readRemoteHosts(CONCLAVEHUB_CONFIG_DIR);
     const index = hosts.findIndex((item) => item.id === id);
     if (index === -1) return createErrorResponse(ApiErrorCode.NOT_FOUND, 'Remote host not found');
     const next = [...hosts];
     next[index] = host;
-    await writeRemoteHosts(CONCLAVE_CONFIG_DIR, next);
+    await writeRemoteHosts(CONCLAVEHUB_CONFIG_DIR, next);
     return { success: true, data: { host } };
   });
 
@@ -1043,13 +1051,13 @@ export function registerCaseRoutes(
     const denied = adminOnly(req, reply);
     if (denied) return denied;
     const { id } = req.params as { id: string };
-    const cases = await readRemoteCases(CONCLAVE_CONFIG_DIR);
+    const cases = await readRemoteCases(CONCLAVEHUB_CONFIG_DIR);
     if (cases.some((item) => item.hostId === id)) {
       return createErrorResponse(ApiErrorCode.OPERATION_FAILED, 'Remote host is still used by remote cases');
     }
-    const hosts = await readRemoteHosts(CONCLAVE_CONFIG_DIR);
+    const hosts = await readRemoteHosts(CONCLAVEHUB_CONFIG_DIR);
     await writeRemoteHosts(
-      CONCLAVE_CONFIG_DIR,
+      CONCLAVEHUB_CONFIG_DIR,
       hosts.filter((item) => item.id !== id)
     );
     return { success: true, data: { id } };
@@ -1057,12 +1065,12 @@ export function registerCaseRoutes(
 
   app.post('/api/cases/remote-link', async (req): Promise<ApiResponse<{ case: unknown }>> => {
     const remoteCase = { ...parseBody(RemoteCaseLinkSchema, req.body), type: 'remote' as const, owner: ownerFor(req) };
-    const hosts = await readRemoteHosts(CONCLAVE_CONFIG_DIR);
+    const hosts = await readRemoteHosts(CONCLAVEHUB_CONFIG_DIR);
     const host = hosts.find((item) => item.id === remoteCase.hostId);
     if (!host) return createErrorResponse(ApiErrorCode.NOT_FOUND, 'Remote host not found');
 
     const linkedCases = await readLinkedCases();
-    const remoteCases = await readRemoteCases(CONCLAVE_CONFIG_DIR);
+    const remoteCases = await readRemoteCases(CONCLAVEHUB_CONFIG_DIR);
     if (
       remoteCases.some((item) => item.name === remoteCase.name) ||
       linkedCases[remoteCase.name] ||
@@ -1079,7 +1087,7 @@ export function registerCaseRoutes(
       return createErrorResponse(ApiErrorCode.OPERATION_FAILED, tmuxCheck.error || 'remote host is missing tmux');
     }
 
-    await writeRemoteCases(CONCLAVE_CONFIG_DIR, [...remoteCases, remoteCase]);
+    await writeRemoteCases(CONCLAVEHUB_CONFIG_DIR, [...remoteCases, remoteCase]);
     ctx.broadcast(SseEvent.CaseLinked, { name: remoteCase.name, path: remoteCase.remotePath, type: 'remote' });
     return { success: true, data: { case: remoteCase } };
   });
@@ -1089,18 +1097,18 @@ export function registerCaseRoutes(
   // Hosts are machine-level infra config (images/mounts/env): non-admins get an empty
   // list in multi-user mode, matching the admin-only write side. No-op otherwise.
   app.get('/api/docker-hosts', async (req) =>
-    isMultiUserMode() && !isAdmin(req) ? [] : readDockerHosts(CONCLAVE_CONFIG_DIR)
+    isMultiUserMode() && !isAdmin(req) ? [] : readDockerHosts(CONCLAVEHUB_CONFIG_DIR)
   );
 
   app.post('/api/docker-hosts', async (req, reply): Promise<ApiResponse<{ host: unknown }>> => {
     const denied = adminOnly(req, reply);
     if (denied) return denied;
     const host = parseBody(DockerHostSchema, req.body);
-    const hosts = await readDockerHosts(CONCLAVE_CONFIG_DIR);
+    const hosts = await readDockerHosts(CONCLAVEHUB_CONFIG_DIR);
     if (hosts.some((item) => item.id === host.id)) {
       return createErrorResponse(ApiErrorCode.ALREADY_EXISTS, 'Docker host already exists');
     }
-    await writeDockerHosts(CONCLAVE_CONFIG_DIR, [...hosts, host]);
+    await writeDockerHosts(CONCLAVEHUB_CONFIG_DIR, [...hosts, host]);
     return { success: true, data: { host } };
   });
 
@@ -1109,12 +1117,12 @@ export function registerCaseRoutes(
     if (denied) return denied;
     const { id } = req.params as { id: string };
     const host = parseBody(DockerHostSchema, { ...(req.body as object), id });
-    const hosts = await readDockerHosts(CONCLAVE_CONFIG_DIR);
+    const hosts = await readDockerHosts(CONCLAVEHUB_CONFIG_DIR);
     const index = hosts.findIndex((item) => item.id === id);
     if (index === -1) return createErrorResponse(ApiErrorCode.NOT_FOUND, 'Docker host not found');
     const next = [...hosts];
     next[index] = host;
-    await writeDockerHosts(CONCLAVE_CONFIG_DIR, next);
+    await writeDockerHosts(CONCLAVEHUB_CONFIG_DIR, next);
     return { success: true, data: { host } };
   });
 
@@ -1122,13 +1130,13 @@ export function registerCaseRoutes(
     const denied = adminOnly(req, reply);
     if (denied) return denied;
     const { id } = req.params as { id: string };
-    const cases = await readDockerCases(CONCLAVE_CONFIG_DIR);
+    const cases = await readDockerCases(CONCLAVEHUB_CONFIG_DIR);
     if (cases.some((item) => item.hostId === id)) {
       return createErrorResponse(ApiErrorCode.OPERATION_FAILED, 'Docker host is still used by docker cases');
     }
-    const hosts = await readDockerHosts(CONCLAVE_CONFIG_DIR);
+    const hosts = await readDockerHosts(CONCLAVEHUB_CONFIG_DIR);
     await writeDockerHosts(
-      CONCLAVE_CONFIG_DIR,
+      CONCLAVEHUB_CONFIG_DIR,
       hosts.filter((item) => item.id !== id)
     );
     return { success: true, data: { id } };
@@ -1146,12 +1154,12 @@ export function registerCaseRoutes(
         type: 'docker' as const,
         owner: ownerFor(req),
       };
-      const hosts = await readDockerHosts(CONCLAVE_CONFIG_DIR);
+      const hosts = await readDockerHosts(CONCLAVEHUB_CONFIG_DIR);
       const host = hosts.find((item) => item.id === dockerCase.hostId);
       if (!host) return createErrorResponse(ApiErrorCode.NOT_FOUND, 'Docker host not found');
 
       const linkedCases = await readLinkedCases();
-      const dockerCases = await readDockerCases(CONCLAVE_CONFIG_DIR);
+      const dockerCases = await readDockerCases(CONCLAVEHUB_CONFIG_DIR);
       if (
         dockerCases.some((item) => item.name === dockerCase.name) ||
         linkedCases[dockerCase.name] ||
@@ -1195,7 +1203,7 @@ export function registerCaseRoutes(
         return createErrorResponse(ApiErrorCode.OPERATION_FAILED, imageGate.error);
       }
 
-      await writeDockerCases(CONCLAVE_CONFIG_DIR, [...dockerCases, dockerCase]);
+      await writeDockerCases(CONCLAVEHUB_CONFIG_DIR, [...dockerCases, dockerCase]);
       ctx.broadcast(SseEvent.CaseLinked, {
         name: dockerCase.name,
         path: dockerCase.hostWorkspacePath,
@@ -1215,7 +1223,7 @@ export function registerCaseRoutes(
 
   /**
    * ADOPT an already-running container (`owned: false`). The mirror of the
-   * remote-SSH attach path: Conclave execs into a container the user built and
+   * remote-SSH attach path: ConclaveHub execs into a container the user built and
    * runs, and never creates, starts, stops, restarts or removes it.
    *
    * Everything here is read-only toward the container. The preflight refuses at
@@ -1242,11 +1250,11 @@ export function registerCaseRoutes(
         owner: ownerFor(req),
         owned: false as const,
       };
-      const host = (await readDockerHosts(CONCLAVE_CONFIG_DIR)).find((item) => item.id === dockerCase.hostId);
+      const host = (await readDockerHosts(CONCLAVEHUB_CONFIG_DIR)).find((item) => item.id === dockerCase.hostId);
       if (!host) return createErrorResponse(ApiErrorCode.NOT_FOUND, 'Docker host not found');
 
       const linkedCases = await readLinkedCases();
-      const dockerCases = await readDockerCases(CONCLAVE_CONFIG_DIR);
+      const dockerCases = await readDockerCases(CONCLAVEHUB_CONFIG_DIR);
       if (
         dockerCases.some((item) => item.name === dockerCase.name) ||
         linkedCases[dockerCase.name] ||
@@ -1258,7 +1266,7 @@ export function registerCaseRoutes(
       // directory inside it. What still blocks it, and why, lives in
       // classifyAdoptContainerConflict — note that none of it is about the shared
       // in-container tmux server, which is safe precisely because sessions there
-      // are named per SESSION id (`conclave-dkr-<id8>`), never per case.
+      // are named per SESSION id (`conclavehub-dkr-<id8>`), never per case.
       const container = dockerCase.container;
       const conflict = classifyAdoptContainerConflict({
         container,
@@ -1269,7 +1277,7 @@ export function registerCaseRoutes(
       if (conflict?.kind === 'owned-case') {
         return createErrorResponse(
           ApiErrorCode.ALREADY_EXISTS,
-          `Container "${container}" belongs to case "${conflict.caseName}", which Conclave created and whose lifecycle it manages. Adopt a container you started yourself, or open that case directly.`
+          `Container "${container}" belongs to case "${conflict.caseName}", which ConclaveHub created and whose lifecycle it manages. Adopt a container you started yourself, or open that case directly.`
         );
       }
       if (conflict?.kind === 'other-owner') {
@@ -1318,7 +1326,7 @@ export function registerCaseRoutes(
       // HOST CLIs, which is the wrong question for a case whose agents run inside
       // a container the host knows nothing about.
       const adoptedCase = { ...dockerCase, availableModes: probe.availableModes };
-      await writeDockerCases(CONCLAVE_CONFIG_DIR, [...dockerCases, adoptedCase]);
+      await writeDockerCases(CONCLAVEHUB_CONFIG_DIR, [...dockerCases, adoptedCase]);
       ctx.broadcast(SseEvent.CaseLinked, {
         name: adoptedCase.name,
         path: adoptedCase.hostWorkspacePath,
@@ -1350,7 +1358,7 @@ export function registerCaseRoutes(
       const denied = adminOnly(req, reply);
       if (denied) return denied;
       const { hostId } = req.params as { hostId: string };
-      const host = (await readDockerHosts(CONCLAVE_CONFIG_DIR)).find((item) => item.id === hostId);
+      const host = (await readDockerHosts(CONCLAVEHUB_CONFIG_DIR)).find((item) => item.id === hostId);
       if (!host) return createErrorResponse(ApiErrorCode.NOT_FOUND, 'Docker host not found');
       const containers = await listDockerContainers({
         engine: host.engine ?? 'docker',
@@ -1373,7 +1381,7 @@ export function registerCaseRoutes(
     const denied = adminOnly(req, reply);
     if (denied) return denied;
     const body = parseBody(DockerBrowseSchema, req.body);
-    const host = (await readDockerHosts(CONCLAVE_CONFIG_DIR)).find((item) => item.id === body.hostId);
+    const host = (await readDockerHosts(CONCLAVEHUB_CONFIG_DIR)).find((item) => item.id === body.hostId);
     if (!host) return createErrorResponse(ApiErrorCode.NOT_FOUND, 'Docker host not found');
     const result = await browseInContainer(
       {
@@ -1389,7 +1397,7 @@ export function registerCaseRoutes(
 
   app.post('/api/docker-cases/adopt-preflight', async (req, reply): Promise<ApiResponse<AdoptedContainerProbe>> => {
     const body = parseBody(DockerAdoptPreflightSchema, req.body);
-    const dockerCases = await readDockerCases(CONCLAVE_CONFIG_DIR);
+    const dockerCases = await readDockerCases(CONCLAVEHUB_CONFIG_DIR);
     // ⚠️ NOT plain `adminOnly`, unlike the two routes above: the run menu probes this for
     // every docker case to learn which CLIs the CONTAINER has, so an admin-only gate would
     // hide every agent mode from a non-admin's own docker case. A non-admin may therefore
@@ -1406,7 +1414,7 @@ export function registerCaseRoutes(
         return createErrorResponse(ApiErrorCode.FORBIDDEN, 'Admin only in multi-user mode');
       }
     }
-    const host = (await readDockerHosts(CONCLAVE_CONFIG_DIR)).find((item) => item.id === body.hostId);
+    const host = (await readDockerHosts(CONCLAVEHUB_CONFIG_DIR)).find((item) => item.id === body.hostId);
     if (!host) return createErrorResponse(ApiErrorCode.NOT_FOUND, 'Docker host not found');
     const probe = await probeAdoptableContainer(
       {
@@ -1438,8 +1446,8 @@ export function registerCaseRoutes(
 
       // Collision across every case kind.
       const linkedCases = await readLinkedCases();
-      const dockerCases = await readDockerCases(CONCLAVE_CONFIG_DIR);
-      const remoteCases = await readRemoteCases(CONCLAVE_CONFIG_DIR);
+      const dockerCases = await readDockerCases(CONCLAVEHUB_CONFIG_DIR);
+      const remoteCases = await readRemoteCases(CONCLAVEHUB_CONFIG_DIR);
       if (
         existsSync(casePath) ||
         dockerCases.some((item) => item.name === name) ||
@@ -1475,15 +1483,15 @@ export function registerCaseRoutes(
         resumeOnStart: true,
         hooksEnabled: true,
       };
-      const hosts = await readDockerHosts(CONCLAVE_CONFIG_DIR);
+      const hosts = await readDockerHosts(CONCLAVEHUB_CONFIG_DIR);
       const existing = hosts.find((item) => item.id === desiredHost.id);
       // Reuse the shared default if present; create/refresh a per-case host for overrides.
       const host = existing && !hasOverrides ? existing : desiredHost;
       if (!existing) {
-        await writeDockerHosts(CONCLAVE_CONFIG_DIR, [...hosts, desiredHost]);
+        await writeDockerHosts(CONCLAVEHUB_CONFIG_DIR, [...hosts, desiredHost]);
       } else if (hasOverrides) {
         await writeDockerHosts(
-          CONCLAVE_CONFIG_DIR,
+          CONCLAVEHUB_CONFIG_DIR,
           hosts.map((h) => (h.id === desiredHost.id ? desiredHost : h))
         );
       }
@@ -1521,7 +1529,7 @@ export function registerCaseRoutes(
         return createErrorResponse(ApiErrorCode.OPERATION_FAILED, `Failed to create case: ${getErrorMessage(err)}`);
       }
 
-      await writeDockerCases(CONCLAVE_CONFIG_DIR, [...dockerCases, dockerCase]);
+      await writeDockerCases(CONCLAVEHUB_CONFIG_DIR, [...dockerCases, dockerCase]);
       ctx.broadcast(SseEvent.CaseCreated, { name, path: casePath });
       ctx.broadcast(SseEvent.CaseLinked, { name, path: casePath, type: 'docker' });
       return {
@@ -1543,21 +1551,21 @@ export function registerCaseRoutes(
   app.post('/api/docker-cases/:name/export', async (req): Promise<ApiResponse<{ started: true; bundle: string }>> => {
     const { name } = req.params as { name: string };
     const { mode = 'full' } = parseBody(DockerExportSchema, req.body ?? {});
-    const dockerCase = (await readDockerCases(CONCLAVE_CONFIG_DIR)).find((item) => item.name === name);
+    const dockerCase = (await readDockerCases(CONCLAVEHUB_CONFIG_DIR)).find((item) => item.name === name);
     if (!dockerCase) return createErrorResponse(ApiErrorCode.NOT_FOUND, 'Docker case not found');
-    const host = (await readDockerHosts(CONCLAVE_CONFIG_DIR)).find((item) => item.id === dockerCase.hostId);
+    const host = (await readDockerHosts(CONCLAVEHUB_CONFIG_DIR)).find((item) => item.id === dockerCase.hostId);
     if (!host) return createErrorResponse(ApiErrorCode.NOT_FOUND, 'Docker host not found');
 
     const sessionDocker = toSessionDocker(host, dockerCase);
     // A full export `docker commit`s the container into an image. For an ADOPTED
     // container that means packaging someone else's container — with whatever
-    // credentials its owner logged in with — into a bundle Conclave then hands out,
+    // credentials its owner logged in with — into a bundle ConclaveHub then hands out,
     // and it is the one export step that touches the container at all. The
     // workspace-only export is a plain host-directory tar and stays available.
     if (mode === 'full' && dockerCase.owned === false) {
       return createErrorResponse(
         ApiErrorCode.FORBIDDEN,
-        `Case "${name}" adopted an existing container. Conclave does not own it and will not commit it to an image — use a workspace-only export, or build the image yourself.`
+        `Case "${name}" adopted an existing container. ConclaveHub does not own it and will not commit it to an image — use a workspace-only export, or build the image yourself.`
       );
     }
     if (mode === 'full' && !sessionDocker.mountCredentials) {
@@ -1576,7 +1584,7 @@ export function registerCaseRoutes(
       timestamp,
       exportsDir: DOCKER_EXPORTS_DIR,
       mode,
-      conclaveVersion: APP_VERSION,
+      conclavehubVersion: APP_VERSION,
     })
       .then((result) => {
         ctx.broadcast(SseEvent.DockerExportComplete, {
@@ -1630,7 +1638,7 @@ export function registerCaseRoutes(
 
     // Name-collision guard across ALL case kinds.
     const linkedCases = await readLinkedCases();
-    const dockerCases = await readDockerCases(CONCLAVE_CONFIG_DIR);
+    const dockerCases = await readDockerCases(CONCLAVEHUB_CONFIG_DIR);
     if (
       dockerCases.some((item) => item.name === newCaseName) ||
       linkedCases[newCaseName] ||
@@ -1664,7 +1672,7 @@ export function registerCaseRoutes(
     // Refresh matters: after a case-delete + re-import of the same name, a stale
     // `imported-<name>` host would silently pin the PREVIOUS import's image tag.
     const hostId = `imported-${newCaseName}`;
-    const hosts = await readDockerHosts(CONCLAVE_CONFIG_DIR);
+    const hosts = await readDockerHosts(CONCLAVEHUB_CONFIG_DIR);
     const importedHost = {
       id: hostId,
       label: `Imported: ${newCaseName}`,
@@ -1676,7 +1684,7 @@ export function registerCaseRoutes(
         | 'custom',
     };
     await writeDockerHosts(
-      CONCLAVE_CONFIG_DIR,
+      CONCLAVEHUB_CONFIG_DIR,
       hosts.some((h) => h.id === hostId)
         ? hosts.map((h) => (h.id === hostId ? { ...h, ...importedHost } : h))
         : [...hosts, importedHost]
@@ -1689,7 +1697,7 @@ export function registerCaseRoutes(
       containerWorkdir: result.manifest.containerWorkdir,
       owner: ownerFor(req),
     };
-    await writeDockerCases(CONCLAVE_CONFIG_DIR, [...dockerCases, newCase]);
+    await writeDockerCases(CONCLAVEHUB_CONFIG_DIR, [...dockerCases, newCase]);
     ctx.broadcast(SseEvent.DockerImportComplete, { name: newCaseName, path: destWorkspacePath, type: 'docker' });
     return { success: true, data: { case: newCase } };
   });
@@ -1706,7 +1714,7 @@ export function registerCaseRoutes(
       // Ownership gate: recreate DESTROYS a container, so it must be scoped like
       // delete is (`canAccessOwned`). Without it any user could rebuild another
       // user's container by name.
-      const dockerCase = (await readDockerCases(CONCLAVE_CONFIG_DIR)).find(
+      const dockerCase = (await readDockerCases(CONCLAVEHUB_CONFIG_DIR)).find(
         (item) => item.name === name && canAccessOwned(getAuthUser(req), item.owner)
       );
       if (!dockerCase) return createErrorResponse(ApiErrorCode.NOT_FOUND, 'Docker case not found');
@@ -1716,10 +1724,10 @@ export function registerCaseRoutes(
       if (dockerCase.owned === false) {
         return createErrorResponse(
           ApiErrorCode.FORBIDDEN,
-          `Case "${name}" adopted an existing container. Conclave does not own its lifecycle and will not recreate it — rebuild it yourself, or unlink the case.`
+          `Case "${name}" adopted an existing container. ConclaveHub does not own its lifecycle and will not recreate it — rebuild it yourself, or unlink the case.`
         );
       }
-      const host = (await readDockerHosts(CONCLAVE_CONFIG_DIR)).find((item) => item.id === dockerCase.hostId);
+      const host = (await readDockerHosts(CONCLAVEHUB_CONFIG_DIR)).find((item) => item.id === dockerCase.hostId);
       if (!host) return createErrorResponse(ApiErrorCode.NOT_FOUND, 'Docker host not found');
       const sessionDocker = toSessionDocker(host, dockerCase);
 
@@ -1770,7 +1778,7 @@ export function registerCaseRoutes(
     if (existsSync(casePath)) {
       return createErrorResponse(
         ApiErrorCode.ALREADY_EXISTS,
-        'A case with this name already exists in conclave-cases.'
+        'A case with this name already exists in conclavehub-cases.'
       );
     }
 
@@ -1823,11 +1831,11 @@ export function registerCaseRoutes(
     // Fold ownership INTO the match (don't early-return): a non-owned same-named remote/
     // docker case is skipped so control falls through to the caller's own local delete.
     // canAccessOwned is all-true for admins/single-user, so flag-OFF stays byte-identical.
-    const remoteCases = await readRemoteCases(CONCLAVE_CONFIG_DIR);
+    const remoteCases = await readRemoteCases(CONCLAVEHUB_CONFIG_DIR);
     const remoteCase = remoteCases.find((item) => item.name === name && canAccessOwned(user, item.owner));
     if (remoteCase) {
       await writeRemoteCases(
-        CONCLAVE_CONFIG_DIR,
+        CONCLAVEHUB_CONFIG_DIR,
         remoteCases.filter((item) => !(item.name === name && canAccessOwned(user, item.owner)))
       );
       ctx.broadcast(SseEvent.CaseDeleted, { name, type: 'remote-unlinked' });
@@ -1835,11 +1843,11 @@ export function registerCaseRoutes(
       return { success: true, data: { name } };
     }
 
-    const dockerCases = await readDockerCases(CONCLAVE_CONFIG_DIR);
+    const dockerCases = await readDockerCases(CONCLAVEHUB_CONFIG_DIR);
     const dockerCase = dockerCases.find((item) => item.name === name && canAccessOwned(user, item.owner));
     if (dockerCase) {
       await writeDockerCases(
-        CONCLAVE_CONFIG_DIR,
+        CONCLAVEHUB_CONFIG_DIR,
         dockerCases.filter((item) => item !== dockerCase)
       );
       // Best-effort `docker rm -f` the per-case container (case-delete is the
@@ -1850,7 +1858,7 @@ export function registerCaseRoutes(
       const host =
         dockerCase.owned === false
           ? undefined
-          : (await readDockerHosts(CONCLAVE_CONFIG_DIR)).find((item) => item.id === dockerCase.hostId);
+          : (await readDockerHosts(CONCLAVEHUB_CONFIG_DIR)).find((item) => item.id === dockerCase.hostId);
       if (host) {
         const sessionDocker = toSessionDocker(host, dockerCase);
         try {
@@ -1973,8 +1981,8 @@ export function registerCaseRoutes(
     if (newName === name) return fail(400, ApiErrorCode.INVALID_INPUT, 'The new name is the same as the old one');
 
     // Remote and Docker cases first, so a same-named local case cannot be confused for them.
-    const remoteCases = await readRemoteCases(CONCLAVE_CONFIG_DIR);
-    const dockerCases = await readDockerCases(CONCLAVE_CONFIG_DIR);
+    const remoteCases = await readRemoteCases(CONCLAVEHUB_CONFIG_DIR);
+    const dockerCases = await readDockerCases(CONCLAVEHUB_CONFIG_DIR);
     if (
       remoteCases.some((c) => c.name === name && canAccessOwned(user, c.owner)) ||
       dockerCases.some((c) => c.name === name && canAccessOwned(user, c.owner))
@@ -2203,10 +2211,10 @@ export function registerCaseRoutes(
     // docker case is skipped so control falls through to the caller's own LOCAL case
     // (remote/docker names are globally unique, local names per-user). No metadata is
     // disclosed for a foreign case. canAccessOwned is allow-all for admins/single-user.
-    const remoteCases = await readRemoteCases(CONCLAVE_CONFIG_DIR);
+    const remoteCases = await readRemoteCases(CONCLAVEHUB_CONFIG_DIR);
     const remoteCase = remoteCases.find((item) => item.name === name && canAccessOwned(getAuthUser(req), item.owner));
     if (remoteCase) {
-      const host = (await readRemoteHosts(CONCLAVE_CONFIG_DIR)).find((item) => item.id === remoteCase.hostId);
+      const host = (await readRemoteHosts(CONCLAVEHUB_CONFIG_DIR)).find((item) => item.id === remoteCase.hostId);
       if (!host) return createErrorResponse(ApiErrorCode.NOT_FOUND, 'Remote host not found');
       return {
         name,
@@ -2222,11 +2230,11 @@ export function registerCaseRoutes(
       };
     }
 
-    const dockerCase = (await readDockerCases(CONCLAVE_CONFIG_DIR)).find(
+    const dockerCase = (await readDockerCases(CONCLAVEHUB_CONFIG_DIR)).find(
       (item) => item.name === name && canAccessOwned(getAuthUser(req), item.owner)
     );
     if (dockerCase) {
-      const host = (await readDockerHosts(CONCLAVE_CONFIG_DIR)).find((item) => item.id === dockerCase.hostId);
+      const host = (await readDockerHosts(CONCLAVEHUB_CONFIG_DIR)).find((item) => item.id === dockerCase.hostId);
       if (!host) return createErrorResponse(ApiErrorCode.NOT_FOUND, 'Docker host not found');
       const container = dockerCase.container ?? dockerContainerName(dockerCase.name);
       return {

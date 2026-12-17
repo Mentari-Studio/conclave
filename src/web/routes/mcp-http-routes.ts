@@ -2,15 +2,15 @@
  * @fileoverview Remote HTTP JSON-RPC 2.0 MCP Gateway (`POST /api/mcp`).
  *
  * Allows external MCP clients (Cursor, Claude Desktop, remote IDEs, automations) to call every
- * Conclave MCP tool directly over HTTP without spawning a local stdio process. Protected by the
- * same Conclave web server authentication as every other `/api/*` route.
+ * ConclaveHub MCP tool directly over HTTP without spawning a local stdio process. Protected by the
+ * same ConclaveHub web server authentication as every other `/api/*` route.
  */
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { createMcpServer, resolveMcpConfig } from '../../mcp-server.js';
 import { isMultiUserMode } from '../../config/multiuser.js';
 import { isAdmin } from '../route-helpers.js';
-import { AGENT_TOKEN_HEADER } from '../conclave-auth.js';
+import { AGENT_TOKEN_HEADER } from '../conclavehub-auth.js';
 import {
   approvePluginFile,
   listDiscoveredPlugins,
@@ -34,11 +34,11 @@ export function registerMcpHttpRoutes(app: FastifyInstance, deps: McpHttpRouteDe
       endpoint,
       transport: 'jsonrpc-http',
       protocolVersions: ['2026-07-28', '2025-11-25', '2025-03-26', '2024-11-05'],
-      stdioCommand: 'conclave mcp --url ' + `${proto}://${host}`,
-      acpCommand: 'conclave acp --url ' + `${proto}://${host}`,
+      stdioCommand: 'conclavehub mcp --url ' + `${proto}://${host}`,
+      acpCommand: 'conclavehub acp --url ' + `${proto}://${host}`,
       sampleClientConfig: {
         mcpServers: {
-          conclave: {
+          conclavehub: {
             type: 'http',
             url: endpoint,
           },
@@ -70,7 +70,7 @@ export function registerMcpHttpRoutes(app: FastifyInstance, deps: McpHttpRouteDe
       allowAnySession: true,
       version: deps.version,
     });
-    const sessionHeader = req.headers['x-conclave-parent-session'];
+    const sessionHeader = req.headers['x-conclavehub-parent-session'];
     const tokenHeader = req.headers[AGENT_TOKEN_HEADER];
     const selfId = typeof sessionHeader === 'string' && sessionHeader.trim() ? sessionHeader.trim() : baseConfig.selfId;
     const agentToken =
@@ -97,7 +97,7 @@ export function registerMcpHttpRoutes(app: FastifyInstance, deps: McpHttpRouteDe
     return reply.code(200).send(responses.length === 1 ? responses[0] : responses);
   });
 
-  // Local JS Plugin SDK routes (opt-in + SHA-256 pinned in ~/.conclave/plugins/*.mjs).
+  // Local JS Plugin SDK routes (opt-in + SHA-256 pinned in ~/.conclavehub/plugins/*.mjs).
   app.get('/api/plugins', async (req, reply) => {
     if (!agentGate(req, reply)) return;
     return { success: true, data: { config: readPluginConfig(), plugins: await listDiscoveredPlugins() } };

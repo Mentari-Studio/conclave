@@ -16,7 +16,7 @@
  *     Yes, I trust this folder
  *   Enter to confirm · Esc to cancel
  *
- * Conclave sessions run permission-skipping or classifier-guarded modes, so the
+ * ConclaveHub sessions run permission-skipping or classifier-guarded modes, so the
  * answer is always yes, and a session parked on this dialog is simply stuck.
  *
  * ⚠️ **Never press Enter without reading the selection.** The options are now

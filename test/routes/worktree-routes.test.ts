@@ -104,14 +104,14 @@ beforeEach(async () => {
 afterEach(async () => {
   await h.app.close();
   vi.restoreAllMocks();
-  delete process.env.CONCLAVE_MULTIUSER;
+  delete process.env.CONCLAVEHUB_MULTIUSER;
   await rm(join(getDataDir(), 'docker-hosts.json'), { force: true });
   await rm(join(getDataDir(), 'docker-cases.json'), { force: true });
   await rm(join(getDataDir(), 'remote-hosts.json'), { force: true });
   await rm(join(getDataDir(), 'remote-cases.json'), { force: true });
   await rm(join(getDataDir(), 'linked-cases.json'), { force: true });
   safeRmHomeTree(CASES_DIR);
-  safeRmHomeTree(join(process.env.HOME ?? '/nonexistent', 'conclave-users'));
+  safeRmHomeTree(join(process.env.HOME ?? '/nonexistent', 'conclavehub-users'));
 });
 
 const list = (name = 'wtcase') => h.app.inject({ method: 'GET', url: `/api/cases/${name}/worktrees` });
@@ -185,7 +185,7 @@ describe('worktree routes: happy path', () => {
 
   it('removes a worktree its sessions got the agent skill in (agentSkillEnabled on)', async () => {
     // The agent skill is injected into the folder a session runs in, so a worktree session gets
-    // an untracked `<skills dir>/conclave/`, which used to make `git worktree remove` refuse forever.
+    // an untracked `<skills dir>/conclavehub/`, which used to make `git worktree remove` refuse forever.
     (h.ctx.getAgentSkillEnabled as unknown as { mockResolvedValue(v: boolean): void }).mockResolvedValue(true);
     expect((await create({ name: 'skilled' })).statusCode).toBe(201);
     const wtPath = join(repo, '.claude', 'worktrees', 'skilled');
@@ -196,11 +196,11 @@ describe('worktree routes: happy path', () => {
     });
     expect(qs.statusCode).toBe(200);
     h.ctx.sessions.delete(qs.json().data.sessionId);
-    expect(existsSync(join(wtPath, '.claude', 'skills', 'conclave', 'SKILL.md'))).toBe(true);
+    expect(existsSync(join(wtPath, '.claude', 'skills', 'conclavehub', 'SKILL.md'))).toBe(true);
     // The other skills directory (codex, gemini and the rest scan `.agents/skills`), written by
     // the same function quick-start calls; those CLIs are not installed here.
     await applyAgentSkill(wtPath, true, '.agents/skills');
-    expect(existsSync(join(wtPath, '.agents', 'skills', 'conclave', 'SKILL.md'))).toBe(true);
+    expect(existsSync(join(wtPath, '.agents', 'skills', 'conclavehub', 'SKILL.md'))).toBe(true);
     expect(git(wtPath, 'status', '--porcelain')).toBe('');
     expect(git(repo, 'status', '--porcelain')).toBe('');
     const res = await remove('skilled');
@@ -272,7 +272,7 @@ describe('worktree routes: refusals', () => {
     await mkdir(getDataDir(), { recursive: true });
     await writeFile(
       join(getDataDir(), 'docker-hosts.json'),
-      JSON.stringify([{ id: 'd1', label: 'box', image: 'conclave/agent:base' }])
+      JSON.stringify([{ id: 'd1', label: 'box', image: 'conclavehub/agent:base' }])
     );
     await writeFile(
       join(getDataDir(), 'docker-cases.json'),

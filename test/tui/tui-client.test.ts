@@ -37,7 +37,7 @@ import {
   ATTACH_BANNER_MARKER,
   parseTmuxSessionList,
   parseWindowSizing,
-  readConclaveCredentials,
+  readConclaveHubCredentials,
   tuiServerCandidates,
   type TuiExecFile,
 } from '../../src/tui/tui-client.js';
@@ -88,7 +88,7 @@ const defaultResponder: Responder = (req, res) => {
   if (url.startsWith('/api/sessions/unified')) {
     return sendJson(res, 200, {
       success: true,
-      data: { sessions: [{ sessionId: 'abc', name: 'w1-conclave', sources: ['live'] }], total: 1 },
+      data: { sessions: [{ sessionId: 'abc', name: 'w1-conclavehub', sources: ['live'] }], total: 1 },
     });
   }
   if (url === '/api/sessions' || url.startsWith('/api/sessions?')) {
@@ -141,15 +141,15 @@ function client(overrides: Record<string, unknown> = {}): TuiClient {
 }
 
 let server: http.Server;
-const originalApiUrl = process.env.CONCLAVE_API_URL;
-const originalPort = process.env.CONCLAVE_PORT;
+const originalApiUrl = process.env.CONCLAVEHUB_API_URL;
+const originalPort = process.env.CONCLAVEHUB_PORT;
 
 beforeAll(async () => {
-  // This suite runs inside a Conclave-managed session, which exports
-  // CONCLAVE_API_URL pointing at the LIVE server. Discovery consults it, so it
+  // This suite runs inside a ConclaveHub-managed session, which exports
+  // CONCLAVEHUB_API_URL pointing at the LIVE server. Discovery consults it, so it
   // has to be out of the way before any test calls connect().
-  delete process.env.CONCLAVE_API_URL;
-  delete process.env.CONCLAVE_PORT;
+  delete process.env.CONCLAVEHUB_API_URL;
+  delete process.env.CONCLAVEHUB_PORT;
 
   server = http.createServer((req, res) => {
     let body = '';
@@ -170,8 +170,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
-  if (originalApiUrl !== undefined) process.env.CONCLAVE_API_URL = originalApiUrl;
-  if (originalPort !== undefined) process.env.CONCLAVE_PORT = originalPort;
+  if (originalApiUrl !== undefined) process.env.CONCLAVEHUB_API_URL = originalApiUrl;
+  if (originalPort !== undefined) process.env.CONCLAVEHUB_PORT = originalPort;
 });
 
 beforeEach(() => {
@@ -181,9 +181,9 @@ beforeEach(() => {
 
 describe('parseEnvFile', () => {
   it('reads plain assignments and skips comments and blanks', () => {
-    expect(parseEnvFile('# comment\n\nCONCLAVE_USERNAME=bob\nCONCLAVE_PASSWORD=hunter2\n')).toEqual({
-      CONCLAVE_USERNAME: 'bob',
-      CONCLAVE_PASSWORD: 'hunter2',
+    expect(parseEnvFile('# comment\n\nCONCLAVEHUB_USERNAME=bob\nCONCLAVEHUB_PASSWORD=hunter2\n')).toEqual({
+      CONCLAVEHUB_USERNAME: 'bob',
+      CONCLAVEHUB_PASSWORD: 'hunter2',
     });
   });
 
@@ -200,27 +200,27 @@ describe('parseEnvFile', () => {
   });
 });
 
-describe('readConclaveCredentials', () => {
+describe('readConclaveHubCredentials', () => {
   it('falls back to the data dir .env when the environment has nothing', () => {
     const envPath = dataPath('.env');
     mkdirSync(dirname(envPath), { recursive: true });
-    writeFileSync(envPath, 'CONCLAVE_USERNAME=fileuser\nCONCLAVE_PASSWORD=filepass\n', 'utf-8');
-    expect(readConclaveCredentials()).toEqual({ username: 'fileuser', password: 'filepass' });
+    writeFileSync(envPath, 'CONCLAVEHUB_USERNAME=fileuser\nCONCLAVEHUB_PASSWORD=filepass\n', 'utf-8');
+    expect(readConclaveHubCredentials()).toEqual({ username: 'fileuser', password: 'filepass' });
   });
 
   it('lets the environment win over the file', () => {
     const envPath = dataPath('.env');
-    writeFileSync(envPath, 'CONCLAVE_USERNAME=fileuser\nCONCLAVE_PASSWORD=filepass\n', 'utf-8');
-    process.env.CONCLAVE_PASSWORD = 'envpass';
+    writeFileSync(envPath, 'CONCLAVEHUB_USERNAME=fileuser\nCONCLAVEHUB_PASSWORD=filepass\n', 'utf-8');
+    process.env.CONCLAVEHUB_PASSWORD = 'envpass';
     try {
-      expect(readConclaveCredentials()).toEqual({ username: 'fileuser', password: 'envpass' });
+      expect(readConclaveHubCredentials()).toEqual({ username: 'fileuser', password: 'envpass' });
     } finally {
-      delete process.env.CONCLAVE_PASSWORD;
+      delete process.env.CONCLAVEHUB_PASSWORD;
     }
   });
 
   it('reports admin with no password when nothing is configured', () => {
-    expect(readConclaveCredentials('/nonexistent/conclave/.env')).toEqual({ username: 'admin' });
+    expect(readConclaveHubCredentials('/nonexistent/conclavehub/.env')).toEqual({ username: 'admin' });
   });
 });
 
@@ -250,7 +250,7 @@ describe('tuiServerCandidates', () => {
 describe('TuiClient envelope handling', () => {
   it('unwraps the sessions list', async () => {
     const sessions = await client().fetchUnifiedSessions(10);
-    expect(sessions).toEqual([{ sessionId: 'abc', name: 'w1-conclave', sources: ['live'] }]);
+    expect(sessions).toEqual([{ sessionId: 'abc', name: 'w1-conclavehub', sources: ['live'] }]);
     expect(recorded[0].url).toBe('/api/sessions/unified?limit=10');
   });
 
@@ -288,7 +288,7 @@ describe('TuiClient envelope handling', () => {
     expect(recorded[0].headers.authorization).toBe(`Basic ${Buffer.from('admin:s3cret').toString('base64')}`);
 
     recorded.length = 0;
-    await client({ envFilePath: '/nonexistent/conclave/.env' }).fetchApprovals();
+    await client({ envFilePath: '/nonexistent/conclavehub/.env' }).fetchApprovals();
     expect(recorded[0].headers.authorization).toBeUndefined();
   });
 });
@@ -349,7 +349,7 @@ describe('TuiClient.sendInput', () => {
     const bodies = recorded.map((entry) => JSON.parse(entry.body) as { clientId: string; seq: number });
     expect(bodies.map((b) => b.seq)).toEqual([1, 2, 3]);
     expect(new Set(bodies.map((b) => b.clientId)).size).toBe(1);
-    expect(bodies[0].clientId).toMatch(/^conclave-tui-\d+$/);
+    expect(bodies[0].clientId).toMatch(/^conclavehub-tui-\d+$/);
     expect(c.lastInputSeq).toBe(3);
   });
 });
@@ -425,7 +425,7 @@ describe('TuiClient.connect', () => {
 
   it('reports a server that rejects our credentials instead of calling it down', async () => {
     responder = (_req, res) => {
-      res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="conclave"' });
+      res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="conclavehub"' });
       res.end('Unauthorized');
     };
     const info = await new TuiClient({ port, probeTimeoutMs: 1000 }).connect();
@@ -444,16 +444,20 @@ describe('TuiClient.connect', () => {
 
 describe('degraded-mode tmux enumeration', () => {
   const listing = [
-    'conclave-1a2b3c4d\t1\t1700000000\t1',
-    'conclave-deadbeef\t0\t1700000100\t2',
+    'conclavehub-1a2b3c4d\t1\t1700000000\t1',
+    'conclavehub-deadbeef\t0\t1700000100\t2',
     'claudeman-cafe0001\t0\t1700000200\t1',
     'my-own-tmux-session\t1\t1700000300\t1',
-    'conclave-ssh-abc\t0\t1700000400\t1',
+    'conclavehub-ssh-abc\t0\t1700000400\t1',
   ].join('\n');
 
-  it('parses the list format and keeps only Conclave-owned names', () => {
+  it('parses the list format and keeps only ConclaveHub-owned names', () => {
     const rows = parseTmuxSessionList(listing);
-    expect(rows.map((row) => row.muxName)).toEqual(['conclave-1a2b3c4d', 'conclave-deadbeef', 'claudeman-cafe0001']);
+    expect(rows.map((row) => row.muxName)).toEqual([
+      'conclavehub-1a2b3c4d',
+      'conclavehub-deadbeef',
+      'claudeman-cafe0001',
+    ]);
     expect(rows[0]).toMatchObject({ sessionIdPrefix: '1a2b3c4d', attached: true, createdAt: 1_700_000_000_000 });
     expect(rows[1]).toMatchObject({ attached: false, windows: 2 });
   });
@@ -464,10 +468,10 @@ describe('degraded-mode tmux enumeration', () => {
       calls.push({ file, args });
       return { stdout: listing, stderr: '' };
     };
-    await enumerateTmuxSessions({ exec, socket: 'conclave-beta', statePath: '/nonexistent/state.json' });
+    await enumerateTmuxSessions({ exec, socket: 'conclavehub-beta', statePath: '/nonexistent/state.json' });
     expect(calls).toHaveLength(1);
     expect(calls[0].file).toBe('tmux');
-    expect(calls[0].args.slice(0, 4)).toEqual(['-L', 'conclave-beta', 'list-sessions', '-F']);
+    expect(calls[0].args.slice(0, 4)).toEqual(['-L', 'conclavehub-beta', 'list-sessions', '-F']);
   });
 
   it('decorates rows with names and dirs from state.json, matching on the id prefix', async () => {
@@ -477,8 +481,8 @@ describe('degraded-mode tmux enumeration', () => {
       JSON.stringify({
         sessions: {
           '1a2b3c4d-1111-2222-3333-444444444444': {
-            name: 'w1-conclave',
-            workingDir: '/home/dev/conclave',
+            name: 'w1-conclavehub',
+            workingDir: '/home/dev/conclavehub',
             mode: 'claude',
           },
         },
@@ -489,8 +493,8 @@ describe('degraded-mode tmux enumeration', () => {
     const rows = await enumerateTmuxSessions({ exec, statePath });
     expect(rows[0]).toMatchObject({
       sessionId: '1a2b3c4d-1111-2222-3333-444444444444',
-      name: 'w1-conclave',
-      workingDir: '/home/dev/conclave',
+      name: 'w1-conclavehub',
+      workingDir: '/home/dev/conclavehub',
       mode: 'claude',
     });
     // No state entry: the row still exists, it just has no decoration.
@@ -510,14 +514,14 @@ describe('degraded-mode tmux enumeration', () => {
       }),
       'utf-8'
     );
-    const exec: TuiExecFile = async () => ({ stdout: 'conclave-1a2b3c4d\t0\t1700000000\t1', stderr: '' });
+    const exec: TuiExecFile = async () => ({ stdout: 'conclavehub-1a2b3c4d\t0\t1700000000\t1', stderr: '' });
     const rows = await enumerateTmuxSessions({ exec, statePath });
     expect(rows[0].name).toBeUndefined();
   });
 
   it('treats a dead tmux server as an empty list', async () => {
     const exec: TuiExecFile = async () => {
-      throw new Error('no server running on /tmp/tmux-1000/conclave');
+      throw new Error('no server running on /tmp/tmux-1000/conclavehub');
     };
     await expect(enumerateTmuxSessions({ exec })).resolves.toEqual([]);
   });
@@ -551,7 +555,7 @@ describe('the follow hooks', () => {
     };
     const calls: string[][] = [];
     const writes: string[] = [];
-    const session = 'conclave-1a2b3c4d';
+    const session = 'conclavehub-1a2b3c4d';
     const listHooks = (hooks: Record<string, string>, empty: string[]) =>
       [...Object.entries(hooks).map(([name, command]) => `${name} ${command}`), ...empty].join('\n') + '\n';
     const run = (cmd: string[]): string => {
@@ -599,7 +603,7 @@ describe('the follow hooks', () => {
       return { stdout, stderr: '' };
     };
     sockets += 1;
-    return { client: new TuiClient({ baseUrl, socket: `conclave-follow-${sockets}`, exec }), state, calls, writes };
+    return { client: new TuiClient({ baseUrl, socket: `conclavehub-follow-${sockets}`, exec }), state, calls, writes };
   }
 
   it('builds a constant command that reads the owner option, with no -t and no tty in it', () => {
@@ -624,71 +628,71 @@ describe('the follow hooks', () => {
 
   it('arms in one write, owner and pid first, and disarms in one, owner first', async () => {
     const { client, state, writes } = fakeTmux();
-    await expect(client.armFollowTyping('conclave-1a2b3c4d', '/dev/pts/4')).resolves.toBe(true);
+    await expect(client.armFollowTyping('conclavehub-1a2b3c4d', '/dev/pts/4')).resolves.toBe(true);
     expect(writes).toEqual([
-      `set-option -t conclave-1a2b3c4d ${TUI_FOLLOW_OWNER} /dev/pts/4 ; ` +
-        `set-option -t conclave-1a2b3c4d ${TUI_FOLLOW_PID} ${process.pid} ; ` +
-        `set-hook -t conclave-1a2b3c4d ${HOOK} ${TUI_FOLLOW_HOOKS[HOOK]}`,
+      `set-option -t conclavehub-1a2b3c4d ${TUI_FOLLOW_OWNER} /dev/pts/4 ; ` +
+        `set-option -t conclavehub-1a2b3c4d ${TUI_FOLLOW_PID} ${process.pid} ; ` +
+        `set-hook -t conclavehub-1a2b3c4d ${HOOK} ${TUI_FOLLOW_HOOKS[HOOK]}`,
     ]);
     writes.length = 0;
-    await client.disarmFollowTyping('conclave-1a2b3c4d', '/dev/pts/4');
+    await client.disarmFollowTyping('conclavehub-1a2b3c4d', '/dev/pts/4');
     // The whole array goes when ours was its only entry: an empty one would keep
     // hiding a global hook on the event.
     expect(writes).toEqual([
-      `set-option -u -t conclave-1a2b3c4d ${TUI_FOLLOW_OWNER} ; ` +
-        `set-option -u -t conclave-1a2b3c4d ${TUI_FOLLOW_PID} ; ` +
-        'set-hook -u -t conclave-1a2b3c4d client-active',
+      `set-option -u -t conclavehub-1a2b3c4d ${TUI_FOLLOW_OWNER} ; ` +
+        `set-option -u -t conclavehub-1a2b3c4d ${TUI_FOLLOW_PID} ; ` +
+        'set-hook -u -t conclavehub-1a2b3c4d client-active',
     ]);
     expect(state).toEqual({ owner: null, pid: null, hooks: {}, empty: [] });
   });
 
   it('takes one tmux call to read and one to write, per arm and per disarm', async () => {
     const { client, calls } = fakeTmux();
-    await client.armFollowTyping('conclave-1a2b3c4d', '/dev/pts/4');
+    await client.armFollowTyping('conclavehub-1a2b3c4d', '/dev/pts/4');
     expect(calls).toHaveLength(2);
     calls.length = 0;
-    await client.disarmFollowTyping('conclave-1a2b3c4d', '/dev/pts/4');
+    await client.disarmFollowTyping('conclavehub-1a2b3c4d', '/dev/pts/4');
     expect(calls).toHaveLength(2);
   });
 
   it('removes only our index when the user has another entry on the event', async () => {
     const { client, state } = fakeTmux({ hooks: { 'client-active[3]': 'display-message mine' } });
-    await expect(client.armFollowTyping('conclave-1a2b3c4d', '/dev/pts/4')).resolves.toBe(true);
-    await client.disarmFollowTyping('conclave-1a2b3c4d', '/dev/pts/4');
+    await expect(client.armFollowTyping('conclavehub-1a2b3c4d', '/dev/pts/4')).resolves.toBe(true);
+    await client.disarmFollowTyping('conclavehub-1a2b3c4d', '/dev/pts/4');
     expect(state.hooks).toEqual({ 'client-active[3]': 'display-message mine' });
   });
 
   it('undoes a half-done arm, as on a tmux without client-active (before 3.3)', async () => {
     const { client, state } = fakeTmux({ refuseHook: HOOK });
-    await expect(client.armFollowTyping('conclave-1a2b3c4d', '/dev/pts/4')).resolves.toBe(false);
+    await expect(client.armFollowTyping('conclavehub-1a2b3c4d', '/dev/pts/4')).resolves.toBe(false);
     // restore() disarms only what armed, so nothing may be left behind here.
     expect(state).toEqual({ owner: null, pid: null, hooks: {}, empty: [] });
   });
 
   it('installs nothing over a hook of the user, and never removes one', async () => {
     const { client, state, writes } = fakeTmux({ hooks: { [HOOK]: 'display-message mine' } });
-    await expect(client.armFollowTyping('conclave-1a2b3c4d', '/dev/pts/4')).resolves.toBe(false);
+    await expect(client.armFollowTyping('conclavehub-1a2b3c4d', '/dev/pts/4')).resolves.toBe(false);
     expect(writes).toEqual([]);
     // Even with an owner recorded (a TUI killed before restore), the user's hook stays.
     state.owner = '/dev/pts/4';
-    await client.disarmFollowTyping('conclave-1a2b3c4d', '/dev/pts/4');
+    await client.disarmFollowTyping('conclavehub-1a2b3c4d', '/dev/pts/4');
     expect(state.hooks).toEqual({ [HOOK]: 'display-message mine' });
   });
 
   it('installs nothing while the user has a global hook on the event, which a session array would hide', async () => {
     for (const global of [{ 'client-active[0]': 'display-message g' }, { [HOOK]: 'display-message g' }]) {
       const { client, writes } = fakeTmux({ global });
-      await expect(client.armFollowTyping('conclave-1a2b3c4d', '/dev/pts/4')).resolves.toBe(false);
+      await expect(client.armFollowTyping('conclavehub-1a2b3c4d', '/dev/pts/4')).resolves.toBe(false);
       expect(writes).toEqual([]);
     }
   });
 
   it('leaves the session to a second TUI that took it over', async () => {
     const { client, state } = fakeTmux();
-    await client.armFollowTyping('conclave-1a2b3c4d', '/dev/pts/4');
+    await client.armFollowTyping('conclavehub-1a2b3c4d', '/dev/pts/4');
     state.owner = '/dev/pts/41';
     // pts/4 is a prefix of pts/41, and its restore must not take pts/41's hook.
-    await client.disarmFollowTyping('conclave-1a2b3c4d', '/dev/pts/4');
+    await client.disarmFollowTyping('conclavehub-1a2b3c4d', '/dev/pts/4');
     expect(state.owner).toBe('/dev/pts/41');
     expect(Object.keys(state.hooks)).toEqual([HOOK]);
   });
@@ -711,11 +715,11 @@ describe('the follow hooks', () => {
 
     // This process's own arm (an Enter pressed before the startup sweep ended).
     const own = fakeTmux();
-    await own.client.armFollowTyping('conclave-1a2b3c4d', '/dev/pts/7');
+    await own.client.armFollowTyping('conclavehub-1a2b3c4d', '/dev/pts/7');
     await expect(own.client.clearLeakedFollowTyping()).resolves.toBe(0);
     expect(own.state.owner).toBe('/dev/pts/7');
     // Once disarmed it is no longer ours, so a copy left behind would be swept.
-    await own.client.disarmFollowTyping('conclave-1a2b3c4d', '/dev/pts/7');
+    await own.client.disarmFollowTyping('conclavehub-1a2b3c4d', '/dev/pts/7');
     Object.assign(own.state, { owner: '/dev/pts/7', pid: String(process.pid), hooks: { ...hooks } });
     await expect(own.client.clearLeakedFollowTyping()).resolves.toBe(1);
   });
@@ -723,19 +727,19 @@ describe('the follow hooks', () => {
   it('refuses names and ttys it must not pass on, and swallows a dead tmux', async () => {
     const { client, writes } = fakeTmux();
     await expect(client.armFollowTyping('other-session', '/dev/pts/4')).resolves.toBe(false);
-    await expect(client.armFollowTyping('conclave-1a2b3c4d', '/tmp/not-a-tty')).resolves.toBe(false);
-    await client.disarmFollowTyping('conclave-ssh-prod', '/dev/pts/4');
+    await expect(client.armFollowTyping('conclavehub-1a2b3c4d', '/tmp/not-a-tty')).resolves.toBe(false);
+    await client.disarmFollowTyping('conclavehub-ssh-prod', '/dev/pts/4');
     expect(writes).toEqual([]);
 
     const dead = new TuiClient({
       baseUrl,
-      socket: 'conclave-beta',
+      socket: 'conclavehub-beta',
       exec: async () => {
-        throw new Error('no server running on /tmp/tmux-1000/conclave-beta');
+        throw new Error('no server running on /tmp/tmux-1000/conclavehub-beta');
       },
     });
-    await expect(dead.armFollowTyping('conclave-1a2b3c4d', '/dev/pts/4')).resolves.toBe(false);
-    await expect(dead.disarmFollowTyping('conclave-1a2b3c4d', '/dev/pts/4')).resolves.toBeUndefined();
+    await expect(dead.armFollowTyping('conclavehub-1a2b3c4d', '/dev/pts/4')).resolves.toBe(false);
+    await expect(dead.disarmFollowTyping('conclavehub-1a2b3c4d', '/dev/pts/4')).resolves.toBeUndefined();
     await expect(dead.clearLeakedFollowTyping()).resolves.toBe(0);
   });
 });
@@ -743,7 +747,7 @@ describe('the follow hooks', () => {
 describe('attach window sizing', () => {
   /** A client that only ever needs its injected exec: none of this talks to a server. */
   function sizingClient(exec: TuiExecFile): TuiClient {
-    return new TuiClient({ baseUrl, socket: 'conclave-beta', exec });
+    return new TuiClient({ baseUrl, socket: 'conclavehub-beta', exec });
   }
 
   it('parses the sizing format, and rejects a window tmux could not measure', () => {
@@ -761,12 +765,19 @@ describe('attach window sizing', () => {
       calls.push(args);
       return { stdout: '120\t40\tmanual', stderr: '' };
     });
-    await expect(client.readWindowSizing('conclave-1a2b3c4d')).resolves.toEqual({
+    await expect(client.readWindowSizing('conclavehub-1a2b3c4d')).resolves.toEqual({
       cols: 120,
       rows: 40,
       mode: 'manual',
     });
-    expect(calls[0].slice(0, 6)).toEqual(['-L', 'conclave-beta', 'display-message', '-p', '-t', 'conclave-1a2b3c4d']);
+    expect(calls[0].slice(0, 6)).toEqual([
+      '-L',
+      'conclavehub-beta',
+      'display-message',
+      '-p',
+      '-t',
+      'conclavehub-1a2b3c4d',
+    ]);
   });
 
   it('hands the window to the attaching client with window-size latest', async () => {
@@ -775,13 +786,13 @@ describe('attach window sizing', () => {
       calls.push(args);
       return { stdout: '', stderr: '' };
     });
-    await expect(client.followAttachingClient('conclave-1a2b3c4d')).resolves.toBe(true);
+    await expect(client.followAttachingClient('conclavehub-1a2b3c4d')).resolves.toBe(true);
     expect(calls[0]).toEqual([
       '-L',
-      'conclave-beta',
+      'conclavehub-beta',
       'set-window-option',
       '-t',
-      'conclave-1a2b3c4d',
+      'conclavehub-1a2b3c4d',
       'window-size',
       'latest',
     ]);
@@ -793,14 +804,14 @@ describe('attach window sizing', () => {
       calls.push(args);
       return { stdout: '', stderr: '' };
     });
-    await client.restoreWindowSizing('conclave-1a2b3c4d', { cols: 120, rows: 40, mode: 'manual' });
+    await client.restoreWindowSizing('conclavehub-1a2b3c4d', { cols: 120, rows: 40, mode: 'manual' });
     expect(calls).toHaveLength(1);
     expect(calls[0]).toEqual([
       '-L',
-      'conclave-beta',
+      'conclavehub-beta',
       'resize-window',
       '-t',
-      'conclave-1a2b3c4d',
+      'conclavehub-1a2b3c4d',
       '-x',
       '120',
       '-y',
@@ -814,32 +825,32 @@ describe('attach window sizing', () => {
       calls.push(args);
       return { stdout: '', stderr: '' };
     });
-    await client.restoreWindowSizing('conclave-1a2b3c4d', { cols: 120, rows: 40, mode: 'latest' });
+    await client.restoreWindowSizing('conclavehub-1a2b3c4d', { cols: 120, rows: 40, mode: 'latest' });
     expect(calls).toEqual([
-      ['-L', 'conclave-beta', 'set-window-option', '-t', 'conclave-1a2b3c4d', 'window-size', 'latest'],
+      ['-L', 'conclavehub-beta', 'set-window-option', '-t', 'conclavehub-1a2b3c4d', 'window-size', 'latest'],
     ]);
   });
 
-  it('never targets a name Conclave does not own', async () => {
+  it('never targets a name ConclaveHub does not own', async () => {
     const calls: Array<readonly string[]> = [];
     const client = sizingClient(async (_file, args) => {
       calls.push(args);
       return { stdout: '120\t40\tmanual', stderr: '' };
     });
-    await expect(client.readWindowSizing('conclave-ssh-prod')).resolves.toBeNull();
+    await expect(client.readWindowSizing('conclavehub-ssh-prod')).resolves.toBeNull();
     await expect(client.followAttachingClient('other-session')).resolves.toBe(false);
-    await client.restoreWindowSizing('conclave-dkr-box', { cols: 80, rows: 24, mode: 'manual' });
+    await client.restoreWindowSizing('conclavehub-dkr-box', { cols: 80, rows: 24, mode: 'manual' });
     expect(calls).toEqual([]);
   });
 
   it('swallows a dead tmux: an attach must never fail over cosmetics', async () => {
     const client = sizingClient(async () => {
-      throw new Error('no server running on /tmp/tmux-1000/conclave-beta');
+      throw new Error('no server running on /tmp/tmux-1000/conclavehub-beta');
     });
-    await expect(client.readWindowSizing('conclave-1a2b3c4d')).resolves.toBeNull();
-    await expect(client.followAttachingClient('conclave-1a2b3c4d')).resolves.toBe(false);
+    await expect(client.readWindowSizing('conclavehub-1a2b3c4d')).resolves.toBeNull();
+    await expect(client.followAttachingClient('conclavehub-1a2b3c4d')).resolves.toBe(false);
     await expect(
-      client.restoreWindowSizing('conclave-1a2b3c4d', { cols: 120, rows: 40, mode: 'manual' })
+      client.restoreWindowSizing('conclavehub-1a2b3c4d', { cols: 120, rows: 40, mode: 'manual' })
     ).resolves.toBeUndefined();
   });
 });
@@ -857,15 +868,15 @@ describe('TuiClient.bindSwitchKey', () => {
       calls.push([...args]);
       return { stdout: '', stderr: '' };
     };
-    const client = new TuiClient({ baseUrl, socket: 'conclave-beta', exec });
-    return client.bindSwitchKey('M-2', 'conclave-aaaa1111', '/dev/pts/4').then(async () => {
+    const client = new TuiClient({ baseUrl, socket: 'conclavehub-beta', exec });
+    return client.bindSwitchKey('M-2', 'conclavehub-aaaa1111', '/dev/pts/4').then(async () => {
       const bind = calls.find((args) => args.includes('bind-key'));
       expect(bind).toBeDefined();
       expect(bind).not.toContain(';');
       expect(bind).not.toContain('\\;');
       const command = bind?.at(-2) ?? '';
       expect(command).toContain(
-        'switch-client -t conclave-aaaa1111 ; set-window-option -t conclave-aaaa1111 window-size latest'
+        'switch-client -t conclavehub-aaaa1111 ; set-window-option -t conclavehub-aaaa1111 window-size latest'
       );
       // The else branch: a client that fails the guard (a browser tab's Esc
       // then a digit) gets the key in its own pane instead of losing it.
@@ -873,12 +884,12 @@ describe('TuiClient.bindSwitchKey', () => {
       expect(bind).toContain('if-shell');
       expect(bind).toContain('-F');
       expect(bind?.join(' ')).toContain('#{client_tty},/dev/pts/4');
-      expect(bind?.join(' ')).toContain('#{@conclave-tui-pid}');
-      expect(await client.bindSwitchKey('M-2', 'conclave-aaaa1111', '/tmp/not-a-tty')).toBe(false);
+      expect(bind?.join(' ')).toContain('#{@conclavehub-tui-pid}');
+      expect(await client.bindSwitchKey('M-2', 'conclavehub-aaaa1111', '/tmp/not-a-tty')).toBe(false);
       expect(await client.bindSwitchKey('M-2', 'other-session', '/dev/pts/4')).toBe(false);
       // The key is interpolated into the else command, so only M-1..M-9 bind.
-      expect(await client.bindSwitchKey('M-2 ; kill-server', 'conclave-aaaa1111', '/dev/pts/4')).toBe(false);
-      expect(await client.bindSwitchKey('M-0', 'conclave-aaaa1111', '/dev/pts/4')).toBe(false);
+      expect(await client.bindSwitchKey('M-2 ; kill-server', 'conclavehub-aaaa1111', '/dev/pts/4')).toBe(false);
+      expect(await client.bindSwitchKey('M-0', 'conclavehub-aaaa1111', '/dev/pts/4')).toBe(false);
       expect(calls.filter((args) => args.includes('bind-key'))).toHaveLength(1);
     });
   });
@@ -886,18 +897,18 @@ describe('TuiClient.bindSwitchKey', () => {
 
 describe('TUI switch-key guard', () => {
   const guarded =
-    'if-shell -F "#{&&:#{==:#{client_tty},/dev/pts/4},#{==:#{client_pid},#{@conclave-tui-pid}}}" "switch-client -t conclave-aaaa1111 ; set-window-option -t conclave-aaaa1111 window-size latest" "send-keys M-2"';
+    'if-shell -F "#{&&:#{==:#{client_tty},/dev/pts/4},#{==:#{client_pid},#{@conclavehub-tui-pid}}}" "switch-client -t conclavehub-aaaa1111 ; set-window-option -t conclavehub-aaaa1111 window-size latest" "send-keys M-2"';
 
   it('recognises our binding and the legacy unscoped one, and leaves a user binding alone', () => {
     expect(isTuiSwitchBinding(guarded)).toBe(true);
     expect(tuiSwitchBindingTty(guarded)).toBe('/dev/pts/4');
     expect(
       isTuiSwitchBinding(
-        'switch-client -t conclave-aaaa1111 \\; set-window-option -t conclave-aaaa1111 window-size latest'
+        'switch-client -t conclavehub-aaaa1111 \\; set-window-option -t conclavehub-aaaa1111 window-size latest'
       )
     ).toBe(true);
-    expect(isTuiSwitchBinding('switch-client -t conclave-aaaa1111')).toBe(true);
-    expect(tuiSwitchBindingTty('switch-client -t conclave-aaaa1111')).toBeNull();
+    expect(isTuiSwitchBinding('switch-client -t conclavehub-aaaa1111')).toBe(true);
+    expect(tuiSwitchBindingTty('switch-client -t conclavehub-aaaa1111')).toBeNull();
     expect(isTuiSwitchBinding('switch-client -n')).toBe(false);
     expect(isTuiSwitchBinding('switch-client -t my-session')).toBe(false);
     expect(isTuiSwitchBinding('display-message mine')).toBe(false);
@@ -909,7 +920,7 @@ describe('TUI switch-key guard', () => {
     expect(isTuiClientTty('/tmp/pty')).toBe(false);
     expect(isTuiClientTty('/dev/pts/4; rm')).toBe(false);
     expect(tuiSwitchGuard('/dev/pts/4')).toContain('#{client_tty},/dev/pts/4');
-    expect(tuiSwitchGuard('/dev/pts/4')).toContain('#{@conclave-tui-pid}');
+    expect(tuiSwitchGuard('/dev/pts/4')).toContain('#{@conclavehub-tui-pid}');
     // Defensive. On tmux 3.4 a bare #{client_pid} is also stored verbatim and
     // records the pid. The backslash stays so a tmux that expands formats while
     // storing the hook cannot save an empty pid.
@@ -931,12 +942,12 @@ describe('TUI switch-key guard', () => {
         }
         return { stdout: '', stderr: '' };
       };
-      await new TuiClient({ baseUrl, socket: 'conclave-beta', exec }).disarmTuiSwitchGuard(ownTty);
+      await new TuiClient({ baseUrl, socket: 'conclavehub-beta', exec }).disarmTuiSwitchGuard(ownTty);
       return calls.filter((args) => args.includes('set-hook'));
     };
     expect(await disarm('/dev/pts/41', '/dev/pts/4')).toEqual([]);
     expect(await disarm('/dev/pts/4', '/dev/pts/4')).toEqual([
-      ['-L', 'conclave-beta', 'set-hook', '-gu', 'client-attached[90]'],
+      ['-L', 'conclavehub-beta', 'set-hook', '-gu', 'client-attached[90]'],
     ]);
   });
 });
@@ -985,13 +996,13 @@ describe('TuiClient.clearLeakedAttachBanners', () => {
       }
       return { stdout: '', stderr: '' };
     };
-    return { client: new TuiClient({ baseUrl, socket: 'conclave-beta', exec }), calls };
+    return { client: new TuiClient({ baseUrl, socket: 'conclavehub-beta', exec }), calls };
   }
 
   it('takes down a bar a killed TUI left behind, and puts status back off', async () => {
     // The case that produced this: the tester closed the terminal window while
     // attached, so restore() never ran and the bar stayed pinned.
-    const { client, calls } = sweeper({ 'conclave-aaaa1111': OURS });
+    const { client, calls } = sweeper({ 'conclavehub-aaaa1111': OURS });
     expect(await client.clearLeakedAttachBanners()).toBe(1);
     const sets = calls.filter((args) => args.includes('set-option'));
     // The array whole, never one index: unsetting `status-format[0]` alone
@@ -1008,31 +1019,31 @@ describe('TuiClient.clearLeakedAttachBanners', () => {
   });
 
   it('never touches a status bar that is not ours', async () => {
-    const { client, calls } = sweeper({ 'conclave-bbbb2222': '#[align=right] my own bar ' });
+    const { client, calls } = sweeper({ 'conclavehub-bbbb2222': '#[align=right] my own bar ' });
     expect(await client.clearLeakedAttachBanners()).toBe(0);
     expect(calls.filter((args) => args.includes('set-option'))).toEqual([]);
   });
 
   it('sweeps only the sessions that leaked, leaving the rest alone', async () => {
     const { client } = sweeper({
-      'conclave-aaaa1111': OURS,
-      'conclave-bbbb2222': '',
-      'conclave-cccc3333': OURS,
+      'conclavehub-aaaa1111': OURS,
+      'conclavehub-bbbb2222': '',
+      'conclavehub-cccc3333': OURS,
     });
     expect(await client.clearLeakedAttachBanners()).toBe(2);
   });
 
   it('reports nothing rather than throwing when there is no tmux server', async () => {
     const exec: TuiExecFile = async () => {
-      throw new Error('no server running on /tmp/tmux-1000/conclave-beta');
+      throw new Error('no server running on /tmp/tmux-1000/conclavehub-beta');
     };
-    const client = new TuiClient({ baseUrl, socket: 'conclave-beta', exec });
+    const client = new TuiClient({ baseUrl, socket: 'conclavehub-beta', exec });
     await expect(client.clearLeakedAttachBanners()).resolves.toBe(0);
   });
 });
 
 describe('parseDetachKey', () => {
-  // Verbatim from `tmux -L conclave list-keys -T prefix` on tmux 3.4, trimmed to
+  // Verbatim from `tmux -L conclavehub list-keys -T prefix` on tmux 3.4, trimmed to
   // the two lines that matter. They differ only by case, which is the whole
   // point: `D` is choose-client and advertising it leaves the tester attached.
   const REAL_TMUX_34 = [
@@ -1074,7 +1085,7 @@ describe('parseDetachKey', () => {
 
 describe('attach status bar options', () => {
   function optionsClient(exec: TuiExecFile): TuiClient {
-    return new TuiClient({ baseUrl, socket: 'conclave-beta', exec });
+    return new TuiClient({ baseUrl, socket: 'conclavehub-beta', exec });
   }
 
   const SHOW = [
@@ -1114,7 +1125,7 @@ describe('attach status bar options', () => {
       // Session level says nothing; the global answer is the real one.
       return { stdout: args.includes('-gv') ? 'C-a\n' : '\n', stderr: '' };
     });
-    return expect(client.readPrefixKey('conclave-1a2b3c4d'))
+    return expect(client.readPrefixKey('conclavehub-1a2b3c4d'))
       .resolves.toBe('C-a')
       .then(() => {
         expect(calls).toHaveLength(2);
@@ -1128,25 +1139,25 @@ describe('attach status bar options', () => {
       calls.push(args);
       return { stdout: '', stderr: '' };
     });
-    await client.restoreSessionOptions('conclave-1a2b3c4d', {
+    await client.restoreSessionOptions('conclavehub-1a2b3c4d', {
       status: 'off',
       'status-format[0]': null,
       'status-format[1]': '#[align=right] second ',
     });
     // Unsetting one index leaves an EMPTY array (a blank status bar), so the
     // base option goes first and the survivors are written back on top.
-    expect(calls[0].slice(2)).toEqual(['set-option', '-u', '-t', 'conclave-1a2b3c4d', 'status-format']);
+    expect(calls[0].slice(2)).toEqual(['set-option', '-u', '-t', 'conclavehub-1a2b3c4d', 'status-format']);
     expect(calls.map((args) => args.slice(2))).toContainEqual([
       'set-option',
       '-t',
-      'conclave-1a2b3c4d',
+      'conclavehub-1a2b3c4d',
       'status',
       'off',
     ]);
     expect(calls.map((args) => args.slice(2))).toContainEqual([
       'set-option',
       '-t',
-      'conclave-1a2b3c4d',
+      'conclavehub-1a2b3c4d',
       'status-format[1]',
       '#[align=right] second ',
     ]);
@@ -1160,8 +1171,8 @@ describe('attach status bar options', () => {
       calls.push(args);
       return { stdout: '', stderr: '' };
     });
-    await client.restoreSessionOptions('conclave-1a2b3c4d', { status: null });
-    expect(calls[0].slice(2)).toEqual(['set-option', '-u', '-t', 'conclave-1a2b3c4d', 'status']);
+    await client.restoreSessionOptions('conclavehub-1a2b3c4d', { status: null });
+    expect(calls[0].slice(2)).toEqual(['set-option', '-u', '-t', 'conclavehub-1a2b3c4d', 'status']);
   });
 
   it('writes the banner one option at a time, and never at a foreign session', async () => {
@@ -1170,12 +1181,12 @@ describe('attach status bar options', () => {
       calls.push(args);
       return { stdout: '', stderr: '' };
     });
-    await client.applySessionOptions('conclave-1a2b3c4d', { status: 'on', 'status-format[0]': 'x' });
+    await client.applySessionOptions('conclavehub-1a2b3c4d', { status: 'on', 'status-format[0]': 'x' });
     expect(calls).toHaveLength(2);
-    expect(calls[0].slice(2)).toEqual(['set-option', '-t', 'conclave-1a2b3c4d', 'status', 'on']);
+    expect(calls[0].slice(2)).toEqual(['set-option', '-t', 'conclavehub-1a2b3c4d', 'status', 'on']);
     calls.length = 0;
-    await client.applySessionOptions('conclave-ssh-prod', { status: 'on' });
-    await client.restoreSessionOptions('conclave-dkr-box', { status: null });
+    await client.applySessionOptions('conclavehub-ssh-prod', { status: 'on' });
+    await client.restoreSessionOptions('conclavehub-dkr-box', { status: null });
     await expect(client.readPrefixKey('other-thing')).resolves.toBeNull();
     expect(calls).toEqual([]);
   });
@@ -1187,7 +1198,7 @@ describe('attach status bar options', () => {
       if (args.includes('status-format[0]')) throw new Error('unknown option');
       return { stdout: '', stderr: '' };
     });
-    await client.applySessionOptions('conclave-1a2b3c4d', { 'status-format[0]': 'x', status: 'on' });
+    await client.applySessionOptions('conclavehub-1a2b3c4d', { 'status-format[0]': 'x', status: 'on' });
     expect(seen).toBe(2);
   });
 });
@@ -1205,9 +1216,9 @@ describe('resumeSession', () => {
       res.end(JSON.stringify({ success: true, data: {} }));
     };
     const id = await client().resumeSession({
-      workingDir: '/home/dev/conclave',
+      workingDir: '/home/dev/conclavehub',
       resumeSessionId: 'bbbbbbbb-5555-6666-7777-888888888888',
-      sessionName: 'w7-conclave',
+      sessionName: 'w7-conclavehub',
     });
     expect(id).toBe('new-session-id');
     expect(recorded.map((entry) => `${entry.method} ${entry.url}`)).toEqual([
@@ -1217,10 +1228,10 @@ describe('resumeSession', () => {
       'POST /api/sessions/new-session-id/interactive',
     ]);
     expect(JSON.parse(recorded[0].body)).toMatchObject({
-      workingDir: '/home/dev/conclave',
+      workingDir: '/home/dev/conclavehub',
       resumeSessionId: 'bbbbbbbb-5555-6666-7777-888888888888',
       mode: 'claude',
-      name: 'w7-conclave',
+      name: 'w7-conclavehub',
     });
   });
 
@@ -1239,7 +1250,7 @@ describe('resumeSession', () => {
 
 describe('TuiClient key-table reads on a tmux that lists a one-binding table as nothing', () => {
   // tmux 3.7 through 3.7c (fixed in 3.8) print nothing for `list-keys -T prefix` when
-  // the table holds exactly one binding, which is how Conclave leaves it. Reading that as "free"
+  // the table holds exactly one binding, which is how ConclaveHub leaves it. Reading that as "free"
   // would let the TUI claim a key the user has bound.
   const fullListing =
     'bind-key    -T copy-mode    C-a                    send-keys -X start-of-line\n' +

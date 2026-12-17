@@ -1,5 +1,5 @@
 /**
- * @fileoverview Response-viewer links open in a NEW tab (`ConclaveApp._renderMarkdown`).
+ * @fileoverview Response-viewer links open in a NEW tab (`ConclaveHubApp._renderMarkdown`).
  *
  * `marked` emits a bare `<a href>` and the markdown sanitizer's allowlist carries no
  * `target`, so every link in the chat used to navigate the CURRENT tab. On a phone that
@@ -9,7 +9,7 @@
  *
  * `_renderMarkdown` therefore decorates anchors AFTER sanitizing, which makes it the single
  * source of both attributes: whatever an agent wrote is already stripped by then, and `rel`
- * is set on the same element in the same pass, so no page Conclave opens can reach back
+ * is set on the same element in the same pass, so no page ConclaveHub opens can reach back
  * through `window.opener` (reverse tabnabbing).
  *
  * Drives the SHIPPING artifacts — vendored `marked`, vendored DOMPurify + `sanitize-html.js`,
@@ -59,7 +59,7 @@ function loadShippingMarked(): { parse: (src: string, opts?: unknown) => string 
 
 type RenderApp = { _renderMarkdown(text: string): string };
 
-function loadConclaveAppClass(): { prototype: RenderApp } {
+function loadConclaveHubAppClass(): { prototype: RenderApp } {
   const context = vm.createContext({
     console,
     performance,
@@ -80,17 +80,17 @@ function loadConclaveAppClass(): { prototype: RenderApp } {
     MobileDetection: {},
   });
   vm.runInContext(
-    `${publicFile('constants.js')}\n${publicFile('app.js')}\nglobalThis.__ConclaveApp = ConclaveApp;`,
+    `${publicFile('constants.js')}\n${publicFile('app.js')}\nglobalThis.__ConclaveHubApp = ConclaveHubApp;`,
     context
   );
-  return (context as { __ConclaveApp: { prototype: RenderApp } }).__ConclaveApp;
+  return (context as { __ConclaveHubApp: { prototype: RenderApp } }).__ConclaveHubApp;
 }
 
-const ConclaveApp = loadConclaveAppClass();
+const ConclaveHubApp = loadConclaveHubAppClass();
 
 /** Render markdown the way the response viewer does and return the resulting element. */
 function render(markdown: string): HTMLElement {
-  const app = Object.create(ConclaveApp.prototype) as RenderApp;
+  const app = Object.create(ConclaveHubApp.prototype) as RenderApp;
   const root = document.createElement('div');
   root.className = 'rv-text';
   root.innerHTML = app._renderMarkdown(markdown);

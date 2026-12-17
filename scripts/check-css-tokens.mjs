@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Every colour in the workspace UI comes from src/web/public/ui/tokens.css. This refuses a raw hex
 // colour in any other stylesheet of that UI, so a new rule cannot drift from the palette again.
-// Scope: ui/ (minus tokens.css and vendor/) and conclave/ must hold none. The terminal dashboard
+// Scope: ui/ (minus tokens.css and vendor/) and conclavehub/ must hold none. The terminal dashboard
 // (styles.css, mobile.css) is mid-migration: its skin palettes are literal by design, so it is held
 // to a ratchet instead. Its count may only fall; lower RATCHET when a migration removes some.
 import { readdirSync, readFileSync } from 'node:fs';
@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const publicRoot = join(repoRoot, 'src/web/public');
-const ROOTS = ['ui', 'conclave'];
+const ROOTS = ['ui', 'conclavehub'];
 const SKIP = new Set(['ui/tokens.css']);
 
 function cssFiles(dir) {

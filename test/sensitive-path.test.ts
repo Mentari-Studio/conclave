@@ -77,36 +77,36 @@ describe('isSensitivePath', () => {
       ['mysql client config', `${HOME}/.my.cnf`],
 
       ['claude oauth token', `${HOME}/.claude/.credentials.json`],
-      ['conclave hook secret', `${HOME}/.conclave/hook-secret`],
-      ['conclave user table', `${HOME}/.conclave/users.json`],
-      ['conclave hook secret on a named instance', `${HOME}/.conclave-beta/hook-secret`],
+      ['conclavehub hook secret', `${HOME}/.conclavehub/hook-secret`],
+      ['conclavehub user table', `${HOME}/.conclavehub/users.json`],
+      ['conclavehub hook secret on a named instance', `${HOME}/.conclavehub-beta/hook-secret`],
       // state.json persists SessionState.envOverrides, and the env allowlist
       // admits key-shaped names (GEMINI_API_KEY, CLAUDE_CODE_*), so it can hold
       // a live credential. Named once .json became previewable from outside the
       // workspace.
-      ['conclave state file', `${HOME}/.conclave/state.json`],
-      ['conclave state file on a named instance', `${HOME}/.conclave-beta/state.json`],
-      ['conclave state sibling (same payload)', `${HOME}/.conclave/state-inner.json`],
+      ['conclavehub state file', `${HOME}/.conclavehub/state.json`],
+      ['conclavehub state file on a named instance', `${HOME}/.conclavehub-beta/state.json`],
+      ['conclavehub state sibling (same payload)', `${HOME}/.conclavehub/state-inner.json`],
       // settings.json holds voiceSettings.apiKey by schema; push-keys.json holds
       // the VAPID PRIVATE key; intents.json is 0600 because captured prompts can
       // contain secrets and is deliberately kept out of /api/search.
-      ['conclave settings (Deepgram key)', `${HOME}/.conclave/settings.json`],
-      ['conclave push keys (VAPID private)', `${HOME}/.conclave/push-keys.json`],
-      ['conclave intent profiles', `${HOME}/.conclave/intents.json`],
-      ['conclave intents on a named instance', `${HOME}/.conclave-beta/intents.json`],
-      ['conclave agent inbox snapshot', `${HOME}/.conclave/agent-inbox.json`],
+      ['conclavehub settings (Deepgram key)', `${HOME}/.conclavehub/settings.json`],
+      ['conclavehub push keys (VAPID private)', `${HOME}/.conclavehub/push-keys.json`],
+      ['conclavehub intent profiles', `${HOME}/.conclavehub/intents.json`],
+      ['conclavehub intents on a named instance', `${HOME}/.conclavehub-beta/intents.json`],
+      ['conclavehub agent inbox snapshot', `${HOME}/.conclavehub/agent-inbox.json`],
       // The edit history stores hold every diff an agent wrote (keys and .env
       // contents included): 0600 and kept out of /api/search like intents.json.
-      ['conclave edit history store', `${HOME}/.conclave/edit-history/s1.json`],
-      ['conclave edit history on a named instance', `${HOME}/.conclave-beta/edit-history/s1.json`],
+      ['conclavehub edit history store', `${HOME}/.conclavehub/edit-history/s1.json`],
+      ['conclavehub edit history on a named instance', `${HOME}/.conclavehub-beta/edit-history/s1.json`],
       // Credentials outside settings.json, and the backups that copy all of these.
-      ['conclave Discord bot token', `${HOME}/.conclave/discord.json`],
-      ['conclave Discord token on a named instance', `${HOME}/.conclave-beta/discord.json`],
-      ['conclave webhook URL', `${HOME}/.conclave/webhook.json`],
-      ['conclave custom endpoint API keys', `${HOME}/.conclave/custom-model-hosts.json`],
-      ['a generated custom model config', `${HOME}/.conclave/custom-model-configs/s1/opencode.json`],
-      ['a backed-up user list', `${HOME}/.conclave/backups/config/cfg-20261104-120000/users.json`],
-      ['a backed-up settings file', `${HOME}/.conclave/backups/config/cfg-20261104-120000/settings.json`],
+      ['conclavehub Discord bot token', `${HOME}/.conclavehub/discord.json`],
+      ['conclavehub Discord token on a named instance', `${HOME}/.conclavehub-beta/discord.json`],
+      ['conclavehub webhook URL', `${HOME}/.conclavehub/webhook.json`],
+      ['conclavehub custom endpoint API keys', `${HOME}/.conclavehub/custom-model-hosts.json`],
+      ['a generated custom model config', `${HOME}/.conclavehub/custom-model-configs/s1/opencode.json`],
+      ['a backed-up user list', `${HOME}/.conclavehub/backups/config/cfg-20261104-120000/users.json`],
+      ['a backed-up settings file', `${HOME}/.conclavehub/backups/config/cfg-20261104-120000/settings.json`],
     ];
 
     it.each(blocked)('blocks the %s', (_label, path) => {
@@ -139,7 +139,7 @@ describe('isSensitivePath', () => {
       '/home/u/.gnupg/.env.local',
       '/home/u/.config/gh/.env',
       '/home/u/.azure/.env',
-      '/home/u/.conclave/backups/cfg-20260101-000000/.env',
+      '/home/u/.conclavehub/backups/cfg-20260101-000000/.env',
     ])('still blocks dotenv inside sensitive tree %s', (path) => {
       expect(isSensitivePath(path, { allowDotenv: true })).toBe(true);
     });
@@ -149,17 +149,17 @@ describe('isSensitivePath', () => {
       ['empty options', {}],
       ['allowDotenv:false', { allowDotenv: false }],
       ['allowDotenv:true', { allowDotenv: true }],
-    ])('Conclave login files with %s', (_label, options) => {
+    ])('ConclaveHub login files with %s', (_label, options) => {
       it.each([
-        '/home/u/.conclave/.env',
-        '/home/u/.conclave-dev/.env',
-        '/home/u/.conclave-beta/.env',
-        '/srv/x/.conclave/.env',
+        '/home/u/.conclavehub/.env',
+        '/home/u/.conclavehub-dev/.env',
+        '/home/u/.conclavehub-beta/.env',
+        '/srv/x/.conclavehub/.env',
         // The editor's name rule lowercases, and on a case-insensitive filesystem (the macOS
         // default) these two ARE the file above.
-        '/home/u/.conclave/.ENV',
-        '/home/u/.CONCLAVE/.env',
-        '/home/u/.Conclave-Dev/.Env',
+        '/home/u/.conclavehub/.ENV',
+        '/home/u/.CONCLAVEHUB/.env',
+        '/home/u/.ConclaveHub-Dev/.Env',
       ])('blocks %s', (path) => {
         expect(isSensitivePath(path, options)).toBe(true);
       });
@@ -174,8 +174,8 @@ describe('isSensitivePath', () => {
       ['a hidden CI directory', '/srv/app/.github/workflows/ci.yml'],
       // The publish skill and the review-card loop attach from these trees, so
       // only their named secret members are blocked, never the whole tree.
-      ['a conclave screenshot', `${HOME}/.conclave/screenshots/shot.png`],
-      ['a conclave lifecycle log', `${HOME}/.conclave/session-lifecycle.jsonl`],
+      ['a conclavehub screenshot', `${HOME}/.conclavehub/screenshots/shot.png`],
+      ['a conclavehub lifecycle log', `${HOME}/.conclavehub/session-lifecycle.jsonl`],
       ['a claude transcript', `${HOME}/.claude/projects/proj/session.jsonl`],
       ['a claude team inbox', `${HOME}/.claude/teams/alpha/inboxes/bob.json`],
       // isUnderTree-style separator awareness: a sibling name that merely starts

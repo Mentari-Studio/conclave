@@ -1,8 +1,8 @@
 /**
- * @fileoverview Files shared in Conclave chat (BRAINSTORM L step 4f + Infrastructure Step 2).
- * New uploads are date-sharded under `.conclave-files/YYYY/MM/` so directories stay fast at scale,
- * while legacy flat `.conclave-files/<name>` paths remain readable. Metadata (sha256, dimensions,
- * channel, msg_id) is indexed in `conclave.db` (`chat_files`) for fast full-history listing.
+ * @fileoverview Files shared in ConclaveHub chat (BRAINSTORM L step 4f + Infrastructure Step 2).
+ * New uploads are date-sharded under `.conclavehub-files/YYYY/MM/` so directories stay fast at scale,
+ * while legacy flat `.conclavehub-files/<name>` paths remain readable. Metadata (sha256, dimensions,
+ * channel, msg_id) is indexed in `conclavehub.db` (`chat_files`) for fast full-history listing.
  */
 
 import { execFile } from 'node:child_process';
@@ -11,14 +11,14 @@ import { lstat, mkdir, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { AgentStoreError } from './agent-store.js';
-import { db } from './conclave-db.js';
+import { db } from './conclavehub-db.js';
 import { getStorageDriver } from './storage-driver.js';
 import { runWithConversionLimit } from '../document-conversion-limiter.js';
 import { ALLOWED_DOCUMENT_EXTS, imageMagicMatchesExt } from '../web/routes/session-routes.js';
 
 const runExec = promisify(execFile);
 
-export const CHAT_FILES_DIR = '.conclave-files';
+export const CHAT_FILES_DIR = '.conclavehub-files';
 export const MAX_CHAT_FILE_BYTES = 25 * 1024 * 1024;
 export const CHAT_FILE_NAME = /^f-[a-z0-9]{6,12}-[a-f0-9]{8}(?:-[A-Za-z0-9._-]{1,60})?\.[a-z0-9]{2,5}$/;
 

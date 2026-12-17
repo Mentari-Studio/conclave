@@ -3,8 +3,8 @@
  *
  * Protects passwords, device tokens, and API keys against passive sniffing when clients
  * connect over plain HTTP on a LAN. Clients fetch `GET /api/crypto/public-key` and:
- * - Encrypt `Authorization` into `X-Conclave-Auth` (base64url JSON envelope)
- * - Encrypt JSON request bodies into `{ "_enc": <envelope> }` with header `X-Conclave-Encrypted: 1`
+ * - Encrypt `Authorization` into `X-ConclaveHub-Auth` (base64url JSON envelope)
+ * - Encrypt JSON request bodies into `{ "_enc": <envelope> }` with header `X-ConclaveHub-Encrypted: 1`
  */
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -23,8 +23,8 @@ import { ApiErrorCode, createErrorResponse } from '../../types.js';
 
 export const PAYLOAD_CRYPTO_VERSION = 1;
 export const PAYLOAD_CRYPTO_ALG = 'ECDH-P256-AES256GCM';
-export const HEADER_ENCRYPTED_AUTH = 'x-conclave-auth';
-export const HEADER_ENCRYPTED_BODY = 'x-conclave-encrypted';
+export const HEADER_ENCRYPTED_AUTH = 'x-conclavehub-auth';
+export const HEADER_ENCRYPTED_BODY = 'x-conclavehub-encrypted';
 
 const KEY_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_ENCRYPTED_BODY_BYTES = 2 * 1024 * 1024;
@@ -72,7 +72,7 @@ function deriveAesKey(serverPrivateKey: KeyObject, clientEpkBase64: string, keyI
   const spkiDer = Buffer.from(clientEpkBase64, 'base64');
   const clientPublicKey = createPublicKey({ key: spkiDer, format: 'der', type: 'spki' });
   const sharedSecret = diffieHellman({ privateKey: serverPrivateKey, publicKey: clientPublicKey });
-  const derived = hkdfSync('sha256', sharedSecret, Buffer.alloc(0), `conclave-payload-v1:${keyId}`, 32);
+  const derived = hkdfSync('sha256', sharedSecret, Buffer.alloc(0), `conclavehub-payload-v1:${keyId}`, 32);
   return Buffer.from(derived);
 }
 
@@ -81,7 +81,7 @@ export function encryptPayloadEnvelope(plaintext: string | Buffer, info: ServerP
   const { publicKey: epkObj, privateKey: ephPriv } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
   const serverPub = createPublicKey({ key: Buffer.from(info.publicKeySpki, 'base64'), format: 'der', type: 'spki' });
   const shared = diffieHellman({ privateKey: ephPriv, publicKey: serverPub });
-  const aesKey = Buffer.from(hkdfSync('sha256', shared, Buffer.alloc(0), `conclave-payload-v1:${info.keyId}`, 32));
+  const aesKey = Buffer.from(hkdfSync('sha256', shared, Buffer.alloc(0), `conclavehub-payload-v1:${info.keyId}`, 32));
   const iv = randomBytes(GCM_IV_LEN);
   const cipher = createCipheriv('aes-256-gcm', aesKey, iv);
   const input = typeof plaintext === 'string' ? Buffer.from(plaintext, 'utf8') : plaintext;
@@ -142,7 +142,7 @@ export interface PayloadCryptoHandle {
 
 /**
  * Register payload encryption endpoints and transparent header/body decryption hooks.
- * Must be registered BEFORE `registerAuthMiddleware` so `X-Conclave-Auth` populates
+ * Must be registered BEFORE `registerAuthMiddleware` so `X-ConclaveHub-Auth` populates
  * `req.headers.authorization` prior to auth checks.
  */
 export function registerPayloadCrypto(app: FastifyInstance): PayloadCryptoHandle {

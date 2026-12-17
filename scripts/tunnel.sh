@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cloudflare Tunnel manager for Conclave
+# Cloudflare Tunnel manager for ConclaveHub
 # Usage: ./scripts/tunnel.sh [quick|named] [start|stop|status|url]
 #
 # Modes:
@@ -7,9 +7,9 @@
 #   named  — Named tunnel on a fixed hostname (requires setup, see below)
 #
 # Environment variables:
-#   CLOUDFLARED_TUNNEL_NAME     — tunnel name (default: conclave)
+#   CLOUDFLARED_TUNNEL_NAME     — tunnel name (default: conclavehub)
 #   CLOUDFLARED_TUNNEL_ID       — tunnel UUID (from: cloudflared tunnel list)
-#   CONCLAVE_TUNNEL_HOSTNAME     — public hostname (e.g. conclave.example.com)
+#   CONCLAVEHUB_TUNNEL_HOSTNAME     — public hostname (e.g. conclavehub.example.com)
 #
 # First-time named tunnel setup:
 #   cloudflared tunnel login
@@ -18,12 +18,12 @@
 #   ./scripts/tunnel.sh named setup   # writes ~/.cloudflared/<tunnel-name>.yml
 set -euo pipefail
 
-QUICK_SERVICE="conclave-tunnel"
-NAMED_SERVICE="conclave-tunnel-named"
-TUNNEL_NAME="${CLOUDFLARED_TUNNEL_NAME:-conclave}"
-TUNNEL_HOSTNAME="${CONCLAVE_TUNNEL_HOSTNAME:-conclave.example.com}"
-CONCLAVE_PORT="3155"
-LOG_FILE="$HOME/.conclave/tunnel.log"
+QUICK_SERVICE="conclavehub-tunnel"
+NAMED_SERVICE="conclavehub-tunnel-named"
+TUNNEL_NAME="${CLOUDFLARED_TUNNEL_NAME:-conclavehub}"
+TUNNEL_HOSTNAME="${CONCLAVEHUB_TUNNEL_HOSTNAME:-conclavehub.example.com}"
+CONCLAVEHUB_PORT="3155"
+LOG_FILE="$HOME/.conclavehub/tunnel.log"
 
 # ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -51,9 +51,9 @@ _install_service() {
 _install_named_service() {
   if ! systemctl --user cat "$NAMED_SERVICE" &>/dev/null 2>&1; then
     # Generate service file with the configured tunnel name
-    sed "s/conclave\.yml/$TUNNEL_NAME.yml/g; s/run conclave/run $TUNNEL_NAME/g" \
-      "$(dirname "$0")/conclave-tunnel-named.service" \
-      > "$HOME/.config/systemd/user/conclave-tunnel-named.service"
+    sed "s/conclavehub\.yml/$TUNNEL_NAME.yml/g; s/run conclavehub/run $TUNNEL_NAME/g" \
+      "$(dirname "$0")/conclavehub-tunnel-named.service" \
+      > "$HOME/.config/systemd/user/conclavehub-tunnel-named.service"
     systemctl --user daemon-reload
     echo "Service $NAMED_SERVICE installed (tunnel: $TUNNEL_NAME)."
   fi
@@ -82,7 +82,7 @@ credentials-file: $creds_file
 
 ingress:
   - hostname: $TUNNEL_HOSTNAME
-    service: http://localhost:$CONCLAVE_PORT
+    service: http://localhost:$CONCLAVEHUB_PORT
   - service: http_status:404
 EOF
 
@@ -99,7 +99,7 @@ EOF
 
 _quick_start() {
   if ! systemctl --user is-active "$QUICK_SERVICE" &>/dev/null; then
-    _install_service "conclave-tunnel.service" "$QUICK_SERVICE"
+    _install_service "conclavehub-tunnel.service" "$QUICK_SERVICE"
     systemctl --user start "$QUICK_SERVICE"
     echo "Quick tunnel starting... waiting for URL"
     sleep 6

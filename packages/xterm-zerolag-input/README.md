@@ -14,14 +14,14 @@
   </p>
 </p>
 
-> ### Made for [**Conclave**](https://github.com/arkiven4/conclave)
+> ### Made for [**ConclaveHub**](https://github.com/Mentari-Studio/conclavehub)
 >
-> This overlay is the local echo engine of [**Conclave**](https://github.com/arkiven4/conclave), mission control for AI coding agents: run and monitor a dozen Claude Code, Codex, OpenCode and Antigravity sessions at once, watch their subagents work in live floating windows, let them run autonomously overnight, and drive all of it from your phone.
+> This overlay is the local echo engine of [**ConclaveHub**](https://github.com/Mentari-Studio/conclavehub), mission control for AI coding agents: run and monitor a dozen Claude Code, Codex, OpenCode and Antigravity sessions at once, watch their subagents work in live floating windows, let them run autonomously overnight, and drive all of it from your phone.
 >
-> That last part is why this library exists. The demo below is a real Conclave session on two phones.
+> That last part is why this library exists. The demo below is a real ConclaveHub session on two phones.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/arkiven4/conclave/main/docs/images/zerolag-demo-20260728.gif" alt="Side-by-side phones typing into the same remote session: with zerolag the text appears at 0ms, without it every keystroke waits 600ms to 2.7s for the server echo" width="900">
+  <img src="https://raw.githubusercontent.com/Mentari-Studio/conclavehub/main/docs/images/zerolag-demo-20260728.gif" alt="Side-by-side phones typing into the same remote session: with zerolag the text appears at 0ms, without it every keystroke waits 600ms to 2.7s for the server echo" width="900">
 </p>
 
 <p align="center">
@@ -66,7 +66,7 @@ Since 0.2.0 the package ships **two addons for two kinds of TUIs**:
 | **Backspace that actually works** | A three-layer cascade (unsent, in-flight, already on screen) tells you exactly what to forward to the PTY, so editing works through any mix of typed, flushed and tab-completed text. |
 | **You keep control of input** | The addon never hooks `onData` for you. You decide what gets echoed and what gets forwarded, which is what makes char-at-a-time, buffered, and multi-session tab switching all possible. |
 | **Small and self-contained** | 5.7 kB minified and gzipped, zero runtime dependencies, dual CJS/ESM with full type declarations. |
-| **Proven under load** | Extracted from [Conclave](https://github.com/arkiven4/conclave), hardened over thousands of hours of real remote and mobile usage, 276 tests over every state transition. |
+| **Proven under load** | Extracted from [ConclaveHub](https://github.com/Mentari-Studio/conclavehub), hardened over thousands of hours of real remote and mobile usage, 276 tests over every state transition. |
 
 Built for anything that puts a terminal behind a network hop: SSH web clients, cloud IDEs, mobile terminals, Kubernetes and container consoles, remote agent dashboards, browser-based dev environments.
 
@@ -400,7 +400,7 @@ get state(): PredictionState;         // { outstanding, confirmedTotal, droppedT
   that rewrap): `PredictiveEchoAddon`. It never withholds bytes, so the TUI
   behaves exactly as with no addon at all; you just stop waiting for the RTT.
 - Both can be loaded on one terminal and toggled per session mode; that is
-  exactly what Conclave does (buffer for Claude Code, predict for Codex).
+  exactly what ConclaveHub does (buffer for Claude Code, predict for Codex).
 
 ---
 
@@ -568,12 +568,12 @@ The overlay hides while the cursor row is scrolled out of the viewport and re-re
 
 ## Origin
 
-[Conclave](https://github.com/arkiven4/conclave) needed this before anyone else did. A coding agent you drive from your phone over a tunnel is unusable if every keystroke costs a round trip.
+[ConclaveHub](https://github.com/Mentari-Studio/conclavehub) needed this before anyone else did. A coding agent you drive from your phone over a tunnel is unusable if every keystroke costs a round trip.
 
-So the overlay was built there, ran in production for thousands of hours, and survived three deep code audits before being pulled out into this standalone library with its tests intact. Nothing was reimplemented for the extraction: the engine here is the one Conclave ships.
+So the overlay was built there, ran in production for thousands of hours, and survived three deep code audits before being pulled out into this standalone library with its tests intact. Nothing was reimplemented for the extraction: the engine here is the one ConclaveHub ships.
 
-Want the whole thing? [**github.com/arkiven4/conclave**](https://github.com/arkiven4/conclave) · [github.com/arkiven4/conclave](https://github.com/arkiven4/conclave)
+Want the whole thing? [**github.com/Mentari-Studio/conclavehub**](https://github.com/Mentari-Studio/conclavehub) · [github.com/Mentari-Studio/conclavehub](https://github.com/Mentari-Studio/conclavehub)
 
 ## License
 
-MIT, [Conclave](https://github.com/arkiven4/conclave) Contributors
+MIT, [ConclaveHub](https://github.com/Mentari-Studio/conclavehub) Contributors

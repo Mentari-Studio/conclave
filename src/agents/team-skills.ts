@@ -1,7 +1,7 @@
 /**
- * @fileoverview Private Team Skill Registry & Org Policy Scanner stub (Conclave Pro feature).
+ * @fileoverview Private Team Skill Registry & Org Policy Scanner stub (ConclaveHub Pro feature).
  *
- * Full implementation lives in `conclave-pro/src/agents/team-skills.ts` (`team-skills`).
+ * Full implementation lives in `conclavehub-pro/src/agents/team-skills.ts` (`team-skills`).
  */
 import { AgentStoreError } from './agent-store.js';
 import type { SkillRiskLevel, SkillScanFinding } from './skill-scanner.js';
@@ -20,7 +20,7 @@ export interface TeamSkillRecord {
   updatedAt: number;
 }
 
-const proRequired = () => new AgentStoreError('Team Skill Registry requires Conclave Pro', 'forbidden');
+const proRequired = () => new AgentStoreError('Team Skill Registry requires ConclaveHub Pro', 'forbidden');
 
 export function listTeamSkills(): TeamSkillRecord[] {
   throw proRequired();

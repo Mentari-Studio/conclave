@@ -12,7 +12,7 @@ import {
 } from '../../src/web/middleware/payload-crypto.js';
 
 describe('payload-crypto middleware', () => {
-  it('exposes public key and decrypts X-Conclave-Auth + _enc JSON body transparently', async () => {
+  it('exposes public key and decrypts X-ConclaveHub-Auth + _enc JSON body transparently', async () => {
     const app = Fastify();
     registerPayloadCrypto(app);
 

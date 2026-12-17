@@ -1,7 +1,7 @@
 /**
- * @fileoverview Conclave hub + members routes (BRAINSTORM.md P3 §6).
+ * @fileoverview Hub + members routes (BRAINSTORM.md P3 §6).
  *
- * Hub, for the human (refused with the X-Conclave-Parent-Session header):
+ * Hub, for the human (refused with the X-ConclaveHub-Parent-Session header):
  * - GET    /api/hub/members            members with presence (never the token hash)
  * - POST   /api/hub/members { name }   new member; the token is in this answer ONLY
  * - DELETE /api/hub/members/:id        revoke (its token stops working at once)
@@ -85,7 +85,8 @@ function memberAuth(req: FastifyRequest, reply: FastifyReply): MemberRecord | un
 }
 
 function humanOnly(req: FastifyRequest): void {
-  if (req.headers['x-conclave-parent-session']) throw new AgentStoreError('Only the user manages members', 'forbidden');
+  if (req.headers['x-conclavehub-parent-session'])
+    throw new AgentStoreError('Only the user manages members', 'forbidden');
 }
 
 const HelloSchema = z
@@ -151,7 +152,7 @@ export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): 
   // ── member side: a member session's agent call goes to the hub (registered first: it short-circuits) ──
   app.addHook('preHandler', async (req, reply) => {
     if (!isForwardedAgentPath(req.url)) return;
-    const sid = req.headers['x-conclave-parent-session'];
+    const sid = req.headers['x-conclavehub-parent-session'];
     if (typeof sid !== 'string' || !member || !(await memberSessionFor(sid.trim()))) return;
     const r = await member.forward(sid.trim(), req.method, req.url, req.body);
     if (r) return reply.code(r.status).send(r.json);
@@ -399,7 +400,7 @@ export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): 
       url,
       headers: {
         ...(payload === undefined ? {} : { 'content-type': 'application/json' }),
-        'x-conclave-parent-session': sid as string,
+        'x-conclavehub-parent-session': sid as string,
         ...internalAuthHeaders(),
       },
       payload,
@@ -433,7 +434,7 @@ export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): 
   app.post('/api/member/offline-session', async (req, reply) => {
     if (!agentGate(req, reply)) return;
     try {
-      if (req.headers['x-conclave-parent-session'])
+      if (req.headers['x-conclavehub-parent-session'])
         throw new AgentStoreError('Only the user starts these', 'forbidden');
       if (!member) throw new AgentStoreError('Member mode is not running', 'refused');
       const b = z
@@ -461,7 +462,7 @@ export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): 
   app.put('/api/member', async (req, reply) => {
     if (!agentGate(req, reply)) return;
     try {
-      if (req.headers['x-conclave-parent-session'])
+      if (req.headers['x-conclavehub-parent-session'])
         throw new AgentStoreError('Only the user sets the hub', 'forbidden');
       const raw = (req.body ?? {}) as Record<string, unknown>;
       let nextBody: Record<string, unknown> = raw;
@@ -474,7 +475,7 @@ export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): 
           token: typeof raw.token === 'string' ? raw.token : undefined,
         });
         if (!discovered.found || !discovered.hubUrl) {
-          throw new AgentStoreError(discovered.hint || 'Could not find a Conclave hub at that address', 'refused');
+          throw new AgentStoreError(discovered.hint || 'Could not find a hub at that address', 'refused');
         }
         const { port: _dropPort, ...rest } = raw;
         nextBody = { ...rest, hubUrl: discovered.hubUrl };
@@ -503,7 +504,7 @@ export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): 
       if (!/^https?:\/\//i.test(baseUrl) || b.port) {
         const discovered = await discoverHub({ address: baseUrl, port: b.port, token: b.token });
         if (!discovered.found || !discovered.hubUrl) {
-          throw new AgentStoreError(discovered.hint || 'Could not reach a Conclave hub at that address', 'refused');
+          throw new AgentStoreError(discovered.hint || 'Could not reach a hub at that address', 'refused');
         }
         baseUrl = discovered.hubUrl.replace(/\/+$/, '');
       }

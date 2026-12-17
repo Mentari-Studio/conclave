@@ -42,10 +42,10 @@ describe('service worker precache contract', () => {
   // The cache key must vary per build, or `activate`'s cleanup — which deletes
   // every cache whose key is not the current one — never deletes anything, and
   // hashed assets from every past release accumulate until the origin hits its
-  // storage quota. That is what the old constant 'conclave-v1' did.
+  // storage quota. That is what the old constant 'conclavehub-v1' did.
   it('derives the cache name from the build id rather than a constant', () => {
-    expect(sw).toContain('const CACHE_NAME = `conclave-${BUILD_ID}`;');
-    expect(sw).not.toMatch(/const CACHE_NAME = ['"]conclave-v\d+['"]/);
+    expect(sw).toContain('const CACHE_NAME = `conclavehub-${BUILD_ID}`;');
+    expect(sw).not.toMatch(/const CACHE_NAME = ['"]conclavehub-v\d+['"]/);
   });
 
   // The whole point of the rewrite: the shell is derived, not hand-listed.
@@ -68,7 +68,7 @@ describe('service worker precache contract', () => {
     const hashedByBuild = [...block.matchAll(/'([^']+)'/g)].map((m) => m[1]);
     // Guard the parse itself: an empty list would make this test vacuously pass.
     expect(hashedByBuild.length, 'failed to parse HASHABLE out of scripts/build.mjs').toBeGreaterThanOrEqual(4);
-    expect(hashedByBuild).toContain('conclave/style.css');
+    expect(hashedByBuild).toContain('conclavehub/style.css');
 
     const shell = sw.slice(sw.indexOf('const APP_SHELL'), sw.indexOf('].map(B);'));
     for (const name of hashedByBuild) {

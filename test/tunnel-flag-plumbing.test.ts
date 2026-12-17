@@ -11,10 +11,10 @@ import { TmuxManager } from '../src/tmux-manager.js';
 import { SETTINGS_PATH } from '../src/web/route-helpers.js';
 
 const ENV_KEYS = [
-  'CONCLAVE_PASSWORD',
-  'CONCLAVE_ALLOW_UNAUTHENTICATED_NETWORK',
-  'CONCLAVE_ALLOW_UNAUTHENTICATED_TUNNEL',
-  'CONCLAVE_MULTIUSER',
+  'CONCLAVEHUB_PASSWORD',
+  'CONCLAVEHUB_ALLOW_UNAUTHENTICATED_NETWORK',
+  'CONCLAVEHUB_ALLOW_UNAUTHENTICATED_TUNNEL',
+  'CONCLAVEHUB_MULTIUSER',
 ] as const;
 const INITIAL = { tunnelEnabled: false, subagentTrackingEnabled: false };
 let savedEnv: (string | undefined)[];

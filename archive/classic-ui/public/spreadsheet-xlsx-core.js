@@ -1083,7 +1083,7 @@
     return { background, foreground: ensureContrast(font || IMPLICIT_SHEET_FOREGROUND, background) };
   }
 
-  global.ConclaveSpreadsheetXlsxCore = Object.freeze({
+  global.ConclaveHubSpreadsheetXlsxCore = Object.freeze({
     LIMITS,
     MAX_ROW,
     MAX_COL,

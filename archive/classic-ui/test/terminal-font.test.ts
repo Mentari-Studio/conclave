@@ -9,19 +9,19 @@ function loadFontHelper() {
   vm.runInContext(source, context, { filename: 'constants.js' });
   return (
     context.window as {
-      ConclaveTerminalFont: {
+      ConclaveHubTerminalFont: {
         DEFAULT_STACK: string;
         resolve: (custom?: unknown) => string;
         WEIGHT_DEFAULTS: { fontWeight: string; fontWeightBold: string };
         resolveWeights: (settings?: unknown) => { fontWeight: string | number; fontWeightBold: string | number };
       };
     }
-  ).ConclaveTerminalFont;
+  ).ConclaveHubTerminalFont;
 }
 
 const font = loadFontHelper();
 
-describe('ConclaveTerminalFont', () => {
+describe('ConclaveHubTerminalFont', () => {
   it('returns the default stack for empty or missing input', () => {
     expect(font.resolve(undefined)).toBe(font.DEFAULT_STACK);
     expect(font.resolve('')).toBe(font.DEFAULT_STACK);
@@ -59,7 +59,7 @@ describe('ConclaveTerminalFont', () => {
   });
 });
 
-describe('ConclaveTerminalFont.resolveWeights', () => {
+describe('ConclaveHubTerminalFont.resolveWeights', () => {
   const DEFAULTS = { fontWeight: 'normal', fontWeightBold: 'bold' };
 
   it("leaves an untouched install on xterm's own defaults", () => {

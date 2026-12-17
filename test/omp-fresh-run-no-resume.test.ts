@@ -1,7 +1,7 @@
 /**
  * @fileoverview Pins the "Run OMP always resumes" bug found live 2026-08-27,
  * and its follow-on fix for the sibling-aliasing bug found in upstream PR
- * review (arkiven4/conclave#353).
+ * review (Mentari-Studio/conclavehub#353).
  *
  * Session._pinOmpRespawnId() resolves-and-pins the newest on-disk omp
  * conversation as a side effect on `this._ompConfig`. That is correct ONLY
@@ -28,8 +28,8 @@ import { TmuxManager } from '../src/tmux-manager.js';
 import type { MuxSession, SessionRemote } from '../src/types.js';
 
 describe('OMP: fresh session vs. reattach must not share resumeSessionId resolution', () => {
-  const workingDir = join(homedir(), 'conclave-cases', 'resume-test');
-  const sessionDir = join(homedir(), '.omp', 'agent', 'sessions', '-conclave-cases-resume-test');
+  const workingDir = join(homedir(), 'conclavehub-cases', 'resume-test');
+  const sessionDir = join(homedir(), '.omp', 'agent', 'sessions', '-conclavehub-cases-resume-test');
   const sessions: Session[] = [];
 
   afterEach(() => {
@@ -75,7 +75,7 @@ describe('OMP: fresh session vs. reattach must not share resumeSessionId resolut
 
     const muxSession: MuxSession = {
       sessionId: 'placeholder',
-      muxName: 'conclave-deadbeef',
+      muxName: 'conclavehub-deadbeef',
       pid: 1,
       createdAt: Date.now(),
       workingDir,
@@ -104,7 +104,7 @@ describe('OMP: fresh session vs. reattach must not share resumeSessionId resolut
 
     const muxSession: MuxSession = {
       sessionId: 'placeholder',
-      muxName: 'conclave-deadbeef',
+      muxName: 'conclavehub-deadbeef',
       pid: 1,
       createdAt: Date.now(),
       workingDir,
@@ -145,7 +145,7 @@ describe('OMP: fresh session vs. reattach must not share resumeSessionId resolut
 
     const muxSession: MuxSession = {
       sessionId: 'placeholder',
-      muxName: 'conclave-deadbeef',
+      muxName: 'conclavehub-deadbeef',
       pid: 1,
       createdAt: Date.now(),
       workingDir,
@@ -190,7 +190,7 @@ describe('OMP: fresh session vs. reattach must not share resumeSessionId resolut
 
     const muxSession: MuxSession = {
       sessionId: 'placeholder',
-      muxName: 'conclave-deadbeef',
+      muxName: 'conclavehub-deadbeef',
       pid: 1,
       createdAt: Date.now(),
       workingDir,

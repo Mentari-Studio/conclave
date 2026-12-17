@@ -49,7 +49,7 @@ export interface SessionSearchInput {
    * conversation instead of switching to a tab that no longer exists.
    */
   history?: boolean;
-  /** Claude conversation UUID to resume, when it differs from the Conclave id. */
+  /** Claude conversation UUID to resume, when it differs from the ConclaveHub id. */
   claudeSessionId?: string;
 }
 

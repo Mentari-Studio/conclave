@@ -169,9 +169,9 @@ describe('File Viewer on a phone: off until it is switched on (#759)', () => {
 
   /** The real getDefaultSettings() of settings-ui.js on one kind of device. */
   function defaultsOn(handheld: boolean): Record<string, unknown> {
-    const ConclaveApp = function ConclaveApp(this: unknown) {};
+    const ConclaveHubApp = function ConclaveHubApp(this: unknown) {};
     const context = vm.createContext({
-      ConclaveApp,
+      ConclaveHubApp,
       VoiceInput: {},
       localStorage: { getItem: () => null, setItem: () => {} },
       document: { getElementById: () => null },
@@ -184,7 +184,7 @@ describe('File Viewer on a phone: off until it is switched on (#759)', () => {
       window: { matchMedia: () => ({ matches: false }) },
     });
     vm.runInContext(settingsUi, context, { filename: 'settings-ui.js' });
-    const app = Object.create(ConclaveApp.prototype) as { getDefaultSettings(): Record<string, unknown> };
+    const app = Object.create(ConclaveHubApp.prototype) as { getDefaultSettings(): Record<string, unknown> };
     return app.getDefaultSettings();
   }
 

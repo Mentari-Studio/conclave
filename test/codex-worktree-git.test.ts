@@ -3,7 +3,7 @@
  *
  * Inside a Git worktree, `.git` is a regular file pointing into `<mainRepo>/.git/worktrees/<name>`.
  * Codex's `workspace-write` sandbox only allows writes inside `cwd`, so staging or committing
- * fails unless Conclave passes `--add-dir <mainRepo/.git>` at launch.
+ * fails unless ConclaveHub passes `--add-dir <mainRepo/.git>` at launch.
  */
 
 import { execFileSync } from 'node:child_process';

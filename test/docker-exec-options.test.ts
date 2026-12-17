@@ -15,8 +15,8 @@ import {
 import { DEFAULT_AGENT_IMAGE, toSessionDocker, type DockerCreateContext } from '../src/docker-hosts.js';
 import type { DockerCase, DockerHost, SessionMode } from '../src/types.js';
 
-// The exact adopt-guard the in-container Conclave would use to discover its own sessions.
-const SAFE_MUX_NAME_PATTERN = /^conclave-[a-f0-9-]+$/;
+// The exact adopt-guard the in-container ConclaveHub would use to discover its own sessions.
+const SAFE_MUX_NAME_PATTERN = /^conclavehub-[a-f0-9-]+$/;
 
 const HOST: DockerHost = { id: 'local', label: 'Local', image: DEFAULT_AGENT_IMAGE };
 const CASE: DockerCase = {
@@ -35,7 +35,7 @@ function launchOpts(overrides: Partial<DockerLaunchOptions> = {}): DockerLaunchO
     userArgs: ['--user', '1000:0'],
     credentialMounts: [{ src: '/home/arkon/.claude', dst: '/home/agent/.claude' }],
     extraMounts: [],
-    envCreate: { HOME: '/home/agent', CONCLAVE_API_URL: 'https://host.docker.internal:3000' },
+    envCreate: { HOME: '/home/agent', CONCLAVEHUB_API_URL: 'https://host.docker.internal:3000' },
     addHostGateway: true,
     gatewayAlias: 'host.docker.internal',
   };
@@ -44,7 +44,7 @@ function launchOpts(overrides: Partial<DockerLaunchOptions> = {}): DockerLaunchO
     docker,
     sessionId: '1a2b3c4d5e6f',
     createContext,
-    execEnv: { TERM: 'xterm-256color', CONCLAVE_SESSION_ID: '1a2b3c4d', CONCLAVE_MUX: '1' },
+    execEnv: { TERM: 'xterm-256color', CONCLAVEHUB_SESSION_ID: '1a2b3c4d', CONCLAVEHUB_MUX: '1' },
     execEnvNames: [],
     ...overrides,
   };
@@ -52,10 +52,10 @@ function launchOpts(overrides: Partial<DockerLaunchOptions> = {}): DockerLaunchO
 
 describe('dockerTmuxSessionName', () => {
   it('is stable from the first 8 chars of the sessionId', () => {
-    expect(dockerTmuxSessionName('1a2b3c4d5e6f')).toBe('conclave-dkr-1a2b3c4d');
+    expect(dockerTmuxSessionName('1a2b3c4d5e6f')).toBe('conclavehub-dkr-1a2b3c4d');
   });
   it('deliberately FAILS the in-container adopt guard', () => {
-    // 'k'/'r' are not hex, so an in-container Conclave never adopts our session
+    // 'k'/'r' are not hex, so an in-container ConclaveHub never adopts our session
     expect(SAFE_MUX_NAME_PATTERN.test(dockerTmuxSessionName('1a2b3c4d5e6f'))).toBe(false);
   });
 });
@@ -75,9 +75,9 @@ describe('buildDockerLaunchCommand', () => {
 
   it('ensures the container idempotently (inspect-or-create) with --pull=never', () => {
     const cmd = buildDockerLaunchCommand(launchOpts());
-    expect(cmd).toContain("docker inspect 'conclave-case-myproj' >/dev/null 2>&1 || docker create");
+    expect(cmd).toContain("docker inspect 'conclavehub-case-myproj' >/dev/null 2>&1 || docker create");
     expect(cmd).toContain('--pull=never');
-    expect(cmd).toContain("docker start 'conclave-case-myproj'");
+    expect(cmd).toContain("docker start 'conclavehub-case-myproj'");
   });
 
   it('avoids eager create expansion, tolerates a concurrent creator, and preserves real failures in compatibility mode', () => {
@@ -87,12 +87,12 @@ describe('buildDockerLaunchCommand', () => {
     // No command substitution or shell variables: either could expand eagerly
     // before the inspect side of || short-circuits in a nested launch shell.
     expect(cmd).not.toContain('$(');
-    expect(cmd).not.toContain('conclave_create_output');
+    expect(cmd).not.toContain('conclavehub_create_output');
     expect(cmd).toContain('if docker create');
-    expect(cmd).toContain("'/tmp/conclave-create-1a2b3c4d5e6f.log'");
+    expect(cmd).toContain("'/tmp/conclavehub-create-1a2b3c4d5e6f.log'");
     // If another session created the case between inspect and create, re-inspect
     // succeeds and the losing creator continues without printing the conflict.
-    expect(cmd).toContain("elif docker inspect 'conclave-case-myproj' >/dev/null 2>&1; then rm -f");
+    expect(cmd).toContain("elif docker inspect 'conclavehub-case-myproj' >/dev/null 2>&1; then rm -f");
     expect(cmd).toContain('Your kernel does not support swap limit capabilities');
     expect(cmd).toContain('else sed');
     expect(cmd).toContain('>&2; rm -f');
@@ -103,8 +103,8 @@ describe('buildDockerLaunchCommand', () => {
   it('execs a TTY into the durable in-container tmux', () => {
     const cmd = buildDockerLaunchCommand(launchOpts());
     expect(cmd).toContain("exec docker exec -it --workdir '/home/arkon/cases/myproj'");
-    expect(cmd).toContain('tmux -L conclave-docker setenv -g CONCLAVE_SESSION_ID');
-    expect(cmd).toContain('new-session -A -s conclave-dkr-1a2b3c4d');
+    expect(cmd).toContain('tmux -L conclavehub-docker setenv -g CONCLAVEHUB_SESSION_ID');
+    expect(cmd).toContain('new-session -A -s conclavehub-dkr-1a2b3c4d');
     expect(cmd).toContain("sh -lc '");
     // The in-container tmux keeps prefix C-q. Without this reduction its stock
     // prefix table runs switch-client / choose-tree for the inner client.
@@ -159,10 +159,10 @@ describe('buildDockerLaunchCommand', () => {
     expect(codex).not.toMatch(/--env OPENAI_API_KEY=/); // never a value
   });
 
-  it('primes CONCLAVE_SESSION_ID / CONCLAVE_MUX at exec time', () => {
+  it('primes CONCLAVEHUB_SESSION_ID / CONCLAVEHUB_MUX at exec time', () => {
     const cmd = buildDockerLaunchCommand(launchOpts());
-    expect(cmd).toContain("--env 'CONCLAVE_SESSION_ID=1a2b3c4d'");
-    expect(cmd).toContain("--env 'CONCLAVE_MUX=1'");
+    expect(cmd).toContain("--env 'CONCLAVEHUB_SESSION_ID=1a2b3c4d'");
+    expect(cmd).toContain("--env 'CONCLAVEHUB_MUX=1'");
   });
 
   it('keeps a workspace path with spaces a single token through every layer', () => {
@@ -187,25 +187,25 @@ describe('buildDockerLaunchCommand', () => {
     const cmd = buildDockerLaunchCommand(
       launchOpts({
         seedCopies: [
-          { from: '/home/agent/.conclave/claude.seed.json', to: '/home/agent/.claude.json' },
-          { from: '/home/agent/.conclave/claude-creds.seed.json', to: '/home/agent/.claude/.credentials.json' },
+          { from: '/home/agent/.conclavehub/claude.seed.json', to: '/home/agent/.claude.json' },
+          { from: '/home/agent/.conclavehub/claude-creds.seed.json', to: '/home/agent/.claude/.credentials.json' },
           // whole-dir credential seed → cp -a
-          { from: '/home/agent/.conclave/cred-seeds/.gemini', to: '/home/agent/.gemini', recursive: true },
+          { from: '/home/agent/.conclavehub/cred-seeds/.gemini', to: '/home/agent/.gemini', recursive: true },
         ],
       })
     );
     // Each copy mkdir -p's its parent then is guarded so a reconnect never clobbers config.
     expect(cmd).toContain(
-      'mkdir -p /home/agent 2>/dev/null; [ -e /home/agent/.claude.json ] || cp /home/agent/.conclave/claude.seed.json /home/agent/.claude.json'
+      'mkdir -p /home/agent 2>/dev/null; [ -e /home/agent/.claude.json ] || cp /home/agent/.conclavehub/claude.seed.json /home/agent/.claude.json'
     );
     expect(cmd).toContain(
-      'mkdir -p /home/agent/.claude 2>/dev/null; [ -e /home/agent/.claude/.credentials.json ] || cp /home/agent/.conclave/claude-creds.seed.json /home/agent/.claude/.credentials.json'
+      'mkdir -p /home/agent/.claude 2>/dev/null; [ -e /home/agent/.claude/.credentials.json ] || cp /home/agent/.conclavehub/claude-creds.seed.json /home/agent/.claude/.credentials.json'
     );
     // recursive whole-dir seed uses cp -a
     expect(cmd).toContain(
-      '[ -e /home/agent/.gemini ] || cp -a /home/agent/.conclave/cred-seeds/.gemini /home/agent/.gemini'
+      '[ -e /home/agent/.gemini ] || cp -a /home/agent/.conclavehub/cred-seeds/.gemini /home/agent/.gemini'
     );
-    expect(cmd.indexOf('.claude.json')).toBeLessThan(cmd.indexOf('tmux -L conclave-docker'));
+    expect(cmd.indexOf('.claude.json')).toBeLessThan(cmd.indexOf('tmux -L conclavehub-docker'));
   });
 
   it('omits the seed-copy step when there are no seedCopies', () => {
@@ -219,7 +219,7 @@ describe('buildDockerKillCommand (multi-session safe)', () => {
     const docker = toSessionDocker(HOST, CASE);
     const cmd = buildDockerKillCommand({ docker, sessionId: '1a2b3c4d5e6f' });
     expect(cmd).toBe(
-      "docker exec 'conclave-case-myproj' tmux -L conclave-docker kill-session -t 'conclave-dkr-1a2b3c4d'"
+      "docker exec 'conclavehub-case-myproj' tmux -L conclavehub-docker kill-session -t 'conclavehub-dkr-1a2b3c4d'"
     );
     expect(cmd).not.toContain('docker stop');
     expect(cmd).not.toContain('docker rm');
@@ -229,12 +229,12 @@ describe('buildDockerKillCommand (multi-session safe)', () => {
 describe('explicit teardown commands', () => {
   it('stop and remove target the whole container', () => {
     const docker = toSessionDocker(HOST, CASE);
-    expect(buildDockerStopCommand(docker)).toBe("docker stop -t 10 'conclave-case-myproj'");
-    expect(buildDockerRemoveCommand(docker)).toBe("docker rm -f 'conclave-case-myproj'");
+    expect(buildDockerStopCommand(docker)).toBe("docker stop -t 10 'conclavehub-case-myproj'");
+    expect(buildDockerRemoveCommand(docker)).toBe("docker rm -f 'conclavehub-case-myproj'");
   });
 
   it('uses the podman engine prefix when configured', () => {
     const docker = toSessionDocker({ ...HOST, engine: 'podman' }, CASE);
-    expect(buildDockerStopCommand(docker)).toBe("podman stop -t 10 'conclave-case-myproj'");
+    expect(buildDockerStopCommand(docker)).toBe("podman stop -t 10 'conclavehub-case-myproj'");
   });
 });

@@ -7,7 +7,7 @@ import { readThread } from '../src/agents/chat-store.js';
 import { applyTaskEvent, createTask, type Task } from '../src/agents/task-store.js';
 import { endedThreadTasks, recapText } from '../src/agents/thread-recap.js';
 import { createChatService } from '../src/web/chat-service.js';
-import { resetConclaveDbForTests } from '../src/agents/conclave-db.js';
+import { resetConclaveHubDbForTests } from '../src/agents/conclavehub-db.js';
 
 const origin = { workspace: 'ws-1', channel: 'general', thread: 'm-root' };
 const task = (over: Partial<Task>): Task => ({
@@ -64,7 +64,7 @@ describe('recap in the thread', () => {
   let ws: Workspace;
   beforeEach(async () => {
     await fs.rm(agentsRoot(), { recursive: true, force: true });
-    resetConclaveDbForTests();
+    resetConclaveHubDbForTests();
     for (const [id, name] of [
       ['mira', 'Mira'],
       ['lena', 'Lena'],

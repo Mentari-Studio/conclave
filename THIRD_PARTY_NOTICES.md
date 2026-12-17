@@ -1,13 +1,13 @@
 # Third-party notices
 
-Conclave is licensed under the GNU Affero General Public License v3.0 only (see `LICENSE`).
+ConclaveHub is licensed under the GNU Affero General Public License v3.0 only (see `LICENSE`).
 It is built on and inspired by the projects below. Their licenses allow this; their notices are kept here
 as they require. Sub-packages that are unchanged Codeman code keep their own MIT license
 (`packages/xterm-zerolag-input/`, `plugins/codeman/`).
 
 ## Codeman
 
-Conclave started as a fork of Codeman. Most of the server, session handling and the classic web UI come from it.
+ConclaveHub started as a fork of Codeman. Most of the server, session handling and the classic web UI come from it.
 
 Source: https://github.com/Ark0N/Codeman
 
@@ -37,7 +37,7 @@ SOFTWARE.
 
 ## Hermes Agent
 
-Design reference for agent memory, skills and the learning review. Prompt text and the SOUL/skill formats were ported from it. No Hermes code runs in Conclave.
+Design reference for agent memory, skills and the learning review. Prompt text and the SOUL/skill formats were ported from it. No Hermes code runs in ConclaveHub.
 
 Source: https://github.com/NousResearch/hermes-agent
 
@@ -110,13 +110,13 @@ The photos in `src/web/public/backgrounds/` are from Unsplash under the Unsplash
 
 The new web UI uses the `htm` 3.1.1 standalone bundle (htm, Apache-2.0, https://github.com/developit/htm,
 bundling Preact, MIT, https://github.com/preactjs/preact), vendored unchanged as
-`src/web/public/conclave/vendor/htm-preact-standalone-3.1.1.js` (sha256
+`src/web/public/conclavehub/vendor/htm-preact-standalone-3.1.1.js` (sha256
 72284e8e9079c87817145df1110f74e8a2aa040b2fc384922e18dfcb46fc1fd7) with htm's license next to it.
 
 ## KaTeX
 
 The chat renders LaTeX with KaTeX 0.16.47 (MIT, https://github.com/KaTeX/KaTeX), vendored unchanged as
-`src/web/public/conclave/vendor/katex/` (`katex.min.js` sha256
+`src/web/public/conclavehub/vendor/katex/` (`katex.min.js` sha256
 a29d2961d3146de5949d78ac7c1a9d93ae54955bad22a6db4fbe836e88e8bf48, `katex.min.css` and the `.woff2` fonts
 only) with its license next to it.
 
@@ -128,10 +128,10 @@ The design tokens (`src/web/public/ui/tokens.css`) import the easing scale of Op
 
 ## Mattermost (design reference for the chat UI)
 
-The workspace chat page (`src/web/public/conclave/`) was designed by studying Mattermost's web app: the
+The workspace chat page (`src/web/public/conclavehub/`) was designed by studying Mattermost's web app: the
 global header, workspace bar, channel sidebar with categories, channel header and right-hand panel. No code,
 icons, images or other assets were copied: the layout, sizes and interaction ideas were reimplemented in
-Conclave's own code and colours. It is credited here because its work shaped the design.
+ConclaveHub's own code and colours. It is credited here because its work shaped the design.
 
 ## Open Sans and Metropolis
 
@@ -140,7 +140,7 @@ Open Sans (variable, latin and latin-ext subsets; SIL Open Font License 1.1; fro
 5.3.1) and Metropolis SemiBold (Unlicense, by Chris Simpson; from `@fontsource/metropolis` 5.3.1).
 
 Source: https://github.com/mattermost/mattermost (the web app, `webapp/`, is licensed under the Apache License 2.0).
-"Mattermost" is a trademark of Mattermost, Inc. Conclave is not affiliated with or endorsed by Mattermost, Inc.,
+"Mattermost" is a trademark of Mattermost, Inc. ConclaveHub is not affiliated with or endorsed by Mattermost, Inc.,
 and does not use its name or logos in the product.
 
 ## Role packs (`roles/`)
@@ -179,7 +179,7 @@ THE SOFTWARE.
 
 ## Android fonts
 
-Conclave Android bundles Open Sans 1.10 Regular, SemiBold and Bold from the original
+ConclaveHub Android bundles Open Sans 1.10 Regular, SemiBold and Bold from the original
 Google distribution, as packaged by TeX Live. Digitized data copyright © 2010–2011,
 Google Corporation. These releases use the Apache License 2.0. The current
 [Open Sans release uses OFL 1.1](https://github.com/google/fonts/blob/main/ofl/opensans/OFL.txt).

@@ -22,15 +22,15 @@ describe('Autonomous fallback & Lead-first approvals', () => {
   let prevDataDir: string | undefined;
 
   beforeEach(() => {
-    prevDataDir = process.env.CONCLAVE_DATA_DIR;
-    tmpDir = mkdtempSync(join(tmpdir(), 'conclave-fallback-lead-'));
-    process.env.CONCLAVE_DATA_DIR = tmpDir;
+    prevDataDir = process.env.CONCLAVEHUB_DATA_DIR;
+    tmpDir = mkdtempSync(join(tmpdir(), 'conclavehub-fallback-lead-'));
+    process.env.CONCLAVEHUB_DATA_DIR = tmpDir;
   });
 
   afterEach(() => {
-    if (prevDataDir === undefined) delete process.env.CONCLAVE_DATA_DIR;
-    else process.env.CONCLAVE_DATA_DIR = prevDataDir;
-    delete process.env.CONCLAVE_AGENT_CODEX_SANDBOX;
+    if (prevDataDir === undefined) delete process.env.CONCLAVEHUB_DATA_DIR;
+    else process.env.CONCLAVEHUB_DATA_DIR = prevDataDir;
+    delete process.env.CONCLAVEHUB_AGENT_CODEX_SANDBOX;
     rmSync(tmpDir, { recursive: true, force: true });
   });
 
@@ -52,7 +52,7 @@ describe('Autonomous fallback & Lead-first approvals', () => {
       antigravityConfig: { model: 'gemini-4-neon-high', dangerouslySkipPermissions: true },
     });
 
-    process.env.CONCLAVE_AGENT_CODEX_SANDBOX = 'strict';
+    process.env.CONCLAVEHUB_AGENT_CODEX_SANDBOX = 'strict';
     const strict = agentLaunchPayload('codex', 'gpt-6.2-sol');
     expect(strict).toEqual({ codexConfig: { model: 'gpt-6.2-sol' } });
     const agyStrict = agentLaunchPayload('antigravity', 'gemini-4-neon-high');

@@ -1,10 +1,10 @@
 /**
- * @fileoverview `conclave mcp`: a Model Context Protocol server on stdio, so any MCP
- * client (Claude Code, Claude Desktop, Codex, Gemini CLI, Cursor, ...) can start Conclave
+ * @fileoverview `conclavehub mcp`: a Model Context Protocol server on stdio, so any MCP
+ * client (Claude Code, Claude Desktop, Codex, Gemini CLI, Cursor, ...) can start ConclaveHub
  * sessions in any installed agent CLI, prompt them, wait for them, read their answers
  * and clean up.
  *
- * A CLIENT of the HTTP API, like `conclave agent` (src/cli-agent.ts), whose transport and
+ * A CLIENT of the HTTP API, like `conclavehub agent` (src/cli-agent.ts), whose transport and
  * guards it reuses: no new route, no second server transport (the agent-control plan's
  * "Socket API" non-goal stands), auth and ownership unchanged.
  *
@@ -16,14 +16,14 @@
  * every log line goes to stderr.
  *
  * Invariants (each asserted in test/mcp-server.test.ts):
- * 1. Never guesses a server: the URL comes from `--url` or `CONCLAVE_API_URL`. Without
+ * 1. Never guesses a server: the URL comes from `--url` or `CONCLAVEHUB_API_URL`. Without
  *    one the server still starts and lists its tools (registries introspect that way),
  *    and every tool call answers with how to configure it.
  * 2. Prompting, interrupting and deleting are limited to sessions this process started,
- *    or (inside a Conclave session) sessions that session spawned, unless the user passed
+ *    or (inside a ConclaveHub session) sessions that session spawned, unless the user passed
  *    `--allow-any-session`. Listing, reading and waiting are open. The allowlist lives
  *    in process memory on purpose: a restart forgets it, which fails CLOSED.
- * 3. Never acts on its own session (inside Conclave), never sends a control byte
+ * 3. Never acts on its own session (inside ConclaveHub), never sends a control byte
  *    (`inputRefusal`), and keeps a wait under the client's tool timeout by default
  *    (45 s; Codex's MCP default is 60 s), with a 600 s ceiling.
  * 4. A failed tool is a result with `isError: true`, which the model can act on;
@@ -53,10 +53,10 @@ import {
   type RequestOptions,
   type WaitResult,
 } from './cli-agent.js';
-import { credentialsFrom, readConclaveEnvFile } from './conclave-credentials.js';
+import { credentialsFrom, readConclaveHubEnvFile } from './conclavehub-credentials.js';
 import { listClis } from './config/cli-registry/registry.js';
 import { getErrorMessage } from './types.js';
-import { readAgentToken } from './web/conclave-auth.js';
+import { readAgentToken } from './web/conclavehub-auth.js';
 import { isSensitivePath } from './web/sensitive-path.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -89,7 +89,7 @@ export const MAX_WAIT_MS = 600_000;
 /** Cap on text handed back to the model, so one read cannot flood its context. */
 export const MAX_OUTPUT_CHARS = 40_000;
 /** Agent-scratch label for a case directory a start_session CREATES (agent-case-marker.ts). */
-const MCP_AGENT_ORIGIN = 'conclave-mcp';
+const MCP_AGENT_ORIGIN = 'conclavehub-mcp';
 const WAIT_SIGNALS = ['stop', 'idle', 'exit', 'working', 'blocked'] as const;
 
 /**
@@ -101,7 +101,7 @@ const WAIT_SIGNALS = ['stop', 'idle', 'exit', 'working', 'blocked'] as const;
 const CACHE_HINTS = { ttlMs: 3_600_000, cacheScope: 'public' } as const;
 
 const SERVER_INSTRUCTIONS =
-  'Conclave runs AI coding agent CLIs (Claude Code, Codex, Gemini CLI, OpenCode, Antigravity, Grok, DeepSeek, OMP) ' +
+  'ConclaveHub runs AI coding agent CLIs (Claude Code, Codex, Gemini CLI, OpenCode, Antigravity, Grok, DeepSeek, OMP) ' +
   "and shells in persistent tmux sessions on the user's machine, shown as tabs in a web dashboard. Typical flow: " +
   'start_session (one fresh case per worker that edits files), send_prompt, then wait_for_session or read_output, ' +
   'and delete_session for every worker you started. Sessions you did not start can be listed and read but not ' +
@@ -112,11 +112,11 @@ const SERVER_INSTRUCTIONS =
 // ─────────────────────────────────────────────────────────────────────────────
 
 export interface McpConfig {
-  /** Conclave server URL; undefined = not configured, and every tool says how to fix it. */
+  /** ConclaveHub server URL; undefined = not configured, and every tool says how to fix it. */
   apiUrl?: string;
   /** Why the URL given was refused, when one was given. */
   urlError?: string;
-  /** This process's own session, when it runs inside a Conclave pane. */
+  /** This process's own session, when it runs inside a ConclaveHub pane. */
   selfId?: string;
   auth?: AgentContext['auth'];
   agentToken?: string;
@@ -127,15 +127,15 @@ export interface McpConfig {
 
 /**
  * Resolve the configuration from flags and the environment. Never guesses a URL: only
- * `--url` or `CONCLAVE_API_URL` set one. A session id counts only inside a Conclave pane
- * (`CONCLAVE_MUX=1`); a desktop client's environment has no session of its own.
+ * `--url` or `CONCLAVEHUB_API_URL` set one. A session id counts only inside a ConclaveHub pane
+ * (`CONCLAVEHUB_MUX=1`); a desktop client's environment has no session of its own.
  */
 export function resolveMcpConfig(
   options: { url?: string; allowAnySession?: boolean; version: string },
   env: NodeJS.ProcessEnv = process.env,
-  envFile: () => Record<string, string> = readConclaveEnvFile
+  envFile: () => Record<string, string> = readConclaveHubEnvFile
 ): McpConfig {
-  const raw = (options.url ?? env.CONCLAVE_API_URL ?? '').trim();
+  const raw = (options.url ?? env.CONCLAVEHUB_API_URL ?? '').trim();
   let apiUrl: string | undefined;
   let urlError: string | undefined;
   if (raw) {
@@ -147,7 +147,7 @@ export function resolveMcpConfig(
       urlError = `"${raw}" is not a valid URL`;
     }
   }
-  const selfId = env.CONCLAVE_MUX === '1' ? env.CONCLAVE_SESSION_ID?.trim() || undefined : undefined;
+  const selfId = env.CONCLAVEHUB_MUX === '1' ? env.CONCLAVEHUB_SESSION_ID?.trim() || undefined : undefined;
   const credentials = credentialsFrom(env, envFile());
   return {
     apiUrl,
@@ -199,10 +199,10 @@ export function buildToolDefinitions(modes: readonly string[]): ToolDefinition[]
   return [
     {
       name: 'list_sessions',
-      title: 'List Conclave sessions',
+      title: 'List ConclaveHub sessions',
       description:
-        'List the Conclave sessions you can see. Each one is an AI coding agent CLI (Claude Code, Codex, Gemini CLI, ' +
-        'OpenCode, Grok, DeepSeek, ...) or a shell, running in a persistent tmux pane on the Conclave host and shown ' +
+        'List the ConclaveHub sessions you can see. Each one is an AI coding agent CLI (Claude Code, Codex, Gemini CLI, ' +
+        'OpenCode, Grok, DeepSeek, ...) or a shell, running in a persistent tmux pane on the ConclaveHub host and shown ' +
         'to the user as a tab. Returns id, name, run mode, status, folder, and whether this server may prompt it. ' +
         'The status is a hint for humans, not something to synchronize on.',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
@@ -212,10 +212,10 @@ export function buildToolDefinitions(modes: readonly string[]): ToolDefinition[]
       name: 'start_session',
       title: 'Start a worker session',
       description:
-        'Start a new worker: an AI coding agent CLI or a shell in a persistent tmux pane on the Conclave host, ' +
-        "visible to the user as a new tab in their Conclave dashboard and running on the user's own CLI logins. Use " +
+        'Start a new worker: an AI coding agent CLI or a shell in a persistent tmux pane on the ConclaveHub host, ' +
+        "visible to the user as a new tab in their ConclaveHub dashboard and running on the user's own CLI logins. Use " +
         'it to run work in parallel, get a second opinion from a different CLI or model, or hand off a long task. ' +
-        "`case` names a Conclave case (a folder): a new name creates a fresh scratch folder in Conclave's cases " +
+        "`case` names a ConclaveHub case (a folder): a new name creates a fresh scratch folder in ConclaveHub's cases " +
         'directory, an existing case name runs the worker in that project. Give every worker that edits files its ' +
         'own fresh case, and put absolute paths in its prompt. Waits until the CLI can take a prompt where the CLI ' +
         'shows a ready mark. Returns the session id for send_prompt, wait_for_session, read_output and delete_session.',
@@ -232,7 +232,7 @@ export function buildToolDefinitions(modes: readonly string[]): ToolDefinition[]
             type: 'string',
             enum: [...modes],
             default: 'claude',
-            description: 'Which agent CLI runs in the session. Only CLIs installed on the Conclave host start.',
+            description: 'Which agent CLI runs in the session. Only CLIs installed on the ConclaveHub host start.',
           },
           name: { type: 'string', maxLength: 100, description: 'Optional tab name shown in the dashboard.' },
           wait_ready: {
@@ -279,7 +279,7 @@ export function buildToolDefinitions(modes: readonly string[]): ToolDefinition[]
         'call again to keep waiting. Your own prompt is echoed into the output, so a marker written whole in the ' +
         'prompt matches at once: ask for it in two halves ("print DONE followed by _7f3a") and match the joined ' +
         'form (DONE_7f3a), one word without spaces. stop exists only for claude and deepseek sessions; blocked ' +
-        'also for codex, whose dialogs Conclave reads off its screen.',
+        'also for codex, whose dialogs ConclaveHub reads off its screen.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -367,8 +367,8 @@ export function buildToolDefinitions(modes: readonly string[]): ToolDefinition[]
   ];
 }
 
-// Conclave: memory and skill tools for a session started as a persistent agent. They act on the
-// agent of the session this server runs in (server side: X-Conclave-Parent-Session, write gate).
+// ConclaveHub: memory and skill tools for a session started as a persistent agent. They act on the
+// agent of the session this server runs in (server side: X-ConclaveHub-Parent-Session, write gate).
 const memoryTargetProperty = {
   type: 'string',
   enum: ['memory', 'user', 'project', 'org'],
@@ -720,7 +720,7 @@ const AGENT_TOOL_DEFINITIONS: ToolDefinition[] = [
     name: 'meeting_say',
     title: 'Speak in a meeting',
     description:
-      'Your turn in a Conclave meeting: say your piece (it is cut at the meeting limit), or pass. Use only ' +
+      'Your turn in a ConclaveHub meeting: say your piece (it is cut at the meeting limit), or pass. Use only ' +
       'when a meeting turn prompt asked you. The moderator may also send the rewritten rolling summary.',
     inputSchema: {
       type: 'object',
@@ -797,7 +797,7 @@ const AGENT_TOOL_DEFINITIONS: ToolDefinition[] = [
     name: 'reminder',
     title: 'Set or cancel a reminder',
     description:
-      'Personal assistants only. Set: text and at (local time with offset, e.g. 2026-12-04T09:00:00+07:00); Conclave ' +
+      'Personal assistants only. Set: text and at (local time with offset, e.g. 2026-12-04T09:00:00+07:00); ConclaveHub ' +
       'posts it in your DM with the user then. Cancel: the id from workspaces_overview.',
     inputSchema: {
       type: 'object',
@@ -852,7 +852,7 @@ const AGENT_TOOL_DEFINITIONS: ToolDefinition[] = [
     name: 'cron_delete',
     title: 'Delete a cron job',
     description:
-      'Permanently delete a scheduled recurring cron job from Conclave by its job id so it stops firing on future intervals.',
+      'Permanently delete a scheduled recurring cron job from ConclaveHub by its job id so it stops firing on future intervals.',
     inputSchema: {
       type: 'object',
       properties: { id: { type: 'string', minLength: 1, maxLength: 80 } },
@@ -879,7 +879,7 @@ const AGENT_TOOL_DEFINITIONS: ToolDefinition[] = [
     name: 'inbox_post',
     title: 'Post to a session inbox',
     description:
-      'Send a structured handoff, status note, or request message to another live Conclave session inbox without typing into its terminal.',
+      'Send a structured handoff, status note, or request message to another live ConclaveHub session inbox without typing into its terminal.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -896,7 +896,7 @@ const AGENT_TOOL_DEFINITIONS: ToolDefinition[] = [
     name: 'inbox_read',
     title: 'Read this session inbox',
     description:
-      'List pending or recent structured inter-session messages delivered to your own Conclave session inbox for coordination.',
+      'List pending or recent structured inter-session messages delivered to your own ConclaveHub session inbox for coordination.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -925,7 +925,7 @@ const AGENT_TOOL_DEFINITIONS: ToolDefinition[] = [
     name: 'worktree_list',
     title: 'List git worktrees of a case',
     description:
-      'List all managed parallel git worktrees, branches, and paths currently active inside a Conclave workspace case folder.',
+      'List all managed parallel git worktrees, branches, and paths currently active inside a ConclaveHub workspace case folder.',
     inputSchema: {
       type: 'object',
       properties: { caseName: { type: 'string', minLength: 1, maxLength: 100 } },
@@ -954,7 +954,7 @@ const AGENT_TOOL_DEFINITIONS: ToolDefinition[] = [
     name: 'worktree_create',
     title: 'Create a parallel git worktree',
     description:
-      'Create a new isolated git worktree and branch inside a Conclave case folder (automatically applies conclave.yaml shared paths and setup hooks).',
+      'Create a new isolated git worktree and branch inside a ConclaveHub case folder (automatically applies conclavehub.yaml shared paths and setup hooks).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1019,7 +1019,7 @@ const AGENT_TOOL_DEFINITIONS: ToolDefinition[] = [
     name: 'learn_skill',
     title: 'Distill a reusable skill from text or session',
     description:
-      'Trigger Conclave skill learning to distill a draft reusable SKILL.md from pasted technical notes or a completed sessionId.',
+      'Trigger ConclaveHub skill learning to distill a draft reusable SKILL.md from pasted technical notes or a completed sessionId.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1035,7 +1035,7 @@ const AGENT_TOOL_DEFINITIONS: ToolDefinition[] = [
     name: 'canvas_render',
     title: 'Publish an interactive HTML canvas preview',
     description:
-      'Turn an .html file you wrote inside your workspace into a live sandboxed Conclave canvas URL (/html-view/...) that the user can open interactively.',
+      'Turn an .html file you wrote inside your workspace into a live sandboxed ConclaveHub canvas URL (/html-view/...) that the user can open interactively.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1073,7 +1073,7 @@ const AGENT_TOOL_DEFINITIONS: ToolDefinition[] = [
     name: 'browser_navigate',
     title: 'Navigate headless Chromium to a URL',
     description:
-      'Open an http(s) URL in the session-scoped headless Chromium browser managed by Conclave (subject to egress policy; returns final URL, page title, and HTTP status).',
+      'Open an http(s) URL in the session-scoped headless Chromium browser managed by ConclaveHub (subject to egress policy; returns final URL, page title, and HTTP status).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1254,11 +1254,11 @@ export const SESSION_TOOL_NAMES: readonly string[] = [
   'delete_session',
 ];
 
-/** The agent tools' names (a CLI's allow list for the conclave server is seeded from these). */
+/** The agent tools' names (a CLI's allow list for the conclavehub server is seeded from these). */
 export const AGENT_TOOL_NAMES: readonly string[] = AGENT_TOOL_DEFINITIONS.map((t) => t.name);
 
-/** Every Conclave MCP tool name (session control + agent tools) for CLI allow-list registration. */
-export const ALL_CONCLAVE_MCP_TOOL_NAMES: readonly string[] = [...SESSION_TOOL_NAMES, ...AGENT_TOOL_NAMES];
+/** Every ConclaveHub MCP tool name (session control + agent tools) for CLI allow-list registration. */
+export const ALL_CONCLAVEHUB_MCP_TOOL_NAMES: readonly string[] = [...SESSION_TOOL_NAMES, ...AGENT_TOOL_NAMES];
 
 export function registryModes(): string[] {
   return listClis()
@@ -1405,9 +1405,9 @@ export function createToolRunner(deps: ToolRunnerDeps) {
     if (!config.apiUrl) {
       throw new ToolError(
         config.urlError
-          ? `Conclave URL refused: ${config.urlError}.`
-          : 'This MCP server does not know where Conclave runs. Set CONCLAVE_API_URL in its environment (for example ' +
-              'http://127.0.0.1:3155, the address you open Conclave at) or pass --url, plus CONCLAVE_PASSWORD when the ' +
+          ? `ConclaveHub URL refused: ${config.urlError}.`
+          : 'This MCP server does not know where ConclaveHub runs. Set CONCLAVEHUB_API_URL in its environment (for example ' +
+              'http://127.0.0.1:3155, the address you open ConclaveHub at) or pass --url, plus CONCLAVEHUB_PASSWORD when the ' +
               'server has one, then restart the MCP server.'
       );
     }
@@ -1421,7 +1421,7 @@ export function createToolRunner(deps: ToolRunnerDeps) {
     } catch (err) {
       if (signal?.aborted) throw err;
       throw new ToolError(
-        `Cannot reach Conclave at ${ctx.apiUrl}: ${describeRequestError(err)}. Check that it is running. If every call ` +
+        `Cannot reach ConclaveHub at ${ctx.apiUrl}: ${describeRequestError(err)}. Check that it is running. If every call ` +
           'fails at once, a sandbox around this MCP server may be blocking network access to this machine.'
       );
     }
@@ -1535,14 +1535,14 @@ export function createToolRunner(deps: ToolRunnerDeps) {
           method: 'POST',
           path: '/api/v1/quick-start',
           body,
-          headers: { 'X-Conclave-Agent-Origin': MCP_AGENT_ORIGIN },
+          headers: { 'X-ConclaveHub-Agent-Origin': MCP_AGENT_ORIGIN },
           timeoutMs: 120_000,
         },
         signal
       );
       ensureOk(res);
       const data = res.json?.data as { sessionId?: string; caseName?: string; casePath?: string } | undefined;
-      if (!data?.sessionId) throw new ToolError('Conclave answered without a session id');
+      if (!data?.sessionId) throw new ToolError('ConclaveHub answered without a session id');
       deps.started.add(data.sessionId);
 
       let ready: boolean | null = null;
@@ -1759,7 +1759,7 @@ export function createToolRunner(deps: ToolRunnerDeps) {
       });
     },
 
-    // ── Conclave agent tools ──
+    // ── ConclaveHub agent tools ──
     async memory_view(args, signal) {
       const target = readEnum(args, 'target', MEMORY_TARGETS, 'memory');
       return agentCall({ method: 'GET', path: `/api/agents/self/memory?target=${target}` }, signal);
@@ -2020,7 +2020,7 @@ export function createToolRunner(deps: ToolRunnerDeps) {
         }
       }
       if (!workingDir) {
-        throw new ToolError('cron_create requires workingDir or an existing caseName on the Conclave host.');
+        throw new ToolError('cron_create requires workingDir or an existing caseName on the ConclaveHub host.');
       }
       const body = {
         name,
@@ -2070,7 +2070,7 @@ export function createToolRunner(deps: ToolRunnerDeps) {
       return structuredResult((res.json?.data ?? {}) as Record<string, unknown>);
     },
     async inbox_read(args, signal) {
-      if (!config.selfId) throw new ToolError('inbox_read works only inside a Conclave session.');
+      if (!config.selfId) throw new ToolError('inbox_read works only inside a ConclaveHub session.');
       const waitMs =
         typeof args.wait_ms === 'number' && Number.isFinite(args.wait_ms)
           ? Math.max(0, Math.floor(args.wait_ms))
@@ -2090,7 +2090,7 @@ export function createToolRunner(deps: ToolRunnerDeps) {
       );
     },
     async inbox_ack(args, signal) {
-      if (!config.selfId) throw new ToolError('inbox_ack works only inside a Conclave session.');
+      if (!config.selfId) throw new ToolError('inbox_ack works only inside a ConclaveHub session.');
       const mid = readString(args, 'messageId', { required: true, max: 80 })!;
       const res = await call(
         {
@@ -2199,7 +2199,7 @@ export function createToolRunner(deps: ToolRunnerDeps) {
       const filePath = readString(args, 'path', { required: true, max: 500 })!;
       const workspaceId = readString(args, 'workspaceId', { max: 80 });
       if (!workspaceId && !config.selfId) {
-        throw new ToolError('canvas_render requires workspaceId or running inside a Conclave session.');
+        throw new ToolError('canvas_render requires workspaceId or running inside a ConclaveHub session.');
       }
       const routePath = workspaceId
         ? `/api/workspaces/${encodeURIComponent(workspaceId)}/html-view`
@@ -2278,7 +2278,7 @@ export function createToolRunner(deps: ToolRunnerDeps) {
       return agentCall({ method: 'GET', path: `/api/agents/self/memory-graph${qs}` }, signal);
     },
     async ask_user(args, signal) {
-      if (!config.selfId) throw new ToolError('ask_user works only inside a Conclave session.');
+      if (!config.selfId) throw new ToolError('ask_user works only inside a ConclaveHub session.');
       const question = readString(args, 'question', { required: true, max: 2000 })!;
       const options = Array.isArray(args.options)
         ? args.options.filter((o): o is string => typeof o === 'string' && o.trim().length > 0).slice(0, 8)
@@ -2343,10 +2343,10 @@ export function createToolRunner(deps: ToolRunnerDeps) {
     },
   };
 
-  /** Agent tools need the session header: refuse early outside a Conclave pane. */
+  /** Agent tools need the session header: refuse early outside a ConclaveHub pane. */
   async function agentCall(options: RequestOptions, signal?: AbortSignal): Promise<ToolResult> {
     if (!config.selfId) {
-      throw new ToolError('Agent memory tools work only inside a Conclave session started as an Conclave agent.');
+      throw new ToolError('Agent memory tools work only inside a ConclaveHub session started as an ConclaveHub agent.');
     }
     const res = await call(options, signal);
     ensureOk(res);
@@ -2408,13 +2408,13 @@ function isObject(value: unknown): value is Record<string, unknown> {
 export function createMcpServer(options: McpServerOptions) {
   const { config, write } = options;
   const log = options.log ?? (() => {});
-  const serverInfo = { name: 'conclave', title: 'Conclave', version: config.version };
+  const serverInfo = { name: 'conclavehub', title: 'ConclaveHub', version: config.version };
   const tools = buildToolDefinitions(options.modes ?? registryModes());
   const runner = createToolRunner({
     config,
     request: options.request ?? httpRequest,
     started: new Set<string>(),
-    clientId: `conclave-mcp-${randomBytes(4).toString('hex')}`,
+    clientId: `conclavehub-mcp-${randomBytes(4).toString('hex')}`,
     now: options.now,
   });
   const inflight = new Map<JsonRpcId, AbortController>();
@@ -2552,7 +2552,7 @@ export function createMcpServer(options: McpServerOptions) {
           sendResult(id, payload, modern);
         } catch (err) {
           if (controller.signal.aborted) return;
-          log(`conclave mcp: ${name} failed: ${getErrorMessage(err)}`);
+          log(`conclavehub mcp: ${name} failed: ${getErrorMessage(err)}`);
           sendError(id, RPC_ERROR.internal, `Internal error in ${name}: ${getErrorMessage(err)}`);
         } finally {
           inflight.delete(id);
@@ -2633,13 +2633,13 @@ export async function runMcpStdio(
     log,
   });
   log(
-    `conclave mcp ${config.version}: ${config.apiUrl ? `driving ${config.apiUrl}` : `not configured (${config.urlError ?? 'set CONCLAVE_API_URL or --url'})`}` +
+    `conclavehub mcp ${config.version}: ${config.apiUrl ? `driving ${config.apiUrl}` : `not configured (${config.urlError ?? 'set CONCLAVEHUB_API_URL or --url'})`}` +
       `${config.selfId ? `, inside session ${config.selfId.slice(0, 8)}` : ''}` +
       `${config.allowAnySession ? ', --allow-any-session' : ''}`
   );
   const lines = createInterface({ input: io.stdin, crlfDelay: Infinity });
   lines.on('line', (line) => {
-    void server.handleLine(line).catch((err: unknown) => log(`conclave mcp: ${getErrorMessage(err)}`));
+    void server.handleLine(line).catch((err: unknown) => log(`conclavehub mcp: ${getErrorMessage(err)}`));
   });
   await new Promise<void>((resolve) => lines.on('close', () => resolve()));
   server.close();

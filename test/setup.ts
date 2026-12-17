@@ -1,12 +1,12 @@
 /**
- * @fileoverview Global test setup for Conclave tests
+ * @fileoverview Global test setup for ConclaveHub tests
  *
  * SAFETY: The suite gets a temporary HOME and explicitly enables runtime test
  * mode before application modules load. Tests therefore cannot touch the real
- * Conclave state/cases tree or launch external tmux-backed agent sessions.
+ * ConclaveHub state/cases tree or launch external tmux-backed agent sessions.
  *
  * This setup file strips shell-level configuration that can leak from a running
- * Conclave instance — auth (`CONCLAVE_PASSWORD`/`CONCLAVE_USERNAME`), the gesture
+ * ConclaveHub instance — auth (`CONCLAVEHUB_PASSWORD`/`CONCLAVEHUB_USERNAME`), the gesture
  * flag, and the three INSTANCE-selection vars that would otherwise point the
  * suite at a real data dir or tmux socket — then handles mock/timer cleanup
  * between tests.
@@ -21,7 +21,7 @@ const originalHome = process.env.HOME;
 const originalUserProfile = process.env.USERPROFILE;
 const originalVitest = process.env.VITEST;
 const originalPlaywrightBrowsersPath = process.env.PLAYWRIGHT_BROWSERS_PATH;
-const testHome = mkdtempSync(join(tmpdir(), 'conclave-vitest-'));
+const testHome = mkdtempSync(join(tmpdir(), 'conclavehub-vitest-'));
 
 if (originalPlaywrightBrowsersPath === undefined && originalHome) {
   process.env.PLAYWRIGHT_BROWSERS_PATH =
@@ -36,24 +36,24 @@ process.env.USERPROFILE = testHome;
 process.env.VITEST = 'true';
 
 for (const key of Object.keys(process.env)) {
-  if (key.startsWith('CONCLAVE_')) delete process.env[key];
+  if (key.startsWith('CONCLAVEHUB_')) delete process.env[key];
 }
 
 // Explicitly document the most consequential inherited settings below. The
 // loop above intentionally also catches future container/deployment variables.
-delete process.env.CONCLAVE_PASSWORD;
-delete process.env.CONCLAVE_USERNAME;
+delete process.env.CONCLAVEHUB_PASSWORD;
+delete process.env.CONCLAVEHUB_USERNAME;
 // Gesture availability changes renderIndexHtml output (injects the
-// __conclaveGestureAvailable flag), breaking byte-identity assertions
-// (test/server-index-title.test.ts) when the shell exports CONCLAVE_GESTURE=1.
-delete process.env.CONCLAVE_GESTURE;
-// CONCLAVE_BASE_URL (#381) is read by the WebServer constructor as a fallback; an
+// __conclavehubGestureAvailable flag), breaking byte-identity assertions
+// (test/server-index-title.test.ts) when the shell exports CONCLAVEHUB_GESTURE=1.
+delete process.env.CONCLAVEHUB_GESTURE;
+// CONCLAVEHUB_BASE_URL (#381) is read by the WebServer constructor as a fallback; an
 // operator who exports it (exactly who the feature is for) would otherwise see the
 // root-install byte-identity assertions fail.
-delete process.env.CONCLAVE_BASE_URL;
+delete process.env.CONCLAVEHUB_BASE_URL;
 // CLAUDE_CONFIG_DIR (#255) relocates Claude's whole tree, transcripts included, and
 // `claudeProjectsDir()` reads it before it ever looks at `homedir()`. A developer who runs
-// Conclave against a separate Claude account exports exactly this, and every test that writes
+// ConclaveHub against a separate Claude account exports exactly this, and every test that writes
 // a transcript fixture under the temp HOME's `~/.claude/projects` then reads "no transcript"
 // (found at merge of #467: test/session-custom-model-restart.test.ts went red).
 delete process.env.CLAUDE_CONFIG_DIR;
@@ -63,9 +63,9 @@ delete process.env.CLAUDE_CONFIG_DIR;
 // three reaches straight past the temp HOME above and undoes the isolation this
 // file exists to provide:
 //
-//   - CONCLAVE_DATA_DIR is the dangerous one. It is an ABSOLUTE override read in
+//   - CONCLAVEHUB_DATA_DIR is the dangerous one. It is an ABSOLUTE override read in
 //     `getDataDir()`, so it bypasses HOME entirely: a developer who exports it
-//     (or a shell left over from `conclave web -d`) has the suite reading and
+//     (or a shell left over from `conclavehub web -d`) has the suite reading and
 //     WRITING their real `state.json`, `users.json`, `intents.json` and
 //     `hook-secret` instead of a throwaway tree. Found live 2026-08-29 (#356):
 //     `session-routes-workspace-hooks.test.ts` overwrote a production
@@ -74,25 +74,25 @@ delete process.env.CLAUDE_CONFIG_DIR;
 //     under the temp HOME like everything else. (#356 first answered this by
 //     pointing the var at a second throwaway dir; deleting it is the same
 //     protection with one tree to clean up.)
-//   - CONCLAVE_INSTANCE moves the data dir to `~/.conclave-<name>` and the socket to
-//     `conclave-<name>`. Inside the temp HOME that is not a data-loss risk, but it
+//   - CONCLAVEHUB_INSTANCE moves the data dir to `~/.conclavehub-<name>` and the socket to
+//     `conclavehub-<name>`. Inside the temp HOME that is not a data-loss risk, but it
 //     silently changes the paths tests assert on — and `scripts/run-beta.sh`
 //     exports it, so any shell that has run a beta carries it.
-//   - CONCLAVE_TMUX_SOCKET renames the socket `resolveTmuxSocketName()` returns.
+//   - CONCLAVEHUB_TMUX_SOCKET renames the socket `resolveTmuxSocketName()` returns.
 //     `TmuxManager` no-ops its shell commands under vitest, so this is assertion
 //     drift rather than a stray `tmux -L` against prod — but it is the same class
 //     of leak and the same one-line fix.
 //
-// ⚠️ These must be deleted HERE rather than in a test, because `CONCLAVE_INSTANCE`
+// ⚠️ These must be deleted HERE rather than in a test, because `CONCLAVEHUB_INSTANCE`
 // is captured into a module-level const the first time `config/instance.ts` is
 // imported. A setup file runs before any application module loads; a beforeEach
 // would already be too late.
-delete process.env.CONCLAVE_INSTANCE;
-delete process.env.CONCLAVE_DATA_DIR;
-delete process.env.CONCLAVE_TMUX_SOCKET;
+delete process.env.CONCLAVEHUB_INSTANCE;
+delete process.env.CONCLAVEHUB_DATA_DIR;
+delete process.env.CONCLAVEHUB_TMUX_SOCKET;
 // Docker Compose binds cases outside HOME. Leaving this set makes route tests
 // write into the deployment's real case root instead of their temp HOME.
-delete process.env.CONCLAVE_CASES_PATH;
+delete process.env.CONCLAVEHUB_CASES_PATH;
 
 afterEach(() => {
   vi.clearAllMocks();

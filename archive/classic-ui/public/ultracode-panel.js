@@ -12,12 +12,12 @@
  *
  * Standalone: reads only the workflow-run endpoints; never touches subagent state.
  *
- * @mixin Extends ConclaveApp.prototype via Object.assign
+ * @mixin Extends ConclaveHubApp.prototype via Object.assign
  * @loadorder 11.5 (after panels-ui.js, before session-ui.js)
  */
-/* global ConclaveApp, SSE_EVENTS, escapeHtml */
+/* global ConclaveHubApp, SSE_EVENTS, escapeHtml */
 
-Object.assign(ConclaveApp.prototype, {
+Object.assign(ConclaveHubApp.prototype, {
   /** Ensure workflow state maps exist (lazy — constructor also seeds them). */
   _ensureWorkflowState() {
     if (!this.workflowRuns) this.workflowRuns = new Map(); // runId -> summary

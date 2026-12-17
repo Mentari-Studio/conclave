@@ -85,17 +85,17 @@ function loadContext() {
     },
   });
   vm.runInContext(
-    `${read('constants.js')}\n${read('app.js')}\n${read('terminal-ui.js')}\nglobalThis.__ConclaveApp = ConclaveApp;`,
+    `${read('constants.js')}\n${read('app.js')}\n${read('terminal-ui.js')}\nglobalThis.__ConclaveHubApp = ConclaveHubApp;`,
     context
   );
-  const ConclaveApp = (context as unknown as { __ConclaveApp: { prototype: object } }).__ConclaveApp;
+  const ConclaveHubApp = (context as unknown as { __ConclaveHubApp: { prototype: object } }).__ConclaveHubApp;
   return {
-    ConclaveApp,
-    terminalInput: (windowStub as { ConclaveTerminalInput?: Record<string, unknown> }).ConclaveTerminalInput!,
+    ConclaveHubApp,
+    terminalInput: (windowStub as { ConclaveHubTerminalInput?: Record<string, unknown> }).ConclaveHubTerminalInput!,
   };
 }
 
-const { ConclaveApp, terminalInput } = loadContext();
+const { ConclaveHubApp, terminalInput } = loadContext();
 const isComposerNavKey = terminalInput.isComposerNavKey as (data: string) => boolean;
 
 function makeOverlay(pending = ''): OverlayStub {
@@ -120,7 +120,7 @@ function makeOverlay(pending = ''): OverlayStub {
 }
 
 function makeApp(mode: string, overlay = makeOverlay()): AppInstance {
-  const app = Object.create(ConclaveApp.prototype) as AppInstance;
+  const app = Object.create(ConclaveHubApp.prototype) as AppInstance;
   app.activeSessionId = 's1';
   app.sessions = new Map([['s1', { mode }]]);
   app._localEchoOverlay = overlay;
@@ -135,7 +135,7 @@ function makeApp(mode: string, overlay = makeOverlay()): AppInstance {
   return app;
 }
 
-describe('ConclaveTerminalInput.isComposerNavKey', () => {
+describe('ConclaveHubTerminalInput.isComposerNavKey', () => {
   it.each([
     '\x1b[A',
     '\x1b[B',
@@ -253,7 +253,7 @@ function makePredictor(): PredictorStub {
 const classifyPredictInput = terminalInput.classifyPredictInput as (data: string) => string;
 const isCodexComposerRow = terminalInput.isCodexComposerRow as (t: unknown) => boolean;
 
-describe('ConclaveTerminalInput.classifyPredictInput', () => {
+describe('ConclaveHubTerminalInput.classifyPredictInput', () => {
   it.each([
     ['a', 'char'],
     [' ', 'char'],
@@ -280,7 +280,7 @@ describe('ConclaveTerminalInput.classifyPredictInput', () => {
   });
 });
 
-describe('ConclaveTerminalInput.isCodexComposerRow', () => {
+describe('ConclaveHubTerminalInput.isCodexComposerRow', () => {
   function terminalWithCursorRow(text: string | null) {
     return {
       buffer: {
@@ -476,7 +476,7 @@ describe('insertTerminalText under predict policy', () => {
   });
 });
 
-describe('ConclaveTerminalInput.cursorViewportRow', () => {
+describe('ConclaveHubTerminalInput.cursorViewportRow', () => {
   const cursorViewportRow = terminalInput.cursorViewportRow as (t: unknown) => number | null;
   const term = (viewportY: number, baseY: number, cursorY: number, rows = 24) => ({
     rows,

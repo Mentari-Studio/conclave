@@ -1,5 +1,5 @@
 /**
- * @fileoverview Mobile FCM Push Relay stub (Conclave Pro feature).
+ * @fileoverview Mobile FCM Push Relay stub (ConclaveHub Pro feature).
  */
 
 export type MobilePushPlatform = 'android-fcm' | 'android-unifiedpush';
@@ -24,7 +24,7 @@ export async function registerMobilePushToken(
   _owner: string,
   _input: { token: string; platform?: MobilePushPlatform; deviceName?: string }
 ): Promise<MobilePushTokenRecord> {
-  throw new Error('Conclave Pro required for mobile push relay');
+  throw new Error('ConclaveHub Pro required for mobile push relay');
 }
 
 export async function unregisterMobilePushToken(_owner: string, _token: string): Promise<boolean> {

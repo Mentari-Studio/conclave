@@ -17,7 +17,7 @@ import { getDataDir } from '../config/instance.js';
 import { AgentStoreError, writeFileAtomic } from './agent-store.js';
 
 export const MCP_NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
-const RESERVED_NAMES = new Set(['conclave']);
+const RESERVED_NAMES = new Set(['conclavehub']);
 const STORE_FILE = 'mcp-servers.json';
 
 export type McpSource = 'cli' | 'curated' | 'remote';
@@ -99,7 +99,7 @@ export function assertSafeRemoteMcpUrl(raw: string): URL {
 function assertValidMcpName(name: string): void {
   if (!MCP_NAME_PATTERN.test(name) || RESERVED_NAMES.has(name)) {
     throw new AgentStoreError(
-      `Invalid MCP name "${name}" (use 1-64 lowercase letters, digits, '-' or '_', not "conclave")`,
+      `Invalid MCP name "${name}" (use 1-64 lowercase letters, digits, '-' or '_', not "conclavehub")`,
       'invalid'
     );
   }

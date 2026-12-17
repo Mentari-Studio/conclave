@@ -1,6 +1,6 @@
 node_modules
 dist
-dist-conclave/
+dist-conclavehub/
 *.local
 .vite
 .DS_Store

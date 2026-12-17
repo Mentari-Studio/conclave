@@ -10,9 +10,9 @@ use crate::keep_awake::{self, Mode};
 use crate::logo::{self, BlinkStyle, Signal};
 use crate::{APP_NAME, VERSION};
 
-/// Conclave's repository and its documentation (the Help menu, About).
-pub const REPO_URL: &str = "https://github.com/arkiven4/conclave";
-pub const DOCS_URL: &str = "https://github.com/arkiven4/conclave/wiki";
+/// ConclaveHub's repository and its documentation (the Help menu, About).
+pub const REPO_URL: &str = "https://github.com/Mentari-Studio/conclavehub";
+pub const DOCS_URL: &str = "https://github.com/Mentari-Studio/conclavehub/wiki";
 
 pub mod menu_id {
     pub const SWITCH: &str = "switch-server";
@@ -163,7 +163,7 @@ pub struct KeepAwakeMenu {
     pub ac_only: Option<CheckMenuItem>,
     /// No password behind it (lid_awake.rs).
     pub lid: Option<CheckMenuItem>,
-    /// Only while the root helper Conclave 1.50.1 installed for the lid is still on
+    /// Only while the root helper ConclaveHub 1.50.1 installed for the lid is still on
     /// this Mac. Removing it asks for the administrator password, hence the ellipsis.
     remove_old_helper: Option<MenuItem>,
     submenu: Submenu,
@@ -266,11 +266,11 @@ impl AppMenu {
 pub fn build_menu(config: &Config) -> muda::Result<AppMenu> {
     let bar = Menu::new();
     let about = PredefinedMenuItem::about(
-        Some("About Conclave"),
+        Some("About ConclaveHub"),
         Some(AboutMetadata {
             name: Some(APP_NAME.into()),
             version: Some(VERSION.into()),
-            comments: Some("A native window for your Conclave server.".into()),
+            comments: Some("A native window for your ConclaveHub server.".into()),
             website: Some(REPO_URL.into()),
             ..Default::default()
         }),
@@ -450,8 +450,8 @@ pub fn build_menu(config: &Config) -> muda::Result<AppMenu> {
         "Help",
         true,
         &[
-            &MenuItem::with_id(menu_id::HELP_DOCS, "Conclave Documentation", true, None),
-            &MenuItem::with_id(menu_id::HELP_GITHUB, "Conclave on GitHub", true, None),
+            &MenuItem::with_id(menu_id::HELP_DOCS, "ConclaveHub Documentation", true, None),
+            &MenuItem::with_id(menu_id::HELP_GITHUB, "ConclaveHub on GitHub", true, None),
         ],
     )?;
     bar.append_items(&[&app_menu, &edit, &view, &server_menu, &window_menu, &help_menu])?;

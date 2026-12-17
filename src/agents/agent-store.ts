@@ -1,7 +1,7 @@
 /**
- * @fileoverview Conclave persistent agents (docs/conclave/BRAINSTORM.md, P2).
+ * @fileoverview ConclaveHub persistent agents (docs/conclavehub/BRAINSTORM.md, P2).
  *
- * In conclave.db: each agent's profile (kind `agent`, this module) and the Conclave session id → agent
+ * In conclavehub.db: each agent's profile (kind `agent`, this module) and the ConclaveHub session id → agent
  * map (kind `session`: which agent a session runs as).
  * Under `dataPath('agents')`, as files people can read and edit:
  *   <id>/SOUL.md, MEMORY.md, skills/   (memory-store.ts, skill-store.ts)
@@ -18,7 +18,7 @@ import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { dataPath, getDataDir } from '../config/instance.js';
 import { readCustomModelHosts } from '../custom-model-hosts.js';
-import { db, tx } from './conclave-db.js';
+import { db, tx } from './conclavehub-db.js';
 import { isFreeTierAgent } from './free-mode.js';
 
 export const AGENT_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;

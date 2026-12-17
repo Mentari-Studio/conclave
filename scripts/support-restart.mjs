@@ -88,7 +88,7 @@ let reason = 'The new version did not start within 60 seconds, so it was undone.
 try {
   const git = (args) =>
     execFileSync('git', args, { cwd: cfg.repo, encoding: 'utf-8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }).trim();
-  git(['-c', 'user.name=Conclave Support', '-c', 'user.email=support@conclave.invalid', 'revert', '--no-edit', cfg.commit]);
+  git(['-c', 'user.name=ConclaveHub Support', '-c', 'user.email=support@conclavehub.invalid', 'revert', '--no-edit', cfg.commit]);
   revert = git(['rev-parse', 'HEAD']);
   if (cfg.build) execFileSync('npm', ['run', 'build'], { cwd: cfg.repo, stdio: 'inherit' });
 } catch (err) {
@@ -98,4 +98,4 @@ try {
 child = start();
 const back = await waitUp(60);
 log(back ? 'old version answers again' : 'old version does not answer either');
-result({ ok: false, revert, reason: back ? reason : `${reason} Conclave does not answer; see ${cfg.logFile}.` });
+result({ ok: false, revert, reason: back ? reason : `${reason} ConclaveHub does not answer; see ${cfg.logFile}.` });

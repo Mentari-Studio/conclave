@@ -1,5 +1,5 @@
 /**
- * @fileoverview Encryption at rest for secrets Conclave stores in its data dir (model endpoint API keys).
+ * @fileoverview Encryption at rest for secrets ConclaveHub stores in its data dir (model endpoint API keys).
  *
  * AES-256-GCM with a random 32-byte key kept in `<data dir>/secret.key` (mode 0600, created once with `wx`).
  * A stored secret reads `enc:v1:<iv>:<tag>:<ciphertext>` (base64). This keeps keys out of every COPY of the

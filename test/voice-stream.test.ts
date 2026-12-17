@@ -32,12 +32,12 @@ describe('buildVoiceStreamUrl', () => {
   });
 
   it('accepts a ws:// or wss:// base override for tests and gateways', () => {
-    const url = buildVoiceStreamUrl({}, { CONCLAVE_VOICE_STREAM_BASE: 'ws://127.0.0.1:3199/' });
+    const url = buildVoiceStreamUrl({}, { CONCLAVEHUB_VOICE_STREAM_BASE: 'ws://127.0.0.1:3199/' });
     expect(url.startsWith('ws://127.0.0.1:3199/api/ws/speech_to_text/voice_stream?')).toBe(true);
   });
 
   it('ignores a non-websocket override rather than building a broken URL', () => {
-    expect(buildVoiceStreamUrl({}, { CONCLAVE_VOICE_STREAM_BASE: 'https://evil.example' })).toContain(
+    expect(buildVoiceStreamUrl({}, { CONCLAVEHUB_VOICE_STREAM_BASE: 'https://evil.example' })).toContain(
       'wss://api.anthropic.com'
     );
   });
@@ -94,11 +94,11 @@ describe('sanitizeKeyterms', () => {
 });
 
 describe('buildVoiceStreamHeaders', () => {
-  it('sends the bearer token and identifies Conclave honestly', () => {
+  it('sends the bearer token and identifies ConclaveHub honestly', () => {
     const headers = buildVoiceStreamHeaders('sk-ant-oat01-test', '1.2.3');
     expect(headers.Authorization).toBe('Bearer sk-ant-oat01-test');
-    expect(headers['User-Agent']).toBe('conclave/1.2.3 (voice-bridge)');
-    expect(headers['x-app']).toBe('conclave');
+    expect(headers['User-Agent']).toBe('conclavehub/1.2.3 (voice-bridge)');
+    expect(headers['x-app']).toBe('conclavehub');
   });
 
   it('omits the keyterms header when nothing survives sanitizing', () => {

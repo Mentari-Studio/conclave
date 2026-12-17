@@ -297,13 +297,13 @@ describe('DeepSeek status bridge', () => {
 });
 
 describe('DeepSeek multi-user clamp', () => {
-  const ORIGINAL = process.env.CONCLAVE_MULTIUSER;
+  const ORIGINAL = process.env.CONCLAVEHUB_MULTIUSER;
   beforeEach(() => {
-    process.env.CONCLAVE_MULTIUSER = '1';
+    process.env.CONCLAVEHUB_MULTIUSER = '1';
   });
   afterEach(() => {
-    if (ORIGINAL === undefined) delete process.env.CONCLAVE_MULTIUSER;
-    else process.env.CONCLAVE_MULTIUSER = ORIGINAL;
+    if (ORIGINAL === undefined) delete process.env.CONCLAVEHUB_MULTIUSER;
+    else process.env.CONCLAVEHUB_MULTIUSER = ORIGINAL;
   });
 
   it('leaves an ABSENT config absent (the only-if-sent branch)', async () => {
@@ -323,13 +323,13 @@ describe('DeepSeek multi-user clamp', () => {
 });
 
 describe('DeepSeek multi-user clamp: the env-var half', () => {
-  const ORIGINAL = process.env.CONCLAVE_MULTIUSER;
+  const ORIGINAL = process.env.CONCLAVEHUB_MULTIUSER;
   beforeEach(() => {
-    process.env.CONCLAVE_MULTIUSER = '1';
+    process.env.CONCLAVEHUB_MULTIUSER = '1';
   });
   afterEach(() => {
-    if (ORIGINAL === undefined) delete process.env.CONCLAVE_MULTIUSER;
-    else process.env.CONCLAVE_MULTIUSER = ORIGINAL;
+    if (ORIGINAL === undefined) delete process.env.CONCLAVEHUB_MULTIUSER;
+    else process.env.CONCLAVEHUB_MULTIUSER = ORIGINAL;
   });
 
   it('leaves unrelated overrides alone, and returns the same object when there is nothing to strip', async () => {
@@ -343,7 +343,7 @@ describe('DeepSeek multi-user clamp: the env-var half', () => {
   });
 
   it('is a no-op in single-user mode', async () => {
-    delete process.env.CONCLAVE_MULTIUSER;
+    delete process.env.CONCLAVEHUB_MULTIUSER;
     const input = { DSH_PERMISSION_MODE: 'danger-full-access', DSH_HOME: '/opt/dsh' };
     // canUsernameRunPrivilegedCommands() returns true when !isMultiUserMode(), so
     // the single-user behaviour has to be byte-identical to before this clamp.

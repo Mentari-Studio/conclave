@@ -2,7 +2,7 @@
  * @fileoverview Tests for terminal output parsing utilities
  *
  * Tests various terminal output parsing patterns used throughout
- * the Conclave application.
+ * the ConclaveHub application.
  */
 
 import { describe, it, expect } from 'vitest';

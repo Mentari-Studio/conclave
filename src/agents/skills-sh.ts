@@ -13,9 +13,11 @@ const treeInfo = z.object({
 });
 
 async function githubText(url: string, maxBytes: number, signal: AbortSignal): Promise<string> {
-  const response = await fetch(url, { redirect: 'error', signal, headers: { 'User-Agent': 'Conclave' } }).catch(() => {
-    throw new AgentStoreError('Could not reach GitHub for this skill.', 'refused');
-  });
+  const response = await fetch(url, { redirect: 'error', signal, headers: { 'User-Agent': 'ConclaveHub' } }).catch(
+    () => {
+      throw new AgentStoreError('Could not reach GitHub for this skill.', 'refused');
+    }
+  );
   if (!response.ok || !response.body) {
     await response.body?.cancel();
     const limited = response.status === 429 || response.headers.get('x-ratelimit-remaining') === '0';
@@ -182,7 +184,7 @@ export async function searchSkillHubLive(query = '', fetchImpl: typeof fetch = f
   try {
     const url = `https://skills.sh/api/search?q=${encodeURIComponent(key || 'coding')}`;
     const res = await fetchImpl(url, {
-      headers: { accept: 'application/json', 'user-agent': 'Conclave' },
+      headers: { accept: 'application/json', 'user-agent': 'ConclaveHub' },
       signal: AbortSignal.timeout(4000),
     });
     if (!res.ok) return local;
@@ -237,7 +239,7 @@ export async function checkSkillUpstreamUpdate(
   const [, owner, repo, currentSha] = m;
   try {
     const res = await fetchImpl(`https://api.github.com/repos/${owner}/${repo}/commits/HEAD`, {
-      headers: { 'user-agent': 'Conclave' },
+      headers: { 'user-agent': 'ConclaveHub' },
       signal: AbortSignal.timeout(5000),
     });
     if (!res.ok) return { hasUpdate: false, currentSha };

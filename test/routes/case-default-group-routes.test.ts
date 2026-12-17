@@ -236,12 +236,18 @@ describe('case default group: create routes', () => {
   it('POST /api/quick-start for a Docker case lands in the case default group', async () => {
     await writeFile(
       join(getDataDir(), 'docker-hosts.json'),
-      JSON.stringify([{ id: 'docker1', label: 'Docker', image: 'conclave/agent:base' }])
+      JSON.stringify([{ id: 'docker1', label: 'Docker', image: 'conclavehub/agent:base' }])
     );
     await writeFile(
       join(getDataDir(), 'docker-cases.json'),
       JSON.stringify([
-        { name: 'cdgdocker', type: 'docker', hostId: 'docker1', hostWorkspacePath: caseDir, container: 'conclave-cdg' },
+        {
+          name: 'cdgdocker',
+          type: 'docker',
+          hostId: 'docker1',
+          hostWorkspacePath: caseDir,
+          container: 'conclavehub-cdg',
+        },
       ])
     );
     world.defaults[OWNER].cdgdocker = 'g-core';
@@ -298,7 +304,7 @@ describe('case default group: GET/PUT /api/cases/:name/default-group', () => {
 
   afterEach(async () => {
     await harness.app.close();
-    delete process.env.CONCLAVE_MULTIUSER;
+    delete process.env.CONCLAVEHUB_MULTIUSER;
     for (const name of DATA_FILES) await rm(join(getDataDir(), name), { force: true });
     safeRmHomeTree(CASES_DIR);
     vi.restoreAllMocks();

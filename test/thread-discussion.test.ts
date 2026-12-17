@@ -8,7 +8,7 @@ import Fastify from 'fastify';
 import { createChatService } from '../src/web/chat-service.js';
 import { registerChatRoutes } from '../src/web/routes/chat-routes.js';
 import { installRouteErrorHandler } from '../src/web/route-error-handler.js';
-import { resetConclaveDbForTests } from '../src/agents/conclave-db.js';
+import { resetConclaveHubDbForTests } from '../src/agents/conclavehub-db.js';
 import {
   discussionTurnId,
   endDiscussion,
@@ -50,7 +50,7 @@ describe('discussion turns (pure)', () => {
     const p = turnPrompt(d, 'Shop', (id) => id.toUpperCase(), [
       msg(50, 'human', 'Boss', 'old'),
       msg(150, 'agent', 'A', 'Serif.'),
-      msg(160, 'system', 'Conclave', 'note'),
+      msg(160, 'system', 'ConclaveHub', 'note'),
       msg(170, 'human', 'Boss', 'Keep it readable'),
     ]);
     expect(p).toContain('Topic: Pick a font');
@@ -88,11 +88,11 @@ describe('discussion in the chat service', () => {
       },
       persistSessions: false,
     });
-  const said = () => prompts.filter((p) => p.text.startsWith('[Conclave] Discussion')).map((p) => p.agent);
+  const said = () => prompts.filter((p) => p.text.startsWith('[ConclaveHub] Discussion')).map((p) => p.agent);
 
   beforeEach(async () => {
     await fs.rm(agentsRoot(), { recursive: true, force: true });
-    resetConclaveDbForTests();
+    resetConclaveHubDbForTests();
     for (const [id, name] of [
       ['mira', 'Mira'],
       ['lena', 'Lena'],
@@ -239,7 +239,7 @@ describe('discussion in the chat service', () => {
 describe('discussion routes', () => {
   it('start, read and stop over HTTP; refuses a DM thread, a bad body and an agent call', async () => {
     await fs.rm(agentsRoot(), { recursive: true, force: true });
-    resetConclaveDbForTests();
+    resetConclaveHubDbForTests();
     for (const [id, name] of [
       ['mira', 'Mira'],
       ['lena', 'Lena'],
@@ -272,7 +272,7 @@ describe('discussion routes', () => {
     expect((await app.inject({ method: 'GET', url })).json().data).toBeNull();
     expect((await app.inject({ method: 'POST', url, payload: { ...body, rounds: 9 } })).statusCode).toBe(400);
     expect(
-      (await app.inject({ method: 'POST', url, payload: body, headers: { 'x-conclave-parent-session': 's1' } }))
+      (await app.inject({ method: 'POST', url, payload: body, headers: { 'x-conclavehub-parent-session': 's1' } }))
         .statusCode
     ).toBe(403);
     const started = await app.inject({ method: 'POST', url, payload: body });

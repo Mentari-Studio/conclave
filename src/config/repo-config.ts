@@ -1,5 +1,5 @@
 /**
- * @fileoverview Declarative per-repository Conclave configuration (`conclave.yaml` / `.conclave.yaml` / `conclave.json`).
+ * @fileoverview Declarative per-repository ConclaveHub configuration (`conclavehub.yaml` / `.conclavehub.yaml` / `conclavehub.json`).
  *
  * Inspired by Orca's `orca.yaml`: allows a repository to declare shared dependency folders
  * (symlinked across parallel git worktrees), setup/teardown scripts, and a default verification
@@ -27,7 +27,7 @@ export interface RepoConfig {
   worktree: WorktreeRepoConfig;
 }
 
-const CANDIDATE_FILES = ['conclave.yaml', '.conclave.yaml', 'conclave.yml', 'conclave.json'] as const;
+const CANDIDATE_FILES = ['conclavehub.yaml', '.conclavehub.yaml', 'conclavehub.yml', 'conclavehub.json'] as const;
 const MAX_CONFIG_BYTES = 32 * 1024;
 const HOOK_TIMEOUT_MS = 60_000;
 
@@ -117,7 +117,7 @@ export function parseRepoConfigYaml(raw: string): Omit<RepoConfig, 'sourceFile'>
   return result;
 }
 
-/** Read and parse `conclave.yaml` / `.conclave.yaml` / `conclave.json` at `repoRoot`, or null if absent. */
+/** Read and parse `conclavehub.yaml` / `.conclavehub.yaml` / `conclavehub.json` at `repoRoot`, or null if absent. */
 export async function readRepoConfig(repoRoot: string): Promise<RepoConfig | null> {
   for (const name of CANDIDATE_FILES) {
     const filePath = join(repoRoot, name);
@@ -225,7 +225,7 @@ export function runWorktreeHook(
     const child = spawn('sh', ['-lc', command], {
       cwd,
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, CI: '1', CONCLAVE_WORKTREE_DIR: cwd },
+      env: { ...process.env, CI: '1', CONCLAVEHUB_WORKTREE_DIR: cwd },
     });
     let stderr = '';
     child.stderr?.on('data', (c: Buffer) => {

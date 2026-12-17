@@ -25,7 +25,7 @@ describe('remote-hosts domain', () => {
   });
 
   function configDir(): string {
-    dir = mkdtempSync(join(tmpdir(), 'conclave-remote-hosts-'));
+    dir = mkdtempSync(join(tmpdir(), 'conclavehub-remote-hosts-'));
     return dir;
   }
 
@@ -144,7 +144,7 @@ describe('remote-hosts domain', () => {
     // `commands.*` is the documented way out for a login shell the stock launch cannot run.
     it.each(modes)('accepts a %s override on a remote host and a docker host', (mode) => {
       const commands = { [mode]: 'exec my-agent' };
-      const docker = { id: 'h', label: 'H', image: 'conclave/agent:base', commands };
+      const docker = { id: 'h', label: 'H', image: 'conclavehub/agent:base', commands };
       expect(RemoteHostSchema.safeParse({ ...host, commands }).success).toBe(true);
       expect(DockerHostSchema.safeParse(docker).success).toBe(true);
     });

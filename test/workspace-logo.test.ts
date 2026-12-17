@@ -4,7 +4,7 @@ import Fastify from 'fastify';
 import { JSDOM } from 'jsdom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DelegationDeps } from '../src/agents/delegation.js';
-import { resetConclaveDbForTests } from '../src/agents/conclave-db.js';
+import { resetConclaveHubDbForTests } from '../src/agents/conclavehub-db.js';
 import { workspaceLogoPath } from '../src/agents/workspace-logo.js';
 import { WorkspaceSchema } from '../src/agents/workspace-store.js';
 import { registerAgentOrgRoutes } from '../src/web/routes/agent-org-routes.js';
@@ -16,7 +16,7 @@ const workspace = { name: 'Web team', caseName: 'web', id: 'web', createdAt: 0, 
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
-  resetConclaveDbForTests();
+  resetConclaveHubDbForTests();
 });
 
 describe('workspace logo', () => {
@@ -40,10 +40,10 @@ describe('workspace logo', () => {
     const dom = new JSDOM('<div id="logos"></div>');
     vi.stubGlobal('document', dom.window.document);
     try {
-      const { LogoPicker, workspaceIcons } = await import('../src/web/public/conclave/workspace-logo.js');
-      const { html, render } = await import('../src/web/public/conclave/vendor/htm-preact-standalone-3.1.1.js');
+      const { LogoPicker, workspaceIcons } = await import('../src/web/public/conclavehub/workspace-logo.js');
+      const { html, render } = await import('../src/web/public/conclavehub/vendor/htm-preact-standalone-3.1.1.js');
       const native = readFileSync(
-        new URL('../deploy/android/app/src/main/java/dev/conclave/WorkspaceLogo.kt', import.meta.url),
+        new URL('../deploy/android/app/src/main/java/dev/conclavehub/WorkspaceLogo.kt', import.meta.url),
         'utf8'
       );
       const root = document.getElementById('logos')!;

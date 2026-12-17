@@ -7,7 +7,7 @@ describe('empty POST: production server wiring', () => {
   let server: WebServer;
   let app: FastifyInstance;
   beforeAll(async () => {
-    server = new WebServer(0, false, true, '127.0.0.1', undefined, false, '/conclave');
+    server = new WebServer(0, false, true, '127.0.0.1', undefined, false, '/conclavehub');
     await server.start();
     app = (server as unknown as { app: FastifyInstance }).app;
   });
@@ -16,7 +16,7 @@ describe('empty POST: production server wiring', () => {
   });
 
   it('accepts empty chunked POSTs to a real API through each supported prefix', async () => {
-    for (const prefix of ['/api', '/api/v1', '/conclave/api', '/conclave/api/v1']) {
+    for (const prefix of ['/api', '/api/v1', '/conclavehub/api', '/conclavehub/api/v1']) {
       const res = await app.inject({
         method: 'POST',
         url: `${prefix}/approvals/session/nonexistent/viewed`,

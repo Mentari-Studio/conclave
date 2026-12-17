@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import { dataPath } from '../config/instance.js';
-import { getDoc, putDoc } from './conclave-db.js';
+import { getDoc, putDoc } from './conclavehub-db.js';
 import { runOrgBeforeToolPolicy } from './policy-hooks.js';
 
 export interface BeforeToolContext {
@@ -26,7 +26,7 @@ export interface BeforeToolContext {
 
 export type BeforeToolDecision = { allow: true; args?: Record<string, unknown> } | { allow: false; reason: string };
 
-export interface ConclavePlugin {
+export interface ConclaveHubPlugin {
   name: string;
   version?: string;
   onBeforeTool?: (ctx: BeforeToolContext) => Promise<BeforeToolDecision | void> | BeforeToolDecision | void;
@@ -52,7 +52,7 @@ export interface DiscoveredPlugin {
   error?: string;
 }
 
-const loadedPlugins = new Map<string, { sha256: string; plugin: ConclavePlugin }>();
+const loadedPlugins = new Map<string, { sha256: string; plugin: ConclaveHubPlugin }>();
 const PLUGIN_FILE_RE = /^[A-Za-z0-9._-]{1,100}\.mjs$/;
 
 export function pluginsDir(): string {
@@ -110,12 +110,12 @@ export async function approvePluginFile(file: string): Promise<DiscoveredPlugin>
   return { file, sha256: hash, approved: true, loaded: false };
 }
 
-async function ensurePluginsLoaded(): Promise<ConclavePlugin[]> {
+async function ensurePluginsLoaded(): Promise<ConclaveHubPlugin[]> {
   const cfg = readPluginConfig();
   if (!cfg.enabled) return [];
   const dir = pluginsDir();
   const files = (await fs.readdir(dir).catch(() => [] as string[])).filter((f) => PLUGIN_FILE_RE.test(f));
-  const active: ConclavePlugin[] = [];
+  const active: ConclaveHubPlugin[] = [];
   for (const file of files) {
     const abs = join(dir, file);
     const buf = await fs.readFile(abs).catch(() => undefined);
@@ -129,8 +129,8 @@ async function ensurePluginsLoaded(): Promise<ConclavePlugin[]> {
     }
     try {
       const mod = (await import(`${pathToFileURL(abs).href}?h=${hash.slice(0, 12)}`)) as {
-        default?: ConclavePlugin;
-        plugin?: ConclavePlugin;
+        default?: ConclaveHubPlugin;
+        plugin?: ConclaveHubPlugin;
       };
       const p = mod.default ?? mod.plugin;
       if (p && typeof p === 'object' && typeof p.name === 'string') {
@@ -147,7 +147,7 @@ async function ensurePluginsLoaded(): Promise<ConclavePlugin[]> {
 /** Runs org policy hooks first (Pro), then approved local JS plugins (`onBeforeTool`). */
 export async function runBeforeToolPipeline(
   ctx: BeforeToolContext,
-  extraPlugins: ConclavePlugin[] = []
+  extraPlugins: ConclaveHubPlugin[] = []
 ): Promise<{ allow: boolean; reason?: string; args: Record<string, unknown>; blockedBy?: string }> {
   const orgDecision = await runOrgBeforeToolPolicy(ctx);
   if (!orgDecision.allow) {

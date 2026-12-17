@@ -1,5 +1,5 @@
 /**
- * @fileoverview Conclave delegated tasks (BRAINSTORM.md P3 §2): one row per task in conclave.db, changed
+ * @fileoverview ConclaveHub delegated tasks (BRAINSTORM.md P3 §2): one row per task in conclavehub.db, changed
  * only through the pure `reduceTask()` and the store's serialized writer.
  *
  * States: queued → running → done | failed | cancelled; failed/cancelled → queued again on retry.
@@ -8,7 +8,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { AGENT_ID_PATTERN, AgentStoreError, serialized } from './agent-store.js';
-import { db } from './conclave-db.js';
+import { db } from './conclavehub-db.js';
 
 export const TASK_STATES = ['blocked', 'queued', 'running', 'review', 'done', 'failed', 'cancelled'] as const;
 export type TaskState = (typeof TASK_STATES)[number];

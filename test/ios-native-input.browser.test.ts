@@ -38,7 +38,7 @@ interface TestApp {
 interface TestWindow extends Window {
   app: TestApp;
   __sent: SentInput[];
-  ConclaveIosNativeInput: { isSupported(): boolean };
+  ConclaveHubIosNativeInput: { isSupported(): boolean };
   IosReplay: {
     typeKey(ta: HTMLTextAreaElement, text: string): void;
     kev(type: string, key: string, keyCode: number, extra?: { shiftKey?: boolean; ctrlKey?: boolean }): KeyboardEvent;
@@ -122,7 +122,7 @@ describe('iOS native input served-app wiring (#830)', () => {
     );
     expect(
       await page.evaluate(() => ({
-        supported: (window as unknown as TestWindow).ConclaveIosNativeInput.isSupported(),
+        supported: (window as unknown as TestWindow).ConclaveHubIosNativeInput.isSupported(),
         recovery: (window as unknown as TestWindow).app._keyCode229Recovery,
       }))
     ).toEqual({ supported: true, recovery: null });

@@ -81,7 +81,7 @@ export interface SpawnBridgeOptions {
    */
   statusLineCommand?: string;
   /**
-   * Add `idleCompaction: false` to the same `--settings` JSON: Conclave's prompt-cache keep-warm
+   * Add `idleCompaction: false` to the same `--settings` JSON: ConclaveHub's prompt-cache keep-warm
    * owns the idle policy for this launch. Decided (keep-warm on, exporter injected, version gate
    * passed) by TmuxManager._resolveIdleCompactionOptOut, which records it on the mux record.
    */
@@ -303,7 +303,7 @@ export function buildSpawnCommandFromRegistry(entry: CliEntry, options: SpawnBri
   // The Discord bridge's startup hint: undefined (so the flag is omitted) unless the bridge and its
   // `startupHint` setting are on. Claude-only in practice, like the settings object above.
   engineValues.appendSystemPrompt = getDiscordStartupHint();
-  // Conclave: the frozen agent snapshot, present only for a session started as an agent.
+  // ConclaveHub: the frozen agent snapshot, present only for a session started as an agent.
   engineValues.agentSnapshotFile = existingSnapshotPath(options.sessionId);
   engineValues.agentMcpConfigFile = existingMcpConfigPath(options.sessionId);
   const copilotMcp = existingCopilotMcpConfigPath(options.sessionId);
@@ -311,11 +311,17 @@ export function buildSpawnCommandFromRegistry(entry: CliEntry, options: SpawnBri
   if (engineValues.agentMcpConfigFile) {
     // Same server, as codex `--config` TOML values (JSON strings/arrays are valid TOML). Never written to disk.
     const mcp = agentMcpServer();
-    engineValues.agentMcpTomlCommand = `mcp_servers.conclave.command=${JSON.stringify(mcp.command)}`;
-    engineValues.agentMcpTomlArgs = `mcp_servers.conclave.args=${JSON.stringify(mcp.args)}`;
+    engineValues.agentMcpTomlCommand = `mcp_servers.conclavehub.command=${JSON.stringify(mcp.command)}`;
+    engineValues.agentMcpTomlArgs = `mcp_servers.conclavehub.args=${JSON.stringify(mcp.args)}`;
     // Forwarded by NAME, so the password never lands in argv.
-    const vars = ['CONCLAVE_API_URL', 'CONCLAVE_SESSION_ID', 'CONCLAVE_MUX', 'CONCLAVE_USERNAME', 'CONCLAVE_PASSWORD'];
-    engineValues.agentMcpTomlEnvVars = `mcp_servers.conclave.env_vars=${JSON.stringify(vars)}`;
+    const vars = [
+      'CONCLAVEHUB_API_URL',
+      'CONCLAVEHUB_SESSION_ID',
+      'CONCLAVEHUB_MUX',
+      'CONCLAVEHUB_USERNAME',
+      'CONCLAVEHUB_PASSWORD',
+    ];
+    engineValues.agentMcpTomlEnvVars = `mcp_servers.conclavehub.env_vars=${JSON.stringify(vars)}`;
     // JSON string escapes are valid in a TOML basic string.
     engineValues.agentStopHookToml = `hooks.Stop=[{hooks=[{type="command",command=${JSON.stringify(`sh '${stopHookScriptPath()}'`)},timeout=30}]}]`;
   }

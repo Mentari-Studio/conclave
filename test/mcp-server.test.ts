@@ -1,7 +1,7 @@
 /**
- * @fileoverview `conclave mcp` (src/mcp-server.ts): the dual-era MCP protocol core, the
+ * @fileoverview `conclavehub mcp` (src/mcp-server.ts): the dual-era MCP protocol core, the
  * seven tools against a recording fake transport, and one end-to-end run of the real
- * CLI over stdio against a local fake Conclave.
+ * CLI over stdio against a local fake ConclaveHub.
  *
  * Pinned invariants: no guessed URL (unconfigured = tools answer how to configure, list
  * still works); prompting/interrupting/deleting only sessions this server started (or
@@ -53,8 +53,8 @@ interface FakeCall extends RequestOptions {
   url: string;
 }
 
-/** A fake Conclave: a session list plus per-route answers; records every call. */
-function fakeConclave(
+/** A fake ConclaveHub: a session list plus per-route answers; records every call. */
+function fakeConclaveHub(
   rows: Array<Record<string, unknown>> = [
     { id: SELF, name: 'lead', mode: 'claude', status: 'busy' },
     { id: USERS, name: 'w1-myapp', mode: 'claude', status: 'idle' },
@@ -88,7 +88,7 @@ function fakeConclave(
   return { request, calls };
 }
 
-function runner(cfg: McpConfig, fake = fakeConclave()) {
+function runner(cfg: McpConfig, fake = fakeConclaveHub()) {
   return {
     ...fake,
     tools: createToolRunner({ config: cfg, request: fake.request, started: new Set(), clientId: 'c', now: () => 1 }),
@@ -96,7 +96,7 @@ function runner(cfg: McpConfig, fake = fakeConclave()) {
 }
 
 /** Drive the protocol core; returns every message it wrote. */
-function server(cfg: McpConfig = config(), fake = fakeConclave()) {
+function server(cfg: McpConfig = config(), fake = fakeConclaveHub()) {
   const out: Array<Record<string, unknown>> = [];
   const srv = createMcpServer({
     config: cfg,
@@ -120,7 +120,7 @@ describe('protocol: both eras', () => {
     await send({ jsonrpc: '2.0', id: 2, method: 'initialize', params: { protocolVersion: '2030-01-01' } });
     const [first, second] = out as Array<{ result: Record<string, unknown> }>;
     expect(first.result.protocolVersion).toBe('2025-06-18');
-    expect(first.result.serverInfo).toMatchObject({ name: 'conclave' });
+    expect(first.result.serverInfo).toMatchObject({ name: 'conclavehub' });
     expect(first.result.capabilities).toEqual({ tools: { listChanged: false } });
     expect(first.result.resultType).toBeUndefined();
     expect(second.result.protocolVersion).toBe('2025-11-25');
@@ -133,7 +133,7 @@ describe('protocol: both eras', () => {
     expect(result.resultType).toBe('complete');
     expect(result.supportedVersions).toEqual(['2026-07-28']);
     expect((result._meta as Record<string, unknown>)['io.modelcontextprotocol/serverInfo']).toMatchObject({
-      name: 'conclave',
+      name: 'conclavehub',
     });
   });
 
@@ -272,7 +272,7 @@ describe('protocol: both eras', () => {
 
   it('a cancelled call aborts its HTTP request and is never answered', async () => {
     let seen: AbortSignal | undefined;
-    const fake = fakeConclave(undefined, {
+    const fake = fakeConclaveHub(undefined, {
       'GET /api/v1/sessions/*': (call) =>
         new Promise((_resolve, reject) => {
           seen = call.signal;
@@ -300,7 +300,7 @@ describe('protocol: both eras', () => {
     await send({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_sessions', arguments: {} } });
     const result = (out[0] as { result: { isError: boolean; content: Array<{ text: string }> } }).result;
     expect(result.isError).toBe(true);
-    expect(result.content[0].text).toContain('CONCLAVE_API_URL');
+    expect(result.content[0].text).toContain('CONCLAVEHUB_API_URL');
   });
 
   it('a refused connection with an empty AggregateError still names the error code', async () => {
@@ -311,7 +311,7 @@ describe('protocol: both eras', () => {
     await send({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_sessions', arguments: {} } });
     const result = (out[0] as { result: { isError: boolean; content: Array<{ text: string }> } }).result;
     expect(result.isError).toBe(true);
-    expect(result.content[0].text).toContain('Cannot reach Conclave at http://127.0.0.1:9: ECONNREFUSED.');
+    expect(result.content[0].text).toContain('Cannot reach ConclaveHub at http://127.0.0.1:9: ECONNREFUSED.');
   });
 });
 
@@ -339,8 +339,8 @@ describe('tool definitions', () => {
 });
 
 describe('configuration never guesses a server', () => {
-  it('takes --url over CONCLAVE_API_URL, and neither means unconfigured', () => {
-    const env = { CONCLAVE_API_URL: 'https://127.0.0.1:3000/' };
+  it('takes --url over CONCLAVEHUB_API_URL, and neither means unconfigured', () => {
+    const env = { CONCLAVEHUB_API_URL: 'https://127.0.0.1:3000/' };
     expect(resolveMcpConfig({ version: 'x' }, env, () => ({})).apiUrl).toBe('https://127.0.0.1:3000');
     expect(resolveMcpConfig({ url: 'http://10.0.0.2:5000', version: 'x' }, env, () => ({})).apiUrl).toBe(
       'http://10.0.0.2:5000'
@@ -354,11 +354,11 @@ describe('configuration never guesses a server', () => {
     expect(cfg.urlError).toContain('not an http(s) URL');
   });
 
-  it('knows its own session only inside a Conclave pane', () => {
+  it('knows its own session only inside a ConclaveHub pane', () => {
     expect(
-      resolveMcpConfig({ version: 'x' }, { CONCLAVE_MUX: '1', CONCLAVE_SESSION_ID: SELF }, () => ({})).selfId
+      resolveMcpConfig({ version: 'x' }, { CONCLAVEHUB_MUX: '1', CONCLAVEHUB_SESSION_ID: SELF }, () => ({})).selfId
     ).toBe(SELF);
-    expect(resolveMcpConfig({ version: 'x' }, { CONCLAVE_SESSION_ID: SELF }, () => ({})).selfId).toBeUndefined();
+    expect(resolveMcpConfig({ version: 'x' }, { CONCLAVEHUB_SESSION_ID: SELF }, () => ({})).selfId).toBeUndefined();
   });
 
   it('an unconfigured tool call makes no request at all', async () => {
@@ -394,7 +394,7 @@ describe('who may be prompted, interrupted and deleted', () => {
     expect((await tools.run('send_prompt', { session_id: MINE, text: 'again' })).isError).toBe(true);
   });
 
-  it('inside Conclave, the calling session can drive its own children', async () => {
+  it('inside ConclaveHub, the calling session can drive its own children', async () => {
     const { tools } = runner(config({ selfId: SELF }));
     expect((await tools.run('send_prompt', { session_id: CHILD, text: 'go', wait: false })).isError).toBe(false);
     expect((await tools.run('send_prompt', { session_id: USERS, text: 'go', wait: false })).isError).toBe(true);
@@ -425,14 +425,14 @@ describe('the tools', () => {
     const result = await tools.run('start_session', { case: 'review-1', mode: 'claude', name: 'rev' });
     const post = calls.find((c) => c.path === '/api/v1/quick-start')!;
     expect(post.body).toEqual({ caseName: 'review-1', mode: 'claude', parentSessionId: SELF, sessionName: 'rev' });
-    expect(post.headers).toEqual({ 'X-Conclave-Agent-Origin': 'conclave-mcp' });
+    expect(post.headers).toEqual({ 'X-ConclaveHub-Agent-Origin': 'conclavehub-mcp' });
     const ready = calls.find((c) => c.path.endsWith('/wait-output'))!;
     expect(ready.query?.timeout).toBe(DEFAULT_WAIT_MS);
     expect(result.structured).toMatchObject({ session_id: MINE, ready: true });
   });
 
   it('start_session still returns the session id when only the readiness call fails', async () => {
-    const busy = fakeConclave(undefined, {
+    const busy = fakeConclaveHub(undefined, {
       'GET /api/v1/sessions/*': () => ({
         status: 429,
         json: { success: false, error: 'too many waiters', errorCode: 'WAIT_CAPACITY' },
@@ -454,7 +454,7 @@ describe('the tools', () => {
   });
 
   it('send_prompt says when "finished" is definite and when it is a quiet-screen guess', async () => {
-    const quiet = fakeConclave(undefined, {
+    const quiet = fakeConclaveHub(undefined, {
       'POST /api/v1/sessions/*': () => ok({ delivered: true, wait: { signal: 'idle', until: ['idle', 'exit'] } }),
     });
     const { tools } = runner(config({ allowAnySession: true }), quiet);
@@ -470,7 +470,7 @@ describe('the tools', () => {
   });
 
   it('send_prompt reports a still-working timeout and a dead pane distinctly', async () => {
-    const slow = fakeConclave(undefined, {
+    const slow = fakeConclaveHub(undefined, {
       'POST /api/v1/sessions/*': () => ok({ delivered: true, wait: { signal: null, timedOut: true } }),
     });
     expect(
@@ -481,7 +481,7 @@ describe('the tools', () => {
         })
       ).structured
     ).toMatchObject({ outcome: 'still_working' });
-    const dead = fakeConclave(undefined, { 'POST /api/v1/sessions/*': () => ok({ delivered: false }) });
+    const dead = fakeConclaveHub(undefined, { 'POST /api/v1/sessions/*': () => ok({ delivered: false }) });
     const result = await runner(config({ allowAnySession: true }), dead).tools.run('send_prompt', {
       session_id: USERS,
       text: 'go',
@@ -513,7 +513,7 @@ describe('the tools', () => {
 
   it('read_output strips the terminal of escape codes and keeps its tail under the cap, as text only', async () => {
     const huge = `\u001b[31mred\u001b[0m${'x'.repeat(MAX_OUTPUT_CHARS + 500)}END`;
-    const fake = fakeConclave(undefined, { 'GET /api/v1/sessions/*': () => ok({ terminalBuffer: huge }) });
+    const fake = fakeConclaveHub(undefined, { 'GET /api/v1/sessions/*': () => ok({ terminalBuffer: huge }) });
     const result = await runner(config(), fake).tools.run('read_output', { session_id: USERS, source: 'terminal' });
     const [note, body] = [
       result.text.slice(0, result.text.indexOf('\n')),
@@ -530,27 +530,27 @@ describe('the tools', () => {
 
   it('read_output tidies a pane capture: LF line ends, blank runs collapsed, no trailing blanks', async () => {
     const pane = 'one\r\ntwo   \r\n\r\n\r\n\r\nthree\r\n\r\n\r\n';
-    const fake = fakeConclave(undefined, { 'GET /api/v1/sessions/*': () => ok({ terminalBuffer: pane }) });
+    const fake = fakeConclaveHub(undefined, { 'GET /api/v1/sessions/*': () => ok({ terminalBuffer: pane }) });
     const result = await runner(config(), fake).tools.run('read_output', { session_id: USERS, source: 'terminal' });
     expect(result.text).toBe('one\ntwo\n\nthree');
   });
 
   it('read_output says what to try when there is no answer yet', async () => {
-    const fake = fakeConclave(undefined, { 'GET /api/v1/sessions/*': () => ok({ text: '' }) });
+    const fake = fakeConclaveHub(undefined, { 'GET /api/v1/sessions/*': () => ok({ text: '' }) });
     const result = await runner(config(), fake).tools.run('read_output', { session_id: USERS });
     expect(result.text).toContain('source terminal');
   });
 
   it('refuses a session id shorter than 8 characters and an ambiguous prefix', async () => {
     const twins = [{ id: 'eeeeeeee-1111-1111-1111-111111111111' }, { id: 'eeeeeeee-2222-2222-2222-222222222222' }];
-    const { tools } = runner(config(), fakeConclave(twins));
+    const { tools } = runner(config(), fakeConclaveHub(twins));
     expect((await tools.run('read_output', { session_id: 'eeee' })).text).toContain('shorter than 8');
     expect((await tools.run('read_output', { session_id: 'eeeeeeee' })).text).toContain('ambiguous');
   });
 });
 
-describe('conclave mcp over real stdio', () => {
-  it('handshakes and lists sessions from a live (fake) Conclave', async () => {
+describe('conclavehub mcp over real stdio', () => {
+  it('handshakes and lists sessions from a live (fake) ConclaveHub', async () => {
     const api = http.createServer((req, res) => {
       res.setHeader('Content-Type', 'application/json');
       if (req.url === '/api/v1/sessions') {
@@ -563,9 +563,9 @@ describe('conclave mcp over real stdio', () => {
     await new Promise<void>((resolve) => api.listen(0, '127.0.0.1', resolve));
     const port = (api.address() as AddressInfo).port;
     try {
-      const env = { ...process.env, CONCLAVE_API_URL: `http://127.0.0.1:${port}` };
-      delete env.CONCLAVE_MUX;
-      delete env.CONCLAVE_SESSION_ID;
+      const env = { ...process.env, CONCLAVEHUB_API_URL: `http://127.0.0.1:${port}` };
+      delete env.CONCLAVEHUB_MUX;
+      delete env.CONCLAVEHUB_SESSION_ID;
       const child = spawn('npx', ['tsx', 'src/index.ts', 'mcp'], { cwd: process.cwd(), env });
       let stdout = '';
       let stderr = '';
@@ -616,7 +616,7 @@ describe('the MCP registry manifest (config/mcp-registry/server.json)', () => {
       packageArguments: [{ type: 'positional', value: 'mcp' }],
     });
     const env = Object.fromEntries(npm.environmentVariables.map((v: { name: string }) => [v.name, v]));
-    expect(env.CONCLAVE_API_URL.isRequired).toBe(true);
-    expect(env.CONCLAVE_PASSWORD.isSecret).toBe(true);
+    expect(env.CONCLAVEHUB_API_URL.isRequired).toBe(true);
+    expect(env.CONCLAVEHUB_PASSWORD.isSecret).toBe(true);
   });
 });

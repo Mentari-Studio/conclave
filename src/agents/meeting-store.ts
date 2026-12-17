@@ -1,6 +1,6 @@
 /**
- * @fileoverview Conclave meetings (BRAINSTORM D, L step 6): the stored meeting and the pure turn rules.
- * One row per meeting in conclave.db, written through the shared serialized writer. The coordinator (web/meeting-service.ts) owns timers and delivery.
+ * @fileoverview ConclaveHub meetings (BRAINSTORM D, L step 6): the stored meeting and the pure turn rules.
+ * One row per meeting in conclavehub.db, written through the shared serialized writer. The coordinator (web/meeting-service.ts) owns timers and delivery.
  *
  * Turn order per mode: standup = one round robin; brainstorm = round 1 all at once, then round
  * robin; review / research / debate = round robin with the moderator closing each round; planning =
@@ -12,7 +12,7 @@
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { AGENT_ID_PATTERN, AgentStoreError, serialized } from './agent-store.js';
-import { db } from './conclave-db.js';
+import { db } from './conclavehub-db.js';
 import { WORKSPACE_ID_PATTERN } from './workspace-store.js';
 
 export const MEETING_MODES = ['standup', 'brainstorm', 'debate', 'review', 'research', 'planning', 'free'] as const;

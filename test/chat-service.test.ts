@@ -1,4 +1,4 @@
-/** Conclave chat delivery: who gets a message, one session + queue per agent, and #agent-chat threads. */
+/** ConclaveHub chat delivery: who gets a message, one session + queue per agent, and #agent-chat threads. */
 import { describe, it, expect, beforeEach } from 'vitest';
 import fs from 'node:fs/promises';
 import { dataPath } from '../src/config/instance.js';
@@ -13,7 +13,7 @@ import {
   type ChatDeps,
 } from '../src/web/chat-service.js';
 import type { Task } from '../src/agents/task-store.js';
-import { resetConclaveDbForTests } from '../src/agents/conclave-db.js';
+import { resetConclaveHubDbForTests } from '../src/agents/conclavehub-db.js';
 
 const boss = { kind: 'human' as const, id: 'boss', name: 'Boss' };
 let ws: Workspace;
@@ -28,7 +28,7 @@ function service(over: Partial<ChatDeps> = {}) {
     start: async (_ws, agent, prompt) => {
       if (failStart) throw new Error('no quota');
       const id = `s-${agent.id}-${++n}`;
-      log.push(`start ${id} ${prompt.includes('[Conclave]') ? 'prompt' : '?'}`);
+      log.push(`start ${id} ${prompt.includes('[ConclaveHub]') ? 'prompt' : '?'}`);
       return id;
     },
     send: async (id, prompt) => void log.push(`send ${id} ${prompt.split('\n')[0].slice(0, 40)}`),
@@ -49,7 +49,7 @@ const settle = () => new Promise((r) => setTimeout(r, 30));
 
 beforeEach(async () => {
   await fs.rm(agentsRoot(), { recursive: true, force: true });
-  resetConclaveDbForTests();
+  resetConclaveHubDbForTests();
   for (const [id, name] of [
     ['mira', 'Mira'],
     ['coder', 'Coder'],
@@ -214,8 +214,8 @@ describe('sessions and queue', () => {
     await chat.postHuman(ws, { channel: 'dm-coder', text: 'three' }, boss);
     await settle();
     expect(log.slice(1)).toEqual([
-      `send ${id} [Conclave] New message for you in worksp`,
-      `send ${id} [Conclave] New message for you in worksp`,
+      `send ${id} [ConclaveHub] New message for you in wor`,
+      `send ${id} [ConclaveHub] New message for you in wor`,
     ]);
     expect(chat.sessionOf(ws.id, 'coder')).toBe(id);
   });
@@ -351,7 +351,7 @@ describe('talking in a task thread', () => {
       { channel: 'agent-chat', thread: root.id, text: 'Sip, cek mobile juga' }
     );
     await settle();
-    expect(log).toContain('send w-coder [Conclave] Mira replied in the thread of');
+    expect(log).toContain('send w-coder [ConclaveHub] Mira replied in the thread');
     expect((await readChannel(ws.id, 'agent-chat')).messages[0].task?.waiting).toBe(1);
     await chat.postAgent(
       ws,
@@ -368,7 +368,7 @@ describe('talking in a task thread', () => {
     const m = await chat.postHuman(ws, { channel: 'general', text: '@coder ide baru: dark mode' }, boss);
     await settle();
     expect(m.to).toEqual(['coder']);
-    expect(log).toEqual(['send w-coder [Conclave] While you work on task "Fix l']);
+    expect(log).toEqual(['send w-coder [ConclaveHub] While you work on task "Fi']);
     const { applyTaskEvent } = await import('../src/agents/task-store.js');
     const done = await applyTaskEvent(t.id, {
       type: 'result',

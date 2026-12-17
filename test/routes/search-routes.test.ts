@@ -218,7 +218,7 @@ describe('GET /api/search: past sessions (history index)', () => {
 
   afterEach(() => {
     resetHistorySessionIndex();
-    delete process.env.CONCLAVE_MULTIUSER;
+    delete process.env.CONCLAVEHUB_MULTIUSER;
   });
 
   it('matches a past session by folder name with no live session at all', async () => {

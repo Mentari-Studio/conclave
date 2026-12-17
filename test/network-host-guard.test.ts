@@ -22,13 +22,13 @@ describe('defaultWebHost', () => {
     [undefined, '0', '127.0.0.1'],
     [true, '0', '0.0.0.0'],
     [false, undefined, '127.0.0.1'],
-  ])('flag %s, CONCLAVE_MULTIUSER %s binds %s', (flag, env, host) => {
-    const old = process.env.CONCLAVE_MULTIUSER;
-    if (env === undefined) delete process.env.CONCLAVE_MULTIUSER;
-    else process.env.CONCLAVE_MULTIUSER = env;
+  ])('flag %s, CONCLAVEHUB_MULTIUSER %s binds %s', (flag, env, host) => {
+    const old = process.env.CONCLAVEHUB_MULTIUSER;
+    if (env === undefined) delete process.env.CONCLAVEHUB_MULTIUSER;
+    else process.env.CONCLAVEHUB_MULTIUSER = env;
     expect(defaultWebHost(flag)).toBe(host);
-    if (old === undefined) delete process.env.CONCLAVE_MULTIUSER;
-    else process.env.CONCLAVE_MULTIUSER = old;
+    if (old === undefined) delete process.env.CONCLAVEHUB_MULTIUSER;
+    else process.env.CONCLAVEHUB_MULTIUSER = old;
   });
 });
 
@@ -102,16 +102,16 @@ describe('isAllowedRequestHost — anti-DNS-rebinding', () => {
     expect(isAllowedRequestHost('cool-name.trycloudflare.com', policy)).toBe(true);
   });
 
-  it('honors CONCLAVE_ALLOWED_HOSTS exact and .suffix entries', () => {
+  it('honors CONCLAVEHUB_ALLOWED_HOSTS exact and .suffix entries', () => {
     const policy: HostPolicy = {
       bindHost: '127.0.0.1',
-      allowedHosts: ['conclave.example.com', '.corp.internal'],
+      allowedHosts: ['conclavehub.example.com', '.corp.internal'],
       tunnelHost: null,
     };
-    expect(isAllowedRequestHost('conclave.example.com', policy)).toBe(true);
+    expect(isAllowedRequestHost('conclavehub.example.com', policy)).toBe(true);
     expect(isAllowedRequestHost('host1.corp.internal', policy)).toBe(true);
     expect(isAllowedRequestHost('corp.internal', policy)).toBe(true);
-    expect(isAllowedRequestHost('conclave.example.com.evil.com', policy)).toBe(false);
+    expect(isAllowedRequestHost('conclavehub.example.com.evil.com', policy)).toBe(false);
   });
 });
 
@@ -142,15 +142,15 @@ describe('isAllowedRequestOrigin — cross-site (CSRF) guard', () => {
 });
 
 describe('buildHostPolicy', () => {
-  it('parses CONCLAVE_ALLOWED_HOSTS from env', () => {
-    const prev = process.env.CONCLAVE_ALLOWED_HOSTS;
-    process.env.CONCLAVE_ALLOWED_HOSTS = ' Foo.Example , .bar.internal ,';
+  it('parses CONCLAVEHUB_ALLOWED_HOSTS from env', () => {
+    const prev = process.env.CONCLAVEHUB_ALLOWED_HOSTS;
+    process.env.CONCLAVEHUB_ALLOWED_HOSTS = ' Foo.Example , .bar.internal ,';
     try {
       const p = buildHostPolicy('127.0.0.1', null);
       expect(p.allowedHosts).toEqual(['foo.example', '.bar.internal']);
     } finally {
-      if (prev === undefined) delete process.env.CONCLAVE_ALLOWED_HOSTS;
-      else process.env.CONCLAVE_ALLOWED_HOSTS = prev;
+      if (prev === undefined) delete process.env.CONCLAVEHUB_ALLOWED_HOSTS;
+      else process.env.CONCLAVEHUB_ALLOWED_HOSTS = prev;
     }
   });
 

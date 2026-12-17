@@ -5,7 +5,7 @@
  *
  * Split in three, so the parts that matter are testable without a network:
  *   - pure: `webhookUrlProblem`, `maskWebhookUrl`, `shouldSendWebhook`, `buildWebhookRequest`
- *   - store: `~/.conclave/webhook.json`, written 0600 via tmp+rename (the URL is a bearer secret:
+ *   - store: `~/.conclavehub/webhook.json`, written 0600 via tmp+rename (the URL is a bearer secret:
  *     anyone holding a Slack/Discord webhook URL can post as it)
  *   - IO: `sendWebhook` (injected fetch) and `WebhookNotifier` (dedupe, in-flight cap, last result)
  *
@@ -55,7 +55,7 @@ export interface WebhookMessage {
   urgency: WebhookUrgency;
   sessionId?: string;
   sessionName?: string;
-  /** The Conclave instance's window title, so several machines are told apart. */
+  /** The ConclaveHub instance's window title, so several machines are told apart. */
   host?: string;
 }
 
@@ -220,7 +220,7 @@ export type WebhookFetch = (target: URL, init: RequestInit) => Promise<Response>
 
 /**
  * What went wrong, without the URL: blocked / timed out / refused / an HTTP status. An egress
- * refusal is recognised by its `CONCLAVE_EGRESS_BLOCKED` code anywhere in the cause chain (undici
+ * refusal is recognised by its `CONCLAVEHUB_EGRESS_BLOCKED` code anywhere in the cause chain (undici
  * wraps the lookup's error as `TypeError('fetch failed', { cause })`), never by message text.
  */
 function describeError(err: unknown): string {
@@ -307,7 +307,7 @@ export class WebhookNotifier {
       cfg,
       {
         event: 'webhook:test',
-        title: 'Conclave test notification',
+        title: 'ConclaveHub test notification',
         body: 'If you can read this, webhook notifications are working.',
         urgency: 'info',
         host,

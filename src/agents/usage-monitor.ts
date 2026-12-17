@@ -1,22 +1,22 @@
 /**
- * @fileoverview Conclave usage monitor (BRAINSTORM.md P3 §7b, human decision 2026-11-29): reads every
+ * @fileoverview ConclaveHub usage monitor (BRAINSTORM.md P3 §7b, human decision 2026-11-29): reads every
  * quota source every 10 minutes, so the auto-router knows what is left BEFORE a limit is hit, and benches
  * a source when a worker hits one anyway.
  *
  * A source is a CLI id (subscription CLIs) or a custom-endpoint id (OpenRouter free models, a local model).
  * Readers:
- * - claude / codex / copilot: Conclave's own plan-usage feed (statusline, rateLimits poll, Copilot quota);
+ * - claude / codex / copilot: ConclaveHub's own plan-usage feed (statusline, rateLimits poll, Copilot quota);
  * - antigravity / cursor (no API): a short probe session typing `/usage`, its screen parsed for "N% used|left";
  * - an OpenRouter endpoint: GET https://openrouter.ai/api/v1/key (`free_model_daily_requests`), with the
  *   endpoint's own key, sent only to openrouter.ai;
  * - any other endpoint: reachable or not (a local model has no quota, only uptime).
- * Config and bench live in conclave.db (kind `quota`): `{ minRemainingPct, sources: { id: { minRemainingPct } },
+ * Config and bench live in conclavehub.db (kind `quota`): `{ minRemainingPct, sources: { id: { minRemainingPct } },
  * bench: { id: { until, reason } } }`.
  */
 import { z } from 'zod';
 import { withV1Suffix } from '../custom-model-injection.js';
 import { serialized } from './agent-store.js';
-import { getDoc, putDoc } from './conclave-db.js';
+import { getDoc, putDoc } from './conclavehub-db.js';
 import { findFreeProviderByUrl } from './free-providers.js';
 import { BACKOFF_MAX_LEVEL, backoffMs } from './limit-rules.js';
 
@@ -221,7 +221,7 @@ export function parseClaudeOAuthUsage(
   });
 }
 
-/** Pure: readings from Conclave's plan-usage snapshot (claude top level, `codex`, `copilot`). */
+/** Pure: readings from ConclaveHub's plan-usage snapshot (claude top level, `codex`, `copilot`). */
 export function readingsFromPlanUsage(latest: Record<string, unknown> | null, now: number): UsageReading[] {
   if (!latest) return [];
   const out: UsageReading[] = [];

@@ -33,7 +33,7 @@ const IDS = ['s-a', 's-b', 's-c'];
 
 beforeEach(() => {
   resetGridHarness();
-  windowStub.__conclaveCliCatalog = [
+  windowStub.__conclavehubCliCatalog = [
     { id: 'claude', label: 'Claude Code' },
     { id: 'deepseek', label: 'DeepSeek' },
   ];

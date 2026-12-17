@@ -28,9 +28,9 @@ function harness(caseData: Record<string, unknown>, extra: { mode?: string } = {
   const requests: Array<{ url: string; body?: any }> = [];
   const events: string[] = [];
   let counter = 0;
-  const ConclaveApp = function ConclaveApp(this: any) {};
+  const ConclaveHubApp = function ConclaveHubApp(this: any) {};
   const context = vm.createContext({
-    ConclaveApp,
+    ConclaveHubApp,
     localStorage: { getItem: () => null, setItem: () => {} },
     document: { getElementById: (id: string) => elements[id] ?? null },
     fetch: async (url: string, init?: { body?: string }) => {
@@ -62,7 +62,7 @@ function harness(caseData: Record<string, unknown>, extra: { mode?: string } = {
       filename: file,
     });
   }
-  const app = new (ConclaveApp as any)();
+  const app = new (ConclaveHubApp as any)();
   app._runMinLockMs = 0;
   app._runMode = extra.mode ?? 'claude';
   app.terminal = { clear: () => {}, writeln: () => {}, focus: () => {}, cols: 80, rows: 24 };

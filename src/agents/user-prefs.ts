@@ -2,10 +2,10 @@
  * @fileoverview Per-user chat preferences that follow the user across devices (2026-12-02, Mattermost
  * parity C8): the user's status (online / away / do not disturb / offline, with an optional end time) and
  * custom status (emoji + text, optional clear time), and the order of the workspace rail. One doc per
- * username in conclave.db. Also the server-wide announcement banner (one doc, set by an admin).
+ * username in conclavehub.db. Also the server-wide announcement banner (one doc, set by an admin).
  */
 import { z } from 'zod';
-import { getDoc, putDoc } from './conclave-db.js';
+import { getDoc, putDoc } from './conclavehub-db.js';
 
 export const USER_STATES = ['online', 'away', 'dnd', 'offline'] as const;
 

@@ -332,7 +332,7 @@ describe('xterm key handlers swallow a chord that applies', () => {
     const windowStub: Record<string, unknown> = {
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
-      ConclaveBase: { base: '' },
+      ConclaveHubBase: { base: '' },
       innerWidth: 2400,
     };
     const context = vm.createContext({
@@ -359,7 +359,7 @@ describe('xterm key handlers swallow a chord that applies', () => {
         },
       },
       fetch: fetchMock,
-      location: { protocol: 'http:', host: 'conclave.test' },
+      location: { protocol: 'http:', host: 'conclavehub.test' },
       document: { addEventListener: vi.fn(), documentElement: { dataset: {} } },
       localStorage: { getItem: vi.fn(), setItem: vi.fn(), removeItem: vi.fn() },
       window: windowStub,
@@ -367,10 +367,10 @@ describe('xterm key handlers swallow a chord that applies', () => {
     });
     vm.runInContext(
       `${read('constants.js')}\n${read('app.js')}\n${read('terminal-ui.js')}\n${read('terminal-tile.js')}\n` +
-        `${read('terminal-split.js')}\n${read('tile-grid.js')}\nglobalThis.__ConclaveApp = ConclaveApp;`,
+        `${read('terminal-split.js')}\n${read('tile-grid.js')}\nglobalThis.__ConclaveHubApp = ConclaveHubApp;`,
       context
     );
-    const App = (context as unknown as { __ConclaveApp: { prototype: object } }).__ConclaveApp;
+    const App = (context as unknown as { __ConclaveHubApp: { prototype: object } }).__ConclaveHubApp;
     const TerminalTile = windowStub.TerminalTile as new (
       id: string,
       mount: unknown,

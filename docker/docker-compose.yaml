@@ -1,53 +1,53 @@
-name: conclave
+name: conclavehub
 
 services:
-  conclave:
+  conclavehub:
     build:
       context: ..
       dockerfile: docker/server.Dockerfile
       args:
-        CONCLAVE_RUNTIME_USER: ${CONCLAVE_RUNTIME_USER}
+        CONCLAVEHUB_RUNTIME_USER: ${CONCLAVEHUB_RUNTIME_USER}
         GIT_USER_EMAIL: ${GIT_USER_EMAIL:-}
         GIT_USER_NAME: ${GIT_USER_NAME:-}
         PGID: ${PGID:-1000}
         PUID: ${PUID:-1000}
-    image: ${CONCLAVE_IMAGE}
+    image: ${CONCLAVEHUB_IMAGE}
     init: true
     restart: unless-stopped
     ports:
-      - "${CONCLAVE_PORT}:${CONCLAVE_PORT}"
+      - "${CONCLAVEHUB_PORT}:${CONCLAVEHUB_PORT}"
     environment:
       # Tells the self-updater to restart by exiting (the restart policy below
       # relaunches it) rather than by looking for an init system that is not
       # here. Also set in the image; repeated so a container started without the
       # image default still self-identifies.
-      CONCLAVE_IN_CONTAINER: "1"
+      CONCLAVEHUB_IN_CONTAINER: "1"
       # This file sets `restart: unless-stopped` below, so the updater may restart
       # the server by EXITING. Declared here and only here, never in the image: a
       # container started by plain `docker run` has no restart policy unless the
       # operator gave it one, and there the updater asks the daemon instead and
       # stages the update for a manual restart when it cannot get an answer.
-      CONCLAVE_RESTART_BY_EXIT: "1"
-      CONCLAVE_DOCKER_BRIDGE_HOOKS: ${CONCLAVE_DOCKER_BRIDGE_HOOKS}
+      CONCLAVEHUB_RESTART_BY_EXIT: "1"
+      CONCLAVEHUB_DOCKER_BRIDGE_HOOKS: ${CONCLAVEHUB_DOCKER_BRIDGE_HOOKS}
       # Host-side equivalent of the runtime user's HOME. Docker case seed,
       # credential and hook mounts are translated into the daemon namespace.
-      CONCLAVE_DOCKER_HOST_HOME: ${CONCLAVE_APPDATA_PATH}
-      CONCLAVE_DOCKER_DISABLE_SWAP_LIMIT: ${CONCLAVE_DOCKER_DISABLE_SWAP_LIMIT}
-      CONCLAVE_CASES_PATH: ${CONCLAVE_CASES_PATH}
-      # Passed through only so Conclave can use the same identity when it builds
+      CONCLAVEHUB_DOCKER_HOST_HOME: ${CONCLAVEHUB_APPDATA_PATH}
+      CONCLAVEHUB_DOCKER_DISABLE_SWAP_LIMIT: ${CONCLAVEHUB_DOCKER_DISABLE_SWAP_LIMIT}
+      CONCLAVEHUB_CASES_PATH: ${CONCLAVEHUB_CASES_PATH}
+      # Passed through only so ConclaveHub can use the same identity when it builds
       # the Docker-case agent image.
-      CONCLAVE_AGENT_IMAGE_GIT_USER_EMAIL: ${GIT_USER_EMAIL:-}
-      CONCLAVE_AGENT_IMAGE_GIT_USER_NAME: ${GIT_USER_NAME:-}
+      CONCLAVEHUB_AGENT_IMAGE_GIT_USER_EMAIL: ${GIT_USER_EMAIL:-}
+      CONCLAVEHUB_AGENT_IMAGE_GIT_USER_NAME: ${GIT_USER_NAME:-}
       # Extra Host-header allowlist entries for a reverse-proxied deployment
       # (docker/README.md, "Reverse-proxy host allowlist"). Optional, so it
       # defaults to empty rather than requiring a line in every .env.
-      CONCLAVE_ALLOWED_HOSTS: ${CONCLAVE_ALLOWED_HOSTS:-}
-      CONCLAVE_HOST: ${CONCLAVE_HOST}
-      CONCLAVE_IDLE_SESSION_TTL_MIN: ${CONCLAVE_IDLE_SESSION_TTL_MIN:-30}
-      CONCLAVE_MAX_SESSIONS: ${CONCLAVE_MAX_SESSIONS:-20}
-      CONCLAVE_PASSWORD: ${CONCLAVE_PASSWORD}
-      CONCLAVE_PORT: ${CONCLAVE_PORT}
-      CONCLAVE_USERNAME: ${CONCLAVE_USERNAME}
+      CONCLAVEHUB_ALLOWED_HOSTS: ${CONCLAVEHUB_ALLOWED_HOSTS:-}
+      CONCLAVEHUB_HOST: ${CONCLAVEHUB_HOST}
+      CONCLAVEHUB_IDLE_SESSION_TTL_MIN: ${CONCLAVEHUB_IDLE_SESSION_TTL_MIN:-30}
+      CONCLAVEHUB_MAX_SESSIONS: ${CONCLAVEHUB_MAX_SESSIONS:-20}
+      CONCLAVEHUB_PASSWORD: ${CONCLAVEHUB_PASSWORD}
+      CONCLAVEHUB_PORT: ${CONCLAVEHUB_PORT}
+      CONCLAVEHUB_USERNAME: ${CONCLAVEHUB_USERNAME}
       GEMINI_API_KEY: ${GEMINI_API_KEY}
       PGID: ${PGID:-1000}
       PUID: ${PUID:-1000}
@@ -59,14 +59,14 @@ services:
       # Application data and CLI credentials persist on the configured host
       # path, rather than in a Docker-managed volume.
       - type: bind
-        source: ${CONCLAVE_APPDATA_PATH}
-        target: /home/${CONCLAVE_RUNTIME_USER}
+        source: ${CONCLAVEHUB_APPDATA_PATH}
+        target: /home/${CONCLAVEHUB_RUNTIME_USER}
       # Docker cases are sibling containers on the host daemon. Their workspace
-      # must be visible to Conclave at the same absolute path used by that daemon.
+      # must be visible to ConclaveHub at the same absolute path used by that daemon.
       - type: bind
-        source: ${CONCLAVE_CASES_PATH}
-        target: ${CONCLAVE_CASES_PATH}
-      # Conclave uses the host daemon to create isolated Docker cases. This is
+        source: ${CONCLAVEHUB_CASES_PATH}
+        target: ${CONCLAVEHUB_CASES_PATH}
+      # ConclaveHub uses the host daemon to create isolated Docker cases. This is
       # Docker-outside-of-Docker, not Docker-in-Docker.
       - type: bind
         source: ${DOCKER_SOCKET}
@@ -79,26 +79,26 @@ services:
       # silently discarded by the next `up`. See docs/docker-self-update.md.
       # Defaults to `..` — the build context above — which Compose resolves
       # against the project directory, so plain `docker compose up` works with
-      # no extra configuration. Set CONCLAVE_REPO_PATH only to point elsewhere.
+      # no extra configuration. Set CONCLAVEHUB_REPO_PATH only to point elsewhere.
       - type: bind
-        source: ${CONCLAVE_REPO_PATH:-..}
-        target: /opt/conclave
+        source: ${CONCLAVEHUB_REPO_PATH:-..}
+        target: /opt/conclavehub
       # Build artefacts live in named volumes layered OVER the repo bind mount,
       # so `npm install` and `npm run build` inside the container never write
       # into the host checkout. That keeps container-compiled native modules
       # (node-pty is built from source here) out of a checkout that may also be
-      # used to run Conclave natively, and keeps `git status` clean. Docker seeds
+      # used to run ConclaveHub natively, and keeps `git status` clean. Docker seeds
       # an EMPTY named volume from the image, so the first start inherits the
       # image's already-built node_modules and dist rather than paying for a
       # bootstrap build.
       - type: volume
-        source: conclave-node-modules
-        target: /opt/conclave/node_modules
+        source: conclavehub-node-modules
+        target: /opt/conclavehub/node_modules
       - type: volume
-        source: conclave-dist
-        target: /opt/conclave/dist
-    mem_limit: ${CONCLAVE_MEM_LIMIT:-4g}
-    cpus: ${CONCLAVE_CPUS:-2.0}
+        source: conclavehub-dist
+        target: /opt/conclavehub/dist
+    mem_limit: ${CONCLAVEHUB_MEM_LIMIT:-4g}
+    cpus: ${CONCLAVEHUB_CPUS:-2.0}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     security_opt:
@@ -126,7 +126,7 @@ services:
       test:
         - CMD-SHELL
         - >-
-          node -e "fetch('http://127.0.0.1:${CONCLAVE_PORT}/api/status').then((response) => process.exit(response.status < 500 ? 0 : 1)).catch(() => process.exit(1))"
+          node -e "fetch('http://127.0.0.1:${CONCLAVEHUB_PORT}/api/status').then((response) => process.exit(response.status < 500 ? 0 : 1)).catch(() => process.exit(1))"
       interval: 30s
       timeout: 5s
       retries: 3
@@ -138,5 +138,5 @@ volumes:
   # `up`, and they are seeded from the image on first use. Removing them (or
   # `docker compose down -v`) is the supported reset: the next start rebuilds
   # from the image.
-  conclave-node-modules:
-  conclave-dist:
+  conclavehub-node-modules:
+  conclavehub-dist:

@@ -12,7 +12,7 @@ import { getMemoryProvider, setMemoryProvider } from '../src/agents/memory-provi
 import { createRouteTestHarness } from './routes/_route-test-utils.js';
 import { registerAgentRoutes } from '../src/web/routes/agent-routes.js';
 import { registerAgentKnowledgeRoutes } from '../src/web/routes/agent-knowledge-routes.js';
-import { db } from '../src/agents/conclave-db.js';
+import { db } from '../src/agents/conclavehub-db.js';
 
 const w = { writer: 'human' as const, autoApprove: true };
 
@@ -152,7 +152,7 @@ describe('backup and seed', () => {
       await expect(restoreAgents({ version: 1, createdAt: 0, files: { [bad]: 'x' } })).rejects.toThrow(/Invalid/);
 
     const { app } = await createRouteTestHarness((a, ctx) => registerAgentRoutes(a, ctx));
-    const h = { 'x-conclave-parent-session': 'sess-x' };
+    const h = { 'x-conclavehub-parent-session': 'sess-x' };
     expect((await app.inject({ method: 'GET', url: '/api/agents/backup', headers: h })).statusCode).toBe(403);
     expect(
       (await app.inject({ method: 'POST', url: '/api/agents/bk/seed', headers: h, payload: { path: '/tmp' } }))

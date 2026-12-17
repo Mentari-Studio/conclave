@@ -12,12 +12,12 @@ import { WebServer } from '../src/web/server.js';
 describe('server-restart', () => {
   beforeEach(() => {
     resetRestartStateForTests();
-    delete process.env.CONCLAVE_DISABLE_WEB_RESTART;
+    delete process.env.CONCLAVEHUB_DISABLE_WEB_RESTART;
   });
 
   afterEach(() => {
     resetRestartStateForTests();
-    delete process.env.CONCLAVE_DISABLE_WEB_RESTART;
+    delete process.env.CONCLAVEHUB_DISABLE_WEB_RESTART;
   });
 
   it('strips -d and --daemon flags before detached respawn', () => {
@@ -95,11 +95,11 @@ describe('server-restart', () => {
   it('produces valid JavaScript for the detached respawn helper script', () => {
     const script = buildRespawnHelperScript();
     expect(() => new Function(script)).not.toThrow();
-    expect(script).toContain('CONCLAVE_RESPAWN_CFG');
+    expect(script).toContain('CONCLAVEHUB_RESPAWN_CFG');
     expect(script).toContain('detached: true');
   });
 
-  it('honors CONCLAVE_DISABLE_WEB_RESTART=1 and dryRun mode', () => {
+  it('honors CONCLAVEHUB_DISABLE_WEB_RESTART=1 and dryRun mode', () => {
     const dry = triggerServerRestart(async () => {}, { dryRun: true, supervisorOverride: 'none' });
     expect(dry.ok).toBe(true);
     if (dry.ok) {
@@ -107,7 +107,7 @@ describe('server-restart', () => {
       expect(dry.plan.strategy).toBe('detached-respawn');
     }
 
-    process.env.CONCLAVE_DISABLE_WEB_RESTART = '1';
+    process.env.CONCLAVEHUB_DISABLE_WEB_RESTART = '1';
     const disabled = triggerServerRestart(async () => {}, { dryRun: true, supervisorOverride: 'none' });
     expect(disabled.ok).toBe(false);
     if (!disabled.ok) {
@@ -142,7 +142,7 @@ describe('server-restart', () => {
       expect(restartBody.data.dryRun).toBe(true);
       expect(restartBody.data.pid).toBe(process.pid);
 
-      process.env.CONCLAVE_DISABLE_WEB_RESTART = '1';
+      process.env.CONCLAVEHUB_DISABLE_WEB_RESTART = '1';
       const blockedRes = await fetch(`${base}/api/system/restart`, { method: 'POST' });
       expect(blockedRes.status).toBe(403);
     } finally {

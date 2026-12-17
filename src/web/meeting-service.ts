@@ -1,5 +1,5 @@
 /**
- * @fileoverview Conclave meeting coordinator (BRAINSTORM D, L step 6). Drives a stored meeting
+ * @fileoverview ConclaveHub meeting coordinator (BRAINSTORM D, L step 6). Drives a stored meeting
  * (agents/meeting-store.ts) turn by turn:
  *
  * - a turn is a short prompt typed into the agent's own chat session in the workspace (the chat
@@ -115,7 +115,7 @@ export function createMeetingService(deps: MeetingDeps) {
     const others = (await Promise.all(m.participants.filter((p) => p !== agentId).map(nameOf))).join(', ');
     const note = m.notes[agentId];
     return [
-      `[Conclave meeting] ${closing ? 'The meeting is closing.' : `Your turn, round ${m.round} of ${m.limits.maxRounds}.`}`,
+      `[ConclaveHub meeting] ${closing ? 'The meeting is closing.' : `Your turn, round ${m.round} of ${m.limits.maxRounds}.`}`,
       `Topic: ${m.topic}`,
       `Mode: ${m.mode}. With: ${others || 'nobody else'}.${mod ? ' You moderate this meeting.' : ''}`,
       ...(m.summary ? ['', 'Summary so far:', m.summary] : []),

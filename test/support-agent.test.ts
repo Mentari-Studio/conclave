@@ -112,7 +112,7 @@ describe('support agent', () => {
   });
 
   it('goesLive', () => {
-    expect(goesLive(['src/web/public/conclave/app.js'])).toBe('reload');
+    expect(goesLive(['src/web/public/conclavehub/app.js'])).toBe('reload');
     expect(goesLive(['src/web/public/x.js', 'src/a.ts'])).toBe('restart');
   });
 });

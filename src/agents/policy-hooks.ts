@@ -1,7 +1,7 @@
 /**
- * @fileoverview Org-enforced DLP & compliance pre-tool policy hooks stub (Conclave Pro feature).
+ * @fileoverview Org-enforced DLP & compliance pre-tool policy hooks stub (ConclaveHub Pro feature).
  *
- * Full admin-locked pre-tool policy enforcement lives in `conclave-pro/src/agents/policy-hooks.ts`.
+ * Full admin-locked pre-tool policy enforcement lives in `conclavehub-pro/src/agents/policy-hooks.ts`.
  */
 import { AgentStoreError } from './agent-store.js';
 
@@ -21,7 +21,7 @@ export interface OrgPolicyDecision {
   policyName?: string;
 }
 
-const proRequired = () => new AgentStoreError('Organization policy hooks require Conclave Pro', 'forbidden');
+const proRequired = () => new AgentStoreError('Organization policy hooks require ConclaveHub Pro', 'forbidden');
 
 export async function runOrgBeforeToolPolicy(_ctx: {
   tool: string;

@@ -84,7 +84,7 @@ function loadPanel() {
     console: { ...console, error: vi.fn() },
     setTimeout,
     clearTimeout,
-    ConclaveBase: { url: (path: string) => path },
+    ConclaveHubBase: { url: (path: string) => path },
     escapeHtml: (value: unknown) =>
       String(value)
         .replaceAll('&', '&amp;')
@@ -93,9 +93,9 @@ function loadPanel() {
         .replaceAll('"', '&quot;')
         .replaceAll("'", '&#039;'),
   });
-  vm.runInContext('class ConclaveApp {}', context);
+  vm.runInContext('class ConclaveHubApp {}', context);
   vm.runInContext(PANELS, context, { filename: 'panels-ui.js' });
-  const app = vm.runInContext('new ConclaveApp()', context) as Record<string, any>;
+  const app = vm.runInContext('new ConclaveHubApp()', context) as Record<string, any>;
   const document = dom.window.document;
   app.$ = (id: string) => document.getElementById(id);
   app.activeSessionId = 'sess-A';

@@ -1,20 +1,20 @@
 {
-  "name": "conclave",
+  "name": "conclavehub",
   "version": "1.52.0",
   "description": "Self-hosted mission control for AI coding agents: run Claude Code, Codex, OpenCode, Gemini, DeepSeek, Grok and more 24/7 in tmux, from any device.",
-  "mcpName": "io.github.Mentari-Studio/conclave",
+  "mcpName": "io.github.Mentari-Studio/conclavehub",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "bin": {
-    "conclave": "./dist/index.js"
+    "conclavehub": "./dist/index.js"
   },
   "scripts": {
     "postinstall": "node scripts/postinstall.js",
     "build": "node scripts/build.mjs",
     "build:gesture": "node scripts/build-gesture-bundle.mjs",
     "generate:cli-catalog": "tsx scripts/generate-cli-catalog.mts",
-    "start": "NODE_COMPILE_CACHE=${HOME}/.conclave/compile-cache node dist/index.js",
+    "start": "NODE_COMPILE_CACHE=${HOME}/.conclavehub/compile-cache node dist/index.js",
     "setup": "node scripts/setup.mjs",
     "dev": "tsx src/index.ts web",
     "web": "node dist/index.js web",
@@ -45,7 +45,7 @@
     "changeset": "changeset",
     "version-packages": "changeset version && node scripts/generate-whats-new.mjs && prettier --write src/web/public/whats-new.json && node scripts/sync-plugin.mjs && npm install --package-lock-only && node scripts/check-lockfile-sync.mjs",
     "check:lockfile": "node scripts/check-lockfile-sync.mjs",
-    "check:plugin": "node scripts/sync-plugin.mjs --check && claude plugin validate --strict plugins/conclave && claude plugin validate --strict .claude-plugin/marketplace.json",
+    "check:plugin": "node scripts/sync-plugin.mjs --check && claude plugin validate --strict plugins/conclavehub && claude plugin validate --strict .claude-plugin/marketplace.json",
     "knip": "npx --yes knip@latest --config config/knip.json",
     "release": "node scripts/npm-release.mjs"
   },
@@ -174,12 +174,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Mentari-Studio/conclave.git"
+    "url": "git+https://github.com/Mentari-Studio/conclavehub.git"
   },
   "bugs": {
-    "url": "https://github.com/Mentari-Studio/conclave/issues"
+    "url": "https://github.com/Mentari-Studio/conclavehub/issues"
   },
-  "homepage": "https://github.com/Mentari-Studio/conclave",
+  "homepage": "https://github.com/Mentari-Studio/conclavehub",
   "files": [
     "dist",
     "scripts/postinstall.js",

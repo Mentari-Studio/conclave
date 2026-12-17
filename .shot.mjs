@@ -3,9 +3,9 @@ import { readFileSync, existsSync } from 'node:fs';
 const [url, out, w, h, click] = process.argv.slice(2);
 const b = await chromium.launch();
 const p = await b.newPage({ viewport: { width: +w, height: +h } });
-await p.route(/\/conclave\/[^?]+\.(js|css)(\?.*)?$/, (route) => {
-  const path = new URL(route.request().url()).pathname.replace(/^.*\/conclave\//, '');
-  const f = 'src/web/public/conclave/' + path.replace(/\.[0-9a-f]{8}\.css$/, '.css');
+await p.route(/\/conclavehub\/[^?]+\.(js|css)(\?.*)?$/, (route) => {
+  const path = new URL(route.request().url()).pathname.replace(/^.*\/conclavehub\//, '');
+  const f = 'src/web/public/conclavehub/' + path.replace(/\.[0-9a-f]{8}\.css$/, '.css');
   if (!existsSync(f)) return route.continue();
   route.fulfill({ body: readFileSync(f), contentType: f.endsWith('.css') ? 'text/css' : 'text/javascript' });
 });

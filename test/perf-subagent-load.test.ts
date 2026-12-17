@@ -1,5 +1,5 @@
 /**
- * Performance tests: Conclave responsiveness under subagent load
+ * Performance tests: ConclaveHub responsiveness under subagent load
  *
  * Measures event loop lag caused by:
  * 1. SubagentWatcher processing many agent files simultaneously
@@ -124,7 +124,7 @@ describe('SubagentWatcher performance', () => {
   let projectsDir: string;
 
   beforeEach(() => {
-    tmpDir = mkdtempSync(join(tmpdir(), 'conclave-perf-'));
+    tmpDir = mkdtempSync(join(tmpdir(), 'conclavehub-perf-'));
     projectsDir = join(tmpDir, 'projects');
     mkdirSync(projectsDir, { recursive: true });
   });

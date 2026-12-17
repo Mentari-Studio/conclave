@@ -2,8 +2,8 @@
  * @fileoverview Claude Code hooks configuration generator.
  *
  * Generates `.claude/settings.local.json` with hook definitions that POST
- * to Conclave's `/api/hook-event` endpoint when Claude Code fires hooks.
- * Uses `$CONCLAVE_API_URL`, `$CONCLAVE_SESSION_ID`, and `$CONCLAVE_HOOK_SECRET_FILE`
+ * to ConclaveHub's `/api/hook-event` endpoint when Claude Code fires hooks.
+ * Uses `$CONCLAVEHUB_API_URL`, `$CONCLAVEHUB_SESSION_ID`, and `$CONCLAVEHUB_HOOK_SECRET_FILE`
  * env vars (set on every managed session) so the config is static per case
  * directory and free of secret values.
  *
@@ -12,7 +12,7 @@
  * - `writeHooksConfig(casePath)` — writes hooks + env config to disk
  * - `applyWorkspaceHooks(workspace, install?)` — the ONE install-vs-refresh decision
  *   point every claude-session create path routes through (see its doc comment)
- * - `ensureConclaveHooks(casePath)` — safely installs/updates hooks for a managed case
+ * - `ensureConclaveHubHooks(casePath)` — safely installs/updates hooks for a managed case
  *
  * Hook events generated: `idle_prompt`, `permission_prompt`, `elicitation_dialog`,
  * `elicitation_complete`, `elicitation_response`, `stop`, `teammate_idle`,
@@ -104,23 +104,23 @@ async function absentOrUnreachable(path: string): Promise<'absent' | 'unreachabl
 const settingsWriteLocks = new Map<string, Promise<unknown>>();
 /**
  * Version-agnostic ownership prefix: every rewake script version embeds a marker
- * starting with this, and `isConclaveHookHandler` matches on the prefix. That way a
+ * starting with this, and `isConclaveHubHookHandler` matches on the prefix. That way a
  * version bump replaces the old handler instead of duplicating it (matching on the
  * full versioned marker would disown every older script).
  */
-const BACKGROUND_WAKE_MARKER_PREFIX = 'CONCLAVE_BACKGROUND_REWAKE_V';
+const BACKGROUND_WAKE_MARKER_PREFIX = 'CONCLAVEHUB_BACKGROUND_REWAKE_V';
 /**
  * Current script version. Bump the suffix whenever `generateBackgroundWakeScript`
- * changes: `refreshStaleConclaveHooks` treats the absence of the CURRENT marker as
+ * changes: `refreshStaleConclaveHubHooks` treats the absence of the CURRENT marker as
  * stale, so healed cases pick up the new script on next launch.
  */
 const BACKGROUND_WAKE_MARKER = `${BACKGROUND_WAKE_MARKER_PREFIX}3`;
-const SUBAGENT_STOP_GUARD_MARKER_PREFIX = 'CONCLAVE_SUBAGENT_STOP_GUARD_V';
+const SUBAGENT_STOP_GUARD_MARKER_PREFIX = 'CONCLAVEHUB_SUBAGENT_STOP_GUARD_V';
 const SUBAGENT_STOP_GUARD_MARKER = `${SUBAGENT_STOP_GUARD_MARKER_PREFIX}1`;
-const DESTRUCTIVE_GUARD_MARKER_PREFIX = 'CONCLAVE_DESTRUCTIVE_GUARD_V';
+const DESTRUCTIVE_GUARD_MARKER_PREFIX = 'CONCLAVEHUB_DESTRUCTIVE_GUARD_V';
 const DESTRUCTIVE_GUARD_MARKER = `${DESTRUCTIVE_GUARD_MARKER_PREFIX}6`;
-export const SAFE_BIN_MARKER = 'CONCLAVE_SAFE_BIN_V6';
-const SAFE_BIN_CUSTOM_MARKER = 'CONCLAVE_SAFE_BIN_CUSTOM_V6';
+export const SAFE_BIN_MARKER = 'CONCLAVEHUB_SAFE_BIN_V6';
+const SAFE_BIN_CUSTOM_MARKER = 'CONCLAVEHUB_SAFE_BIN_CUSTOM_V6';
 export const SAFE_BIN_NAMES = [
   'rm',
   'shred',
@@ -173,8 +173,8 @@ export function generateBackgroundWakeScript(): string {
     "const path = require('node:path');",
     `const ${BACKGROUND_WAKE_MARKER} = true;`,
     `const deadline = Date.now() + ${BACKGROUND_WAKE_TIMEOUT_SECONDS} * 1000;`,
-    "const RESULT_BEGIN = '=== CONCLAVE_RESULT_BEGIN ===';",
-    "const RESULT_END = '=== CONCLAVE_RESULT_END ===';",
+    "const RESULT_BEGIN = '=== CONCLAVEHUB_RESULT_BEGIN ===';",
+    "const RESULT_END = '=== CONCLAVEHUB_RESULT_END ===';",
     'const MAX_RESULT_CHARS = 65536;',
     'let input = {};',
     "try { input = JSON.parse(fs.readFileSync(0, 'utf8') || '{}'); } catch { process.exit(0); }",
@@ -230,9 +230,9 @@ export function generateBackgroundWakeScript(): string {
     "    if (!result) return '';",
     '    if (result.length > MAX_RESULT_CHARS) {',
     '      const half = Math.floor(MAX_RESULT_CHARS / 2);',
-    "      result = result.slice(0, half) + '\\n\\n[report truncated by Conclave]\\n\\n' + result.slice(-half);",
+    "      result = result.slice(0, half) + '\\n\\n[report truncated by ConclaveHub]\\n\\n' + result.slice(-half);",
     '    }',
-    "    return '\\n\\nCompleted task report:\\n<conclave-background-result>\\n' + result + '\\n</conclave-background-result>';",
+    "    return '\\n\\nCompleted task report:\\n<conclavehub-background-result>\\n' + result + '\\n</conclavehub-background-result>';",
     "  } catch { return ''; }",
     '}',
     'function inspect(text) {',
@@ -290,7 +290,7 @@ export function generateBackgroundWakeScript(): string {
  * - `dd of=/dev/...` & `mkfs`
  * - recursive `chmod 777 /`
  * - `curl`/`wget` cloud metadata SSRF (`169.254.169.254`, `metadata.google.internal`, `100.100.100.200`)
- * - unattended/cron (`CONCLAVE_UNATTENDED=1`) destructive `rm -r` and `git push --force` / `git reset --hard`
+ * - unattended/cron (`CONCLAVEHUB_UNATTENDED=1`) destructive `rm -r` and `git push --force` / `git reset --hard`
  */
 export function ensureSafeBinDir(baseDir?: string): string {
   const dir = baseDir ? join(baseDir, 'safe-bin') : dataPath('safe-bin');
@@ -299,7 +299,7 @@ export function ensureSafeBinDir(baseDir?: string): string {
   const customHook = (bin: string) => [
     'SELF_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)',
     'if [ -f "$SELF_DIR/.has-custom" ]; then',
-    `  node "$SELF_DIR/_conclave_custom_check.cjs" "${bin}" "$@" || exit 1`,
+    `  node "$SELF_DIR/_conclavehub_custom_check.cjs" "${bin}" "$@" || exit 1`,
     'fi',
   ];
   const execReal = (bin: string) => [
@@ -308,12 +308,12 @@ export function ensureSafeBinDir(baseDir?: string): string {
     '  [ "$d" = "$SELF_DIR" ] && continue',
     `  if [ -x "$d/${bin}" ]; then exec "$d/${bin}" "$@"; fi`,
     'done',
-    `echo "Conclave safe-bin: real ${bin} not found in PATH" >&2`,
+    `echo "ConclaveHub safe-bin: real ${bin} not found in PATH" >&2`,
     'exit 127',
   ];
 
   // Shared helper checked by every safe-bin wrapper when user customBlocklist rules exist
-  const customCheckerPath = join(dir, '_conclave_custom_check.cjs');
+  const customCheckerPath = join(dir, '_conclavehub_custom_check.cjs');
   const customCheckerScript = [
     `// ${MARKER}`,
     "const fs = require('node:fs');",
@@ -332,7 +332,7 @@ export function ensureSafeBinDir(baseDir?: string): string {
     '  if (r.isRegex) { try { hit = new RegExp(r.pattern, "i").test(cmd); } catch {} }',
     '  else { hit = lower.includes(String(r.pattern).toLowerCase()); }',
     '  if (hit) {',
-    '    process.stderr.write("Blocked by Conclave custom safety rule (" + (r.reason || r.pattern) + "): " + cmd.slice(0, 120) + "\\n");',
+    '    process.stderr.write("Blocked by ConclaveHub custom safety rule (" + (r.reason || r.pattern) + "): " + cmd.slice(0, 120) + "\\n");',
     '    process.exit(1);',
     '  }',
     '}',
@@ -356,18 +356,18 @@ export function ensureSafeBinDir(baseDir?: string): string {
       '  esac',
       'done',
       'if [ "$nopreserve" -eq 1 ]; then',
-      '  echo "Blocked by Conclave safety net: rm --no-preserve-root" >&2',
+      '  echo "Blocked by ConclaveHub safety net: rm --no-preserve-root" >&2',
       '  exit 1',
       'fi',
       'if [ "$rec" -eq 1 ]; then',
-      '  if [ "${CONCLAVE_UNATTENDED:-0}" = "1" ]; then',
-      '    echo "Blocked by Conclave safety net: recursive rm in unattended mode" >&2',
+      '  if [ "${CONCLAVEHUB_UNATTENDED:-0}" = "1" ]; then',
+      '    echo "Blocked by ConclaveHub safety net: recursive rm in unattended mode" >&2',
       '    exit 1',
       '  fi',
       '  for a in "$@"; do',
       '    case "$a" in',
       '      /|/*|~|~/|.|./|..|../|\\*|"$HOME"|"$HOME/")',
-      '        echo "Blocked by Conclave safety net: recursive rm on $a" >&2',
+      '        echo "Blocked by ConclaveHub safety net: recursive rm on $a" >&2',
       '        exit 1 ;;',
       '    esac',
       '  done',
@@ -378,7 +378,7 @@ export function ensureSafeBinDir(baseDir?: string): string {
     shred: [
       '#!/bin/sh',
       `# ${MARKER}`,
-      'echo "Blocked by Conclave safety net: shred is disabled in agent sessions" >&2',
+      'echo "Blocked by ConclaveHub safety net: shred is disabled in agent sessions" >&2',
       'exit 1',
       '',
     ].join('\n'),
@@ -388,7 +388,7 @@ export function ensureSafeBinDir(baseDir?: string): string {
       'for a in "$@"; do',
       '  case "$a" in',
       '    of=/dev/*)',
-      '      echo "Blocked by Conclave safety net: dd writing to /dev/" >&2',
+      '      echo "Blocked by ConclaveHub safety net: dd writing to /dev/" >&2',
       '      exit 1 ;;',
       '  esac',
       'done',
@@ -398,7 +398,7 @@ export function ensureSafeBinDir(baseDir?: string): string {
     mkfs: [
       '#!/bin/sh',
       `# ${MARKER}`,
-      'echo "Blocked by Conclave safety net: mkfs is disabled in agent sessions" >&2',
+      'echo "Blocked by ConclaveHub safety net: mkfs is disabled in agent sessions" >&2',
       'exit 1',
       '',
     ].join('\n'),
@@ -416,7 +416,7 @@ export function ensureSafeBinDir(baseDir?: string): string {
       '  esac',
       'done',
       'if [ "$rec" -eq 1 ] && [ "$all777" -eq 1 ] && [ "$rootTarget" -eq 1 ]; then',
-      '  echo "Blocked by Conclave safety net: recursive chmod 777 on /" >&2',
+      '  echo "Blocked by ConclaveHub safety net: recursive chmod 777 on /" >&2',
       '  exit 1',
       'fi',
       ...execReal('chmod'),
@@ -428,7 +428,7 @@ export function ensureSafeBinDir(baseDir?: string): string {
       'for a in "$@"; do',
       '  case "$a" in',
       '    *169.254.169.254*|*metadata.google.internal*|*100.100.100.200*)',
-      '      echo "Blocked by Conclave safety net: cloud metadata SSRF" >&2',
+      '      echo "Blocked by ConclaveHub safety net: cloud metadata SSRF" >&2',
       '      exit 1 ;;',
       '  esac',
       'done',
@@ -441,7 +441,7 @@ export function ensureSafeBinDir(baseDir?: string): string {
       'for a in "$@"; do',
       '  case "$a" in',
       '    *169.254.169.254*|*metadata.google.internal*|*100.100.100.200*)',
-      '      echo "Blocked by Conclave safety net: cloud metadata SSRF" >&2',
+      '      echo "Blocked by ConclaveHub safety net: cloud metadata SSRF" >&2',
       '      exit 1 ;;',
       '  esac',
       'done',
@@ -459,26 +459,26 @@ export function ensureSafeBinDir(baseDir?: string): string {
       '  case "$a" in',
       '    push|reset|clean|stash) [ -z "$subcmd" ] && subcmd="$a" ;;',
       '    --force|-f) force=1 ;;',
-      '    --force-with-lease) [ "${CONCLAVE_UNATTENDED:-0}" = "1" ] && force=1 ;;',
+      '    --force-with-lease) [ "${CONCLAVEHUB_UNATTENDED:-0}" = "1" ] && force=1 ;;',
       '    -*) case "$a" in *f*) [ "$subcmd" = "clean" ] && force=1 ;; esac ;;',
       '    --hard) hard=1 ;;',
       '    clear) [ "$subcmd" = "stash" ] && stashClear=1 ;;',
       '  esac',
       'done',
       'if [ "$subcmd" = "clean" ] && [ "$force" -eq 1 ]; then',
-      '  echo "Blocked by Conclave safety net: git clean -f (untracked wipe)" >&2',
+      '  echo "Blocked by ConclaveHub safety net: git clean -f (untracked wipe)" >&2',
       '  exit 1',
       'fi',
       'if [ "$subcmd" = "push" ] && [ "$force" -eq 1 ]; then',
-      '  echo "Blocked by Conclave safety net: git push --force" >&2',
+      '  echo "Blocked by ConclaveHub safety net: git push --force" >&2',
       '  exit 1',
       'fi',
       'if [ "$subcmd" = "reset" ] && [ "$hard" -eq 1 ]; then',
-      '  echo "Blocked by Conclave safety net: git reset --hard" >&2',
+      '  echo "Blocked by ConclaveHub safety net: git reset --hard" >&2',
       '  exit 1',
       'fi',
       'if [ "$stashClear" -eq 1 ]; then',
-      '  echo "Blocked by Conclave safety net: git stash clear" >&2',
+      '  echo "Blocked by ConclaveHub safety net: git stash clear" >&2',
       '  exit 1',
       'fi',
       ...execReal('git'),
@@ -487,7 +487,7 @@ export function ensureSafeBinDir(baseDir?: string): string {
     dropdb: [
       '#!/bin/sh',
       `# ${MARKER}`,
-      'echo "Blocked by Conclave safety net: dropdb is disabled in agent sessions" >&2',
+      'echo "Blocked by ConclaveHub safety net: dropdb is disabled in agent sessions" >&2',
       'exit 1',
       '',
     ].join('\n'),
@@ -497,7 +497,7 @@ export function ensureSafeBinDir(baseDir?: string): string {
       'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
       'case "$joined" in',
       '  *"drop database"*|*"drop schema"*|*"drop table"*|*"truncate "*)',
-      '    echo "Blocked by Conclave safety net: destructive SQL in psql" >&2',
+      '    echo "Blocked by ConclaveHub safety net: destructive SQL in psql" >&2',
       '    exit 1 ;;',
       'esac',
       ...execReal('psql'),
@@ -509,7 +509,7 @@ export function ensureSafeBinDir(baseDir?: string): string {
       'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
       'case "$joined" in',
       '  *"drop database"*|*"drop schema"*|*"drop table"*|*"truncate "*)',
-      '    echo "Blocked by Conclave safety net: destructive SQL in mysql" >&2',
+      '    echo "Blocked by ConclaveHub safety net: destructive SQL in mysql" >&2',
       '    exit 1 ;;',
       'esac',
       ...execReal('mysql'),
@@ -521,7 +521,7 @@ export function ensureSafeBinDir(baseDir?: string): string {
       'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
       'case "$joined" in',
       '  *"drop table"*|*"drop database"*)',
-      '    echo "Blocked by Conclave safety net: destructive SQL in sqlite3" >&2',
+      '    echo "Blocked by ConclaveHub safety net: destructive SQL in sqlite3" >&2',
       '    exit 1 ;;',
       'esac',
       ...execReal('sqlite3'),
@@ -533,7 +533,7 @@ export function ensureSafeBinDir(baseDir?: string): string {
       'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
       'case " $joined " in',
       '  *" flushall "*|*" flushdb "*)',
-      '    echo "Blocked by Conclave safety net: Redis FLUSHALL/FLUSHDB" >&2',
+      '    echo "Blocked by ConclaveHub safety net: Redis FLUSHALL/FLUSHDB" >&2',
       '    exit 1 ;;',
       'esac',
       ...execReal('redis-cli'),
@@ -545,7 +545,7 @@ export function ensureSafeBinDir(baseDir?: string): string {
       'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
       'case " $joined " in',
       '  *" destroy "*|*" state rm "*|*" apply "*"-auto-approve"*)',
-      '    echo "Blocked by Conclave safety net: destructive terraform operation" >&2',
+      '    echo "Blocked by ConclaveHub safety net: destructive terraform operation" >&2',
       '    exit 1 ;;',
       'esac',
       ...execReal('terraform'),
@@ -557,7 +557,7 @@ export function ensureSafeBinDir(baseDir?: string): string {
       'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
       'case " $joined " in',
       '  *" delete "*" ns "*|*" delete "*" namespace "*|*" delete "*"--all"*|*" drain "*)',
-      '    echo "Blocked by Conclave safety net: destructive kubectl operation" >&2',
+      '    echo "Blocked by ConclaveHub safety net: destructive kubectl operation" >&2',
       '    exit 1 ;;',
       'esac',
       ...execReal('kubectl'),
@@ -569,7 +569,7 @@ export function ensureSafeBinDir(baseDir?: string): string {
       'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
       'case " $joined " in',
       '  *" system prune "*|*" volume prune "*|*" volume rm "*)',
-      '    echo "Blocked by Conclave safety net: destructive docker prune/volume rm" >&2',
+      '    echo "Blocked by ConclaveHub safety net: destructive docker prune/volume rm" >&2',
       '    exit 1 ;;',
       'esac',
       ...execReal('docker'),
@@ -581,7 +581,7 @@ export function ensureSafeBinDir(baseDir?: string): string {
       'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
       'case " $joined " in',
       '  *" down "*|*" volume delete "*|*" environment delete "*)',
-      '    echo "Blocked by Conclave safety net: destructive railway production command" >&2',
+      '    echo "Blocked by ConclaveHub safety net: destructive railway production command" >&2',
       '    exit 1 ;;',
       'esac',
       ...execReal('railway'),
@@ -593,7 +593,7 @@ export function ensureSafeBinDir(baseDir?: string): string {
       'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
       'case "$joined" in',
       '  *"dropdatabase"*|*".drop("*)',
-      '    echo "Blocked by Conclave safety net: destructive MongoDB drop" >&2',
+      '    echo "Blocked by ConclaveHub safety net: destructive MongoDB drop" >&2',
       '    exit 1 ;;',
       'esac',
       ...execReal('mongosh'),
@@ -605,7 +605,7 @@ export function ensureSafeBinDir(baseDir?: string): string {
       'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
       'case " $joined " in',
       '  *" delete-db-instance "*|*" terminate-instances "*|*" delete-stack "*|*" s3 rb "*"--force"*|*" s3 rm "*"--recursive"*)',
-      '    echo "Blocked by Conclave safety net: destructive AWS command" >&2',
+      '    echo "Blocked by ConclaveHub safety net: destructive AWS command" >&2',
       '    exit 1 ;;',
       'esac',
       ...execReal('aws'),
@@ -617,7 +617,7 @@ export function ensureSafeBinDir(baseDir?: string): string {
       'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
       'case " $joined " in',
       '  *" delete "*)',
-      '    echo "Blocked by Conclave safety net: destructive gcloud delete" >&2',
+      '    echo "Blocked by ConclaveHub safety net: destructive gcloud delete" >&2',
       '    exit 1 ;;',
       'esac',
       ...execReal('gcloud'),
@@ -629,7 +629,7 @@ export function ensureSafeBinDir(baseDir?: string): string {
       'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
       'case " $joined " in',
       '  *" group delete "*|*" vm delete "*|*" sql "*" delete "*)',
-      '    echo "Blocked by Conclave safety net: destructive Azure delete" >&2',
+      '    echo "Blocked by ConclaveHub safety net: destructive Azure delete" >&2',
       '    exit 1 ;;',
       'esac',
       ...execReal('az'),
@@ -641,7 +641,7 @@ export function ensureSafeBinDir(baseDir?: string): string {
       'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
       'case " $joined " in',
       '  *" rm "*|*" remove "*|*" projects rm "*)',
-      '    echo "Blocked by Conclave safety net: destructive Vercel removal" >&2',
+      '    echo "Blocked by ConclaveHub safety net: destructive Vercel removal" >&2',
       '    exit 1 ;;',
       'esac',
       ...execReal('vercel'),
@@ -653,7 +653,7 @@ export function ensureSafeBinDir(baseDir?: string): string {
       'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
       'case " $joined " in',
       '  *" apps destroy "*|*" volumes destroy "*)',
-      '    echo "Blocked by Conclave safety net: destructive Fly.io destroy" >&2',
+      '    echo "Blocked by ConclaveHub safety net: destructive Fly.io destroy" >&2',
       '    exit 1 ;;',
       'esac',
       ...execReal('flyctl'),
@@ -665,7 +665,7 @@ export function ensureSafeBinDir(baseDir?: string): string {
       'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
       'case " $joined " in',
       '  *" db reset "*|*" projects delete "*)',
-      '    echo "Blocked by Conclave safety net: destructive Supabase command" >&2',
+      '    echo "Blocked by ConclaveHub safety net: destructive Supabase command" >&2',
       '    exit 1 ;;',
       'esac',
       ...execReal('supabase'),
@@ -677,7 +677,7 @@ export function ensureSafeBinDir(baseDir?: string): string {
       'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
       'case " $joined " in',
       '  *" repo delete "*)',
-      '    echo "Blocked by Conclave safety net: gh repo delete" >&2',
+      '    echo "Blocked by ConclaveHub safety net: gh repo delete" >&2',
       '    exit 1 ;;',
       'esac',
       ...execReal('gh'),
@@ -689,7 +689,7 @@ export function ensureSafeBinDir(baseDir?: string): string {
       'joined=$(printf "%s " "$@" | tr "[:upper:]" "[:lower:]")',
       'case " $joined " in',
       '  *" unpublish "*)',
-      '    echo "Blocked by Conclave safety net: npm unpublish" >&2',
+      '    echo "Blocked by ConclaveHub safety net: npm unpublish" >&2',
       '    exit 1 ;;',
       'esac',
       ...execReal('npm'),
@@ -779,7 +779,7 @@ export function generateDestructiveCommandGuardScript(): string {
     '  }));',
     '  process.exit(0);',
     '}',
-    'const dataDir = process.env.CONCLAVE_DATA_DIR || path.join(os.homedir(), ".conclave");',
+    'const dataDir = process.env.CONCLAVEHUB_DATA_DIR || path.join(os.homedir(), ".conclavehub");',
     'let policy = {};',
     'try {',
     '  const p = path.join(dataDir, "security-policy.json");',
@@ -787,16 +787,16 @@ export function generateDestructiveCommandGuardScript(): string {
     '} catch {}',
     '// 1. OpenClaw-style "deny wins" tool policy',
     'const tp = policy.toolPolicy || {};',
-    'const agentId = process.env.CONCLAVE_AGENT_ID || "";',
+    'const agentId = process.env.CONCLAVEHUB_AGENT_ID || "";',
     'const agentRule = (tp.byAgent && agentId && tp.byAgent[agentId]) || {};',
     'function matchTool(list) {',
     '  if (!Array.isArray(list) || !list.length) return false;',
     '  const n = toolName.toLowerCase();',
     '  return list.some((p) => p === "*" || p.toLowerCase() === n || (p.endsWith("*") && n.startsWith(p.slice(0, -1).toLowerCase())));',
     '}',
-    'if (matchTool(tp.deny) || matchTool(agentRule.deny)) deny("Blocked by Conclave toolPolicy: " + toolName);',
-    'if (Array.isArray(tp.allow) && tp.allow.length && !matchTool(tp.allow)) deny("Blocked by Conclave toolPolicy.allow: " + toolName);',
-    'if (Array.isArray(agentRule.allow) && agentRule.allow.length && !matchTool(agentRule.allow)) deny("Blocked by Conclave agent toolPolicy.allow: " + toolName);',
+    'if (matchTool(tp.deny) || matchTool(agentRule.deny)) deny("Blocked by ConclaveHub toolPolicy: " + toolName);',
+    'if (Array.isArray(tp.allow) && tp.allow.length && !matchTool(tp.allow)) deny("Blocked by ConclaveHub toolPolicy.allow: " + toolName);',
+    'if (Array.isArray(agentRule.allow) && agentRule.allow.length && !matchTool(agentRule.allow)) deny("Blocked by ConclaveHub agent toolPolicy.allow: " + toolName);',
     '// 2. Hermes-style sensitive file-write safety + writeSafeRoot',
     'if (/^(?:Write|Edit|MultiEdit|NotebookEdit)$/i.test(toolName)) {',
     '  const rawPath = String(toolInput.file_path || toolInput.path || toolInput.notebook_path || "").trim();',
@@ -811,12 +811,12 @@ export function generateDestructiveCommandGuardScript(): string {
     '      [/\\/\\.kube\\/config$/, "Kubernetes config"],',
     '      [/\\/\\.docker\\/config\\.json$/, "Docker auth config"],',
     '      [/\\/\\.config\\/(?:gh|gcloud|op)\\//, "CLI cloud credentials"],',
-    '      [/\\/\\.conclave\\/(?:webhook\\.json|discord\\.json|users\\.json|security-policy\\.json|auth\\.json)$/, "Conclave secret config"],',
+    '      [/\\/\\.conclavehub\\/(?:webhook\\.json|discord\\.json|users\\.json|security-policy\\.json|auth\\.json)$/, "ConclaveHub secret config"],',
     '      [/(?:^|\\/)\\.env(?:\\.[a-zA-Z0-9_-]+)?$/, "dotenv secret file"],',
     '      [/(?:^|\\/)auth\\.json$/, "auth token file"],',
     '    ];',
     '    for (const [re, label] of sensitive) {',
-    '      if (re.test(resolved)) deny("Blocked by Conclave file-write safety (" + label + "): " + rawPath);',
+    '      if (re.test(resolved)) deny("Blocked by ConclaveHub file-write safety (" + label + "): " + rawPath);',
     '    }',
     '    if (policy.writeSafeRoot) {',
     '      const root = path.resolve(policy.writeSafeRoot).replace(/\\\\/g, "/");',
@@ -867,7 +867,7 @@ export function generateDestructiveCommandGuardScript(): string {
     '  [/\\bnode\\b[^\\n]*-e\\b[^\\n]*rmSync\\s*\\(\\s*[\'"](?:\\/|~|\\.\\.)/i, "Node rmSync on root/home/parent"],',
     '];',
     'for (const [re, label] of patterns) {',
-    '  if (re.test(cmd)) deny("Blocked by Conclave safety net (" + label + "): " + cmd.slice(0, 120));',
+    '  if (re.test(cmd)) deny("Blocked by ConclaveHub safety net (" + label + "): " + cmd.slice(0, 120));',
     '}',
     'const customRules = Array.isArray(policy.customBlocklist) ? policy.customBlocklist : [];',
     'const lowerCmd = cmd.toLowerCase();',
@@ -880,7 +880,7 @@ export function generateDestructiveCommandGuardScript(): string {
     '}',
     'const allowlist = Array.isArray(policy.commandAllowlist) ? policy.commandAllowlist : [];',
     'const inAllowlist = allowlist.some((p) => { try { return new RegExp(p).test(cmd); } catch { return cmd.startsWith(p); } });',
-    'if (process.env.CONCLAVE_UNATTENDED === "1" && !inAllowlist) {',
+    'if (process.env.CONCLAVEHUB_UNATTENDED === "1" && !inAllowlist) {',
     '  if (policy.unattendedMode === "allowlist") deny("Blocked in unattended allowlist mode: " + cmd.slice(0, 120));',
     '  const unattendedDeny = [',
     '    [/\\bgit\\s+push\\b[^\\n;|&]*(?:--force|-f|--force-with-lease)\\b/, "force git push in unattended mode"],',
@@ -889,11 +889,11 @@ export function generateDestructiveCommandGuardScript(): string {
     '    [/\\b(?:chmod|chown)\\b[^\\n;|&]*(?:-R|--recursive)/, "recursive chmod/chown in unattended mode"],',
     '  ];',
     '  for (const [re, label] of unattendedDeny) {',
-    '    if (re.test(cmd)) deny("Blocked by Conclave unattended fail-closed (" + label + "): " + cmd.slice(0, 120));',
+    '    if (re.test(cmd)) deny("Blocked by ConclaveHub unattended fail-closed (" + label + "): " + cmd.slice(0, 120));',
     '  }',
     '}',
     'if (policy.approvalMode === "allowlist" && !inAllowlist) {',
-    '  deny("Blocked by Conclave allowlist approvalMode: " + cmd.slice(0, 120));',
+    '  deny("Blocked by ConclaveHub allowlist approvalMode: " + cmd.slice(0, 120));',
     '}',
     'const scanner = policy.externalScanner;',
     'if (scanner && scanner.enabled && scanner.command) {',
@@ -1064,34 +1064,34 @@ async function withSafeSettingsWrite(
  * Generates the hooks section for .claude/settings.local.json
  *
  * The hook commands read stdin JSON from Claude Code (contains tool_name,
- * tool_input, etc.) and forward it as the `data` field to Conclave's API.
+ * tool_input, etc.) and forward it as the `data` field to ConclaveHub's API.
  * Env vars are resolved at runtime by the shell, so the config is static
  * per case directory.
  */
 /**
- * Conclave: the turn-end hook command for non-claude agent sessions (codex Stop, agy Stop, the opencode
+ * ConclaveHub: the turn-end hook command for non-claude agent sessions (codex Stop, agy Stop, the opencode
  * plugin). Same POST as claude's `stop` hook, stdout discarded, then `{}` printed: codex and agy parse a
  * hook's stdout as JSON and `{}` means "let the turn end".
  */
 export function agentStopHookCommand(): string {
   return (
     `cat >/dev/null 2>&1; ` + // drain the CLI's payload; only the session id matters
-    `printf '{"event":"stop","sessionId":"%s","data":{"source":"agent-stop-hook"}}' "$CONCLAVE_SESSION_ID" | ` +
-    `curl -sk -o /dev/null -X POST "$CONCLAVE_API_URL/api/hook-event" ` +
+    `printf '{"event":"stop","sessionId":"%s","data":{"source":"agent-stop-hook"}}' "$CONCLAVEHUB_SESSION_ID" | ` +
+    `curl -sk -o /dev/null -X POST "$CONCLAVEHUB_API_URL/api/hook-event" ` +
     `-H 'Content-Type: application/json' ` +
-    `-H "X-Conclave-Hook-Secret: $(cat "$CONCLAVE_HOOK_SECRET_FILE" 2>/dev/null)" ` +
+    `-H "X-ConclaveHub-Hook-Secret: $(cat "$CONCLAVEHUB_HOOK_SECRET_FILE" 2>/dev/null)" ` +
     `--data @- 2>/dev/null; echo '{}'`
   );
 }
 
 export function agentConversationHookCommand(): string {
   return (
-    `[ -n "$CONCLAVE_SESSION_ID" ] && [ -n "$CONCLAVE_API_URL" ] || { echo '{}'; exit 0; }; ` +
+    `[ -n "$CONCLAVEHUB_SESSION_ID" ] && [ -n "$CONCLAVEHUB_API_URL" ] || { echo '{}'; exit 0; }; ` +
     `DATA=$(cat); [ -n "$DATA" ] || DATA='{}'; ` +
-    `printf '{"event":"prompt_submitted","sessionId":"%s","data":{"meetingConversation":%s}}' "$CONCLAVE_SESSION_ID" "$DATA" | ` +
-    `curl -sk --max-time 2 -o /dev/null -X POST "$CONCLAVE_API_URL/api/hook-event" ` +
+    `printf '{"event":"prompt_submitted","sessionId":"%s","data":{"meetingConversation":%s}}' "$CONCLAVEHUB_SESSION_ID" "$DATA" | ` +
+    `curl -sk --max-time 2 -o /dev/null -X POST "$CONCLAVEHUB_API_URL/api/hook-event" ` +
     `-H 'Content-Type: application/json' ` +
-    `-H "X-Conclave-Hook-Secret: $(cat "$CONCLAVE_HOOK_SECRET_FILE" 2>/dev/null)" ` +
+    `-H "X-ConclaveHub-Hook-Secret: $(cat "$CONCLAVEHUB_HOOK_SECRET_FILE" 2>/dev/null)" ` +
     `--data @- 2>/dev/null; echo '{}'`
   );
 }
@@ -1101,27 +1101,27 @@ export function generateHooksConfig(): { hooks: Record<string, unknown[]> } {
   // Falls back to empty object if stdin is unavailable or malformed.
   // COD-54: present the per-instance hook secret so the bypass keeps working while
   // a tunnel is running. The value is read from the secret file AT EXECUTION TIME
-  // (path via $CONCLAVE_HOOK_SECRET_FILE, set in every managed session's env), so it
+  // (path via $CONCLAVEHUB_HOOK_SECRET_FILE, set in every managed session's env), so it
   // never lands in this config and rotation needs no respawn. If the var/file is
   // missing the header is empty — the middleware then allows the request only on
   // the plain loopback bypass (tunnel down), same as pre-secret behavior.
   const curlCmd = (event: HookEventType, options: { discardStdout?: boolean } = {}) =>
     `HOOK_DATA=$(cat 2>/dev/null || echo '{}'); ` +
-    `printf '{"event":"${event}","sessionId":"%s","data":%s}' "$CONCLAVE_SESSION_ID" "$HOOK_DATA" | ` +
-    // `-k`, same as the statusline exporter: CONCLAVE_API_URL is loopback HTTPS with
+    `printf '{"event":"${event}","sessionId":"%s","data":%s}' "$CONCLAVEHUB_SESSION_ID" "$HOOK_DATA" | ` +
+    // `-k`, same as the statusline exporter: CONCLAVEHUB_API_URL is loopback HTTPS with
     // a self-signed cert on --https/tailscale installs. Without it curl exits 60,
     // the `|| true` swallows it, and ALL SIX hook events die silently: respawn loses
     // its definitive idle signals and the wait endpoints lose stop/blocked.
-    `curl -sk ${options.discardStdout ? '-o /dev/null ' : ''}-X POST "$CONCLAVE_API_URL/api/hook-event" ` +
+    `curl -sk ${options.discardStdout ? '-o /dev/null ' : ''}-X POST "$CONCLAVEHUB_API_URL/api/hook-event" ` +
     `-H 'Content-Type: application/json' ` +
-    `-H "X-Conclave-Hook-Secret: $(cat "$CONCLAVE_HOOK_SECRET_FILE" 2>/dev/null)" ` +
+    `-H "X-ConclaveHub-Hook-Secret: $(cat "$CONCLAVEHUB_HOOK_SECRET_FILE" 2>/dev/null)" ` +
     `--data @- ` +
     `2>/dev/null || true`;
 
   // The same POST with stdout DISCARDED, via curl's own `-o`. UserPromptSubmit is
   // one of the hook events whose stdout Claude Code injects into the model's
   // context (the CLI's own hook reference: "Exit code 0 - stdout shown to
-  // Claude"), so an undiscarded curl pastes Conclave's `{"success":true,…}`
+  // Claude"), so an undiscarded curl pastes ConclaveHub's `{"success":true,…}`
   // envelope into the user's prompt on every single turn.
   // ⚠️ It MUST be curl's flag, not a trailing redirect. `curlCmd` already ends
   // `… 2>/dev/null || true`, and in `pipeline || true >/dev/null` the shell binds
@@ -1166,7 +1166,7 @@ export function generateHooksConfig(): { hooks: Record<string, unknown[]> } {
       // The pane's LIVE conversation id, reported by the CLI process itself.
       // Without it the response viewer has to guess which `<uuid>.jsonl` a pane
       // is on after a `/clear`, and the only anchor it can guess from is an
-      // Enter that went THROUGH Conclave — so a user who attaches to tmux
+      // Enter that went THROUGH ConclaveHub — so a user who attaches to tmux
       // directly never gets one and stays pinned to the launch conversation.
       UserPromptSubmit: [
         {
@@ -1226,7 +1226,7 @@ export function generateHooksConfig(): { hooks: Record<string, unknown[]> } {
   };
 }
 
-function isConclaveHookHandler(value: unknown): boolean {
+function isConclaveHubHookHandler(value: unknown): boolean {
   try {
     const serialized = JSON.stringify(value);
     // Prefixes, not versioned markers: older script versions must still be ours.
@@ -1242,10 +1242,13 @@ function isConclaveHookHandler(value: unknown): boolean {
 }
 
 /**
- * Replace only Conclave-owned command handlers while preserving user events,
+ * Replace only ConclaveHub-owned command handlers while preserving user events,
  * matcher entries, and sibling handlers in mixed entries.
  */
-function mergeConclaveHooks(existingValue: unknown, generated: Record<string, unknown[]>): Record<string, unknown[]> {
+function mergeConclaveHubHooks(
+  existingValue: unknown,
+  generated: Record<string, unknown[]>
+): Record<string, unknown[]> {
   const existing =
     existingValue && typeof existingValue === 'object' && !Array.isArray(existingValue)
       ? (existingValue as Record<string, unknown>)
@@ -1264,13 +1267,13 @@ function mergeConclaveHooks(existingValue: unknown, generated: Record<string, un
     let insertedGenerated = false;
     for (const entry of existingEntries) {
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
-        if (!isConclaveHookHandler(entry)) entries.push(entry);
+        if (!isConclaveHubHookHandler(entry)) entries.push(entry);
         continue;
       }
 
       const record = entry as Record<string, unknown>;
       if (!Array.isArray(record.hooks)) {
-        if (isConclaveHookHandler(record)) {
+        if (isConclaveHubHookHandler(record)) {
           if (!insertedGenerated) {
             entries.push(...generatedEntries);
             insertedGenerated = true;
@@ -1281,13 +1284,13 @@ function mergeConclaveHooks(existingValue: unknown, generated: Record<string, un
         continue;
       }
 
-      const retainedHandlers = record.hooks.filter((handler) => !isConclaveHookHandler(handler));
-      const removedConclaveHandler = retainedHandlers.length !== record.hooks.length;
-      if (removedConclaveHandler && !insertedGenerated) {
+      const retainedHandlers = record.hooks.filter((handler) => !isConclaveHubHookHandler(handler));
+      const removedConclaveHubHandler = retainedHandlers.length !== record.hooks.length;
+      if (removedConclaveHubHandler && !insertedGenerated) {
         entries.push(...generatedEntries);
         insertedGenerated = true;
       }
-      if (retainedHandlers.length > 0 || !removedConclaveHandler) {
+      if (retainedHandlers.length > 0 || !removedConclaveHubHandler) {
         entries.push(retainedHandlers.length === record.hooks.length ? entry : { ...record, hooks: retainedHandlers });
       }
     }
@@ -1302,7 +1305,7 @@ function mergeConclaveHooks(existingValue: unknown, generated: Record<string, un
 /**
  * Remove a subset of env keys from .claude/settings.local.json.env if present.
  * Used during the disk→tmux-setenv migration: when the caller is actively setting
- * a fresh value for a Conclave-managed key, any stale disk entry for THAT KEY is
+ * a fresh value for a ConclaveHub-managed key, any stale disk entry for THAT KEY is
  * superseded and should be removed. Keys NOT in `keysToRemove` are left alone
  * (they may be user-managed). No-op if the file/keys don't exist.
  */
@@ -1386,7 +1389,7 @@ export async function writeHooksConfig(casePath: string): Promise<void> {
     const hooksConfig = generateHooksConfig();
     const merged = {
       ...existing,
-      hooks: mergeConclaveHooks(existing.hooks, hooksConfig.hooks),
+      hooks: mergeConclaveHubHooks(existing.hooks, hooksConfig.hooks),
     };
 
     await writeFile(settingsPath, JSON.stringify(merged, null, 2) + '\n');
@@ -1394,21 +1397,21 @@ export async function writeHooksConfig(casePath: string): Promise<void> {
 }
 
 /**
- * Ensures a workspace Conclave is about to run Claude in has the current Conclave hooks.
+ * Ensures a workspace ConclaveHub is about to run Claude in has the current ConclaveHub hooks.
  *
- * Unlike `refreshStaleConclaveHooks`, this may ADD Conclave handlers to a settings
- * file that has none (a linked case, a cloned repo, any directory Conclave did not
+ * Unlike `refreshStaleConclaveHubHooks`, this may ADD ConclaveHub handlers to a settings
+ * file that has none (a linked case, a cloned repo, any directory ConclaveHub did not
  * scaffold). It merges rather than replaces, so a user's own hook entries survive,
  * and a malformed existing file is left untouched rather than replaced.
  *
  * ⚠️ That "may add" is a deliberate POLICY, adopted 2026-08-15 after the symptom it
- * causes was reported: hooks were only ever written when Conclave CREATED a case
+ * causes was reported: hooks were only ever written when ConclaveHub CREATED a case
  * directory, so every session in a linked case ran with no hooks at all and each
  * hook-driven surface was silently dead there — an AskUserQuestion dialog blocking
  * the pane while the tab and the phone overview both read a calm `idle`, no
  * Approvals Inbox item, no push, no definitive `stop`/`idle_prompt` for respawn, and
  * no `stop`/`blocked` for the agent wait endpoints. The cost of the policy is the
- * other direction: a user who DELETES Conclave's hooks from a workspace gets them
+ * other direction: a user who DELETES ConclaveHub's hooks from a workspace gets them
  * back on the next session create there, because nothing on disk distinguishes
  * "removed on purpose" from "never had any".
  *
@@ -1417,7 +1420,7 @@ export async function writeHooksConfig(casePath: string): Promise<void> {
  * on the next server start. Claude Code re-reads the file, so a session ALREADY running
  * in the workspace picks the hooks up without a restart (verified live, 2026-08-15).
  */
-export async function ensureConclaveHooks(casePath: string): Promise<void> {
+export async function ensureConclaveHubHooks(casePath: string): Promise<void> {
   await withSafeSettingsWrite(casePath, 'hooks (ensure)', async (claudeDir, settingsPath) => {
     if (!(await pathExistsForWrite(claudeDir))) {
       await mkdir(claudeDir, { recursive: true });
@@ -1433,7 +1436,7 @@ export async function ensureConclaveHooks(casePath: string): Promise<void> {
     }
 
     const generated = generateHooksConfig();
-    const hooks = mergeConclaveHooks(existing.hooks, generated.hooks);
+    const hooks = mergeConclaveHubHooks(existing.hooks, generated.hooks);
     if (JSON.stringify(existing.hooks ?? {}) === JSON.stringify(hooks)) return;
 
     await writeFile(settingsPath, JSON.stringify({ ...existing, hooks }, null, 2) + '\n');
@@ -1441,24 +1444,24 @@ export async function ensureConclaveHooks(casePath: string): Promise<void> {
 }
 
 /**
- * Self-heal a case's Conclave-owned hooks block.
+ * Self-heal a case's ConclaveHub-owned hooks block.
  *
  * `writeHooksConfig` only runs when a case is first CREATED. Cases created before the
- * X-Conclave-Hook-Secret header was added (COD-54, 2026-06-10) keep hook curls in their
+ * X-ConclaveHub-Hook-Secret header was added (COD-54, 2026-06-10) keep hook curls in their
  * settings.local.json that POST to /api/hook-event WITHOUT the secret — which, once the
  * gate requires it unconditionally (COD-91), silently 401 on a password-protected install.
- * Older Conclave blocks also lack the current background Bash async-rewake hook or the
+ * Older ConclaveHub blocks also lack the current background Bash async-rewake hook or the
  * SubagentStop guard. A further stale shape: hook curls without `-k`, which exit 60 on
  * every --https/tailscale install (the cert is self-signed), swallowed by the hooks'
  * own `|| true` — all six hook events die silently. Refresh any of these stale shapes
  * on launch so existing cases heal.
  *
  * Deliberately surgical: regenerates ONLY when settings.local.json already contains
- * Conclave's own hook curls (they target `/api/hook-event`) and they are stale. No-op
+ * ConclaveHub's own hook curls (they target `/api/hook-event`) and they are stale. No-op
  * when the file/hooks are absent (we never impose hooks on a user who removed them) or
  * when the hooks aren't ours, so it is cheap enough to call on every Claude spawn.
  */
-export async function refreshStaleConclaveHooks(casePath: string): Promise<void> {
+export async function refreshStaleConclaveHubHooks(casePath: string): Promise<void> {
   if (await absentOrUnreachable(join(casePath, '.claude', 'settings.local.json'))) return;
   await withSafeSettingsWrite(casePath, 'hooks (refresh)', async (_claudeDir, settingsPath) => {
     let existing: Record<string, unknown>;
@@ -1471,7 +1474,7 @@ export async function refreshStaleConclaveHooks(casePath: string): Promise<void>
     const isOurs = hooksJson.includes('/api/hook-event');
     // The generated curl carries this header literal (see generateHooksConfig); its
     // absence on our own hooks means they predate COD-54 and need regenerating.
-    const hasSecret = hooksJson.includes('X-Conclave-Hook-Secret');
+    const hasSecret = hooksJson.includes('X-ConclaveHub-Hook-Secret');
     const hasBackgroundWake = hooksJson.includes(BACKGROUND_WAKE_MARKER);
     // The pre--k curl shape: `curl -sk -X POST` does not contain `curl -s -X POST`
     // as a substring, so this cleanly identifies hook curls that die with exit 60
@@ -1504,7 +1507,7 @@ export async function refreshStaleConclaveHooks(casePath: string): Promise<void>
     const generated = generateHooksConfig();
     const merged = {
       ...existing,
-      hooks: mergeConclaveHooks(existing.hooks, generated.hooks),
+      hooks: mergeConclaveHubHooks(existing.hooks, generated.hooks),
     };
     await writeFile(settingsPath, JSON.stringify(merged, null, 2) + '\n');
   });
@@ -1517,15 +1520,15 @@ export async function refreshStaleConclaveHooks(casePath: string): Promise<void>
  * recovery sweep — so the `workspaceHooksEnabled` setting cannot apply to some of
  * them only.
  *
- * ON (the default): INSTALL Conclave's hooks block (`ensureConclaveHooks`), merging so
+ * ON (the default): INSTALL ConclaveHub's hooks block (`ensureConclaveHubHooks`), merging so
  * a user's own hook entries and every other settings key survive. Hooks used to be
- * written only when Conclave CREATED the case DIRECTORY, so a linked case or any
+ * written only when ConclaveHub CREATED the case DIRECTORY, so a linked case or any
  * pre-existing repo — where most sessions actually run — had none, and every
- * hook-driven surface was silently dead there (full history on `ensureConclaveHooks`).
+ * hook-driven surface was silently dead there (full history on `ensureConclaveHubHooks`).
  *
- * OFF: the older, narrower behavior. A Conclave block that is already there is still
+ * OFF: the older, narrower behavior. A ConclaveHub block that is already there is still
  * refreshed when stale (COD-91: a pre-secret block 401s once the hook-secret gate
- * went unconditional), but one is never added, so Conclave leaves the repo alone.
+ * went unconditional), but one is never added, so ConclaveHub leaves the repo alone.
  *
  * `install` overrides the setting read: route handlers resolve it through their
  * ConfigPort (`ctx.getWorkspaceHooksEnabled()`, which tests stub), and the boot sweep
@@ -1536,7 +1539,7 @@ export async function refreshStaleConclaveHooks(casePath: string): Promise<void>
  * Callers gate on their own context (claude mode only; local — never a remote
  * workingDir, which is a path on ANOTHER host, and never a docker case that opted
  * out of hooks). The guards EVERY caller needs live here instead:
- *  - a workspace that does not exist is skipped — `ensureConclaveHooks` mkdir -p's,
+ *  - a workspace that does not exist is skipped — `ensureConclaveHubHooks` mkdir -p's,
  *    so a deleted repo whose tmux session survived would otherwise be resurrected
  *    as an empty directory tree holding only `.claude/settings.local.json`;
  *  - errors are swallowed — a session create must never fail on hooks.
@@ -1550,12 +1553,12 @@ export async function applyWorkspaceHooks(workspace: string, install?: boolean):
     if (state === 'absent') return;
     if (state === 'unknown') {
       console.warn(
-        `[hooks] ${workspace} is not responding or not readable (unreachable mount?); Conclave hooks not checked or installed`
+        `[hooks] ${workspace} is not responding or not readable (unreachable mount?); ConclaveHub hooks not checked or installed`
       );
       return;
     }
     const shouldInstall = install ?? (await readWorkspaceHooksEnabled());
-    await (shouldInstall ? ensureConclaveHooks(workspace) : refreshStaleConclaveHooks(workspace));
+    await (shouldInstall ? ensureConclaveHubHooks(workspace) : refreshStaleConclaveHubHooks(workspace));
   } catch {
     // Best-effort by contract (see doc comment): hooks degrade to output-based
     // idle detection; the create goes ahead.
@@ -1567,7 +1570,7 @@ export async function applyWorkspaceHooks(workspace: string, install?: boolean):
  * for callers that live outside the web layer (cron, scheduled runs, the plan
  * orchestrator). Default ON: an absent key means a user who has never seen the
  * setting, and OFF for them would mean no tab alerts, no Approvals Inbox and no
- * respawn idle signals in every workspace Conclave did not scaffold itself.
+ * respawn idle signals in every workspace ConclaveHub did not scaffold itself.
  */
 async function readWorkspaceHooksEnabled(): Promise<boolean> {
   try {
@@ -1578,35 +1581,35 @@ async function readWorkspaceHooksEnabled(): Promise<boolean> {
   }
 }
 
-/** Unique marker identifying Conclave's own statusLine command (vs a user's). */
+/** Unique marker identifying ConclaveHub's own statusLine command (vs a user's). */
 const STATUSLINE_MARKER = '/api/status-telemetry';
 
 /**
  * The plan-usage statusLine exporter command. Mirrors the hook `curlCmd` pattern:
- * reads Claude Code's statusline stdin JSON, POSTs `{sessionId,data}` to Conclave,
+ * reads Claude Code's statusline stdin JSON, POSTs `{sessionId,data}` to ConclaveHub,
  * and prints the response body (a compact "⟳ 5h 15% · 7d 34%" footer) back to
  * stdout so the in-terminal statusline stays useful. Env vars resolve at runtime
  * (present in every managed session via tmux setenv), so the config is static.
  */
 export function generateStatusLineCommand(): string {
-  // `curl -sfk`: CONCLAVE_API_URL is loopback HTTPS with a self-signed cert in the
+  // `curl -sfk`: CONCLAVEHUB_API_URL is loopback HTTPS with a self-signed cert in the
   // production setup; without -k curl returns 000 and the statusline shows
   // nothing. -k is safe here (loopback only); -f keeps an HTTP error body off
-  // the statusline. On any failure it prints NOTHING: the old `|| echo conclave`
+  // the statusline. On any failure it prints NOTHING: the old `|| echo conclavehub`
   // is the bare word that a hand-run `claude` in a managed repo rendered, and
   // that reads as a broken config (discussion #405).
   return (
     `INPUT=$(cat 2>/dev/null || echo '{}'); ` +
-    `printf '{"sessionId":"%s","data":%s}' "$CONCLAVE_SESSION_ID" "$INPUT" | ` +
-    `curl -sfk -X POST "$CONCLAVE_API_URL${STATUSLINE_MARKER}" ` +
+    `printf '{"sessionId":"%s","data":%s}' "$CONCLAVEHUB_SESSION_ID" "$INPUT" | ` +
+    `curl -sfk -X POST "$CONCLAVEHUB_API_URL${STATUSLINE_MARKER}" ` +
     `-H 'Content-Type: application/json' ` +
-    `-H "X-Conclave-Hook-Secret: $(cat "$CONCLAVE_HOOK_SECRET_FILE" 2>/dev/null)" ` +
+    `-H "X-ConclaveHub-Hook-Secret: $(cat "$CONCLAVEHUB_HOOK_SECRET_FILE" 2>/dev/null)" ` +
     `--data @- 2>/dev/null || true`
   );
 }
 
 /**
- * Add or remove Conclave's plan-usage statusLine exporter in
+ * Add or remove ConclaveHub's plan-usage statusLine exporter in
  * `.claude/settings.local.json`. Only ever touches a statusLine that is OURS
  * (command targets `/api/status-telemetry`), so a user's hand-authored
  * statusLine is never removed OR overwritten — on both the enable and disable
@@ -1648,11 +1651,11 @@ export async function applyStatusLineConfig(casePath: string, enabled: boolean):
  * whenever the script content changes so `ensureStatusLineExporterScript`'s
  * content comparison rewrites stale copies on next use.
  */
-const STATUSLINE_EXPORTER_SCRIPT_MARKER = 'CONCLAVE_STATUSLINE_EXPORTER_V4';
+const STATUSLINE_EXPORTER_SCRIPT_MARKER = 'CONCLAVEHUB_STATUSLINE_EXPORTER_V4';
 
 function statusLineExporterScriptContent(): string {
   // Where the telemetry POST runs depends on who owns the footer. When the pane's
-  // env carries CONCLAVE_USER_STATUSLINE_CMD (set via tmux setenv by TmuxManager
+  // env carries CONCLAVEHUB_USER_STATUSLINE_CMD (set via tmux setenv by TmuxManager
   // when findEffectiveUserStatusLineCommand found the user's own REAL statusLine —
   // see that function's doc comment), the user's command owns the footer, so the
   // POST runs in a BACKGROUND subshell with stdin/stdout/stderr all closed
@@ -1665,24 +1668,24 @@ function statusLineExporterScriptContent(): string {
   // Absent a user statusline, NOTHING else will print the footer, so the POST runs
   // in the FOREGROUND and ITS OWN stdout becomes the footer — `/api/status-telemetry`
   // returns formatSessionStatusText(...) (model/tokens/context %) precisely so this
-  // can happen. If curl itself fails (refused/unreachable Conclave, or an HTTP
+  // can happen. If curl itself fails (refused/unreachable ConclaveHub, or an HTTP
   // error, which `-f` keeps off stdout) the footer is simply EMPTY (`|| true`):
-  // the old `|| echo conclave` rendered a bare brand word that reads as a broken
+  // the old `|| echo conclavehub` rendered a bare brand word that reads as a broken
   // config, the symptom discussion #405 opened with. `--max-time` bounds a
-  // HUNG (not just refused) Conclave so it cannot wedge the render indefinitely.
+  // HUNG (not just refused) ConclaveHub so it cannot wedge the render indefinitely.
   const post =
-    `printf '{"sessionId":"%s","data":%s}' "$CONCLAVE_SESSION_ID" "$INPUT" | ` +
-    `curl -sfk --max-time 5 -X POST "$CONCLAVE_API_URL${STATUSLINE_MARKER}" ` +
+    `printf '{"sessionId":"%s","data":%s}' "$CONCLAVEHUB_SESSION_ID" "$INPUT" | ` +
+    `curl -sfk --max-time 5 -X POST "$CONCLAVEHUB_API_URL${STATUSLINE_MARKER}" ` +
     `-H 'Content-Type: application/json' ` +
-    `-H "X-Conclave-Hook-Secret: $(cat "$CONCLAVE_HOOK_SECRET_FILE" 2>/dev/null)" ` +
+    `-H "X-ConclaveHub-Hook-Secret: $(cat "$CONCLAVEHUB_HOOK_SECRET_FILE" 2>/dev/null)" ` +
     `--data @-`;
   return (
     `#!/bin/sh\n` +
-    `# ${STATUSLINE_EXPORTER_SCRIPT_MARKER} — auto-generated by Conclave; safe to delete, regenerated on demand.\n` +
+    `# ${STATUSLINE_EXPORTER_SCRIPT_MARKER} — auto-generated by ConclaveHub; safe to delete, regenerated on demand.\n` +
     `INPUT=$(cat 2>/dev/null || echo '{}')\n` +
-    `if [ -n "$CONCLAVE_USER_STATUSLINE_CMD" ]; then\n` +
+    `if [ -n "$CONCLAVEHUB_USER_STATUSLINE_CMD" ]; then\n` +
     `  ( ${post} ) >/dev/null 2>&1 </dev/null &\n` +
-    `  printf '%s' "$INPUT" | sh -c "$CONCLAVE_USER_STATUSLINE_CMD"\n` +
+    `  printf '%s' "$INPUT" | sh -c "$CONCLAVEHUB_USER_STATUSLINE_CMD"\n` +
     `else\n` +
     `  ${post} 2>/dev/null || true\n` +
     `fi\n`
@@ -1707,7 +1710,7 @@ async function readStatusLineCommandFromFile(settingsPath: string): Promise<stri
  * the user's global `~/.claude/settings.json`. Returns undefined when none of
  * the three configures one.
  *
- * A legacy Conclave-marked entry in the project's OWN settings.local.json
+ * A legacy ConclaveHub-marked entry in the project's OWN settings.local.json
  * (written by an older build's disk-based mechanism) is never treated as a
  * real user command — resolveStatusLineCliCommand strips it before this ever
  * runs, so ordinarily this function never even sees one; the marker check
@@ -1731,8 +1734,8 @@ export async function findEffectiveUserStatusLineCommand(workingDir: string): Pr
  * path. Idempotent: only rewrites when the marker-versioned content differs.
  *
  * This is the fix for a real bug found live 2026-08-31: the exporter's
- * command string legitimately depends on `$CONCLAVE_SESSION_ID`,
- * `$CONCLAVE_API_URL`, `$CONCLAVE_HOOK_SECRET_FILE`, and its own internal
+ * command string legitimately depends on `$CONCLAVEHUB_SESSION_ID`,
+ * `$CONCLAVEHUB_API_URL`, `$CONCLAVEHUB_HOOK_SECRET_FILE`, and its own internal
  * `$INPUT` — all meant to be expanded ONLY when Claude Code itself finally
  * executes the statusLine command, using the PANE's tmux-setenv'd
  * environment. Passing that command as literal TEXT through
@@ -1783,7 +1786,7 @@ export async function ensureStatusLineExporterScript(): Promise<string> {
  * second persisted flag: it's the SAME boolean the App Settings chip checkbox
  * already writes (see `planUsageChipEnabled()` in settings-ui.js).
  *
- * This is what lets the on/off decision survive a Conclave restart (there is
+ * This is what lets the on/off decision survive a ConclaveHub restart (there is
  * no per-session state to lose — see the now-removed `Session._statusLineTelemetry`,
  * which WAS such a per-session field and went stale on every restart) and
  * apply uniformly across every claude session-creation path — interactive
@@ -1795,7 +1798,7 @@ export async function ensureStatusLineExporterScript(): Promise<string> {
  * An ABSENT key means ON, mirroring readWorkspaceHooksEnabled() above: the
  * client shows the chip and its checkbox as already on for a desktop that has
  * never touched the setting (planUsageChipEnabled() in settings-ui.js), and
- * the exporter only ever posts to THIS Conclave over loopback, so the honest
+ * the exporter only ever posts to THIS ConclaveHub over loopback, so the honest
  * default for an install that never said otherwise is the one the user can
  * see. Resolving the default here, in the reader, is what lets
  * `GET /api/settings` stay a plain read: a reconcile write there ran on every
@@ -1896,11 +1899,11 @@ function keepWarmSettingsFrom(settings: Record<string, unknown>): KeepWarmSettin
  * session-cli-registry-bridge.ts) — never written to disk. This supersedes
  * the old applyStatusLineConfig(path, true) disk-write: a file-based
  * statusLine leaked into any plain `claude` run in that directory outside
- * Conclave entirely (it took precedence over the user's own global/project
+ * ConclaveHub entirely (it took precedence over the user's own global/project
  * statusline with no disclosure and no way to remove it — found live
  * 2026-08-31).
  *
- * Also self-heals: if an OLDER Conclave build already wrote its marked
+ * Also self-heals: if an OLDER ConclaveHub build already wrote its marked
  * exporter into this workspace's settings.local.json, it is stripped here
  * (isOurs-guarded, same as applyStatusLineConfig's removal branch) so every
  * workspace migrates off the disk-based mechanism the first time a session
@@ -1956,23 +1959,23 @@ export async function resolveStatusLineCliCommand(
  * `BACKGROUND_WAKE_MARKER_PREFIX`: ownership is decided on the prefix so a wording
  * change in the full marker cannot disown every previously injected copy.
  */
-const AGENT_SKILL_MARKER_PREFIX = '<!-- conclave-managed-agent-skill';
+const AGENT_SKILL_MARKER_PREFIX = '<!-- conclavehub-managed-agent-skill';
 
 /**
  * Marker appended to the injected SKILL.md. Its presence is what makes a copy OURS:
- * install/refresh/remove all refuse to touch a `skills/conclave` whose SKILL.md lacks
+ * install/refresh/remove all refuse to touch a `skills/conclavehub` whose SKILL.md lacks
  * it, so a user's hand-authored or hand-edited-and-de-marked skill is never clobbered.
  */
-const AGENT_SKILL_MARKER = `${AGENT_SKILL_MARKER_PREFIX}: installed by Conclave; edits are overwritten while the agent-skill setting is on -->`;
+const AGENT_SKILL_MARKER = `${AGENT_SKILL_MARKER_PREFIX}: installed by ConclaveHub; edits are overwritten while the agent-skill setting is on -->`;
 
 /**
- * Packaged source of the skill: `skills/conclave/` at the package root. Resolved
+ * Packaged source of the skill: `skills/conclavehub/` at the package root. Resolved
  * relative to this module so it works from `src/` (tsx dev), `dist/` (tsc build),
  * and an npm install (`files` includes `skills`), all of which sit one level below
  * the package root.
  */
 function agentSkillSourceDir(): string {
-  return join(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'conclave');
+  return join(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'conclavehub');
 }
 
 interface AgentSkillFile {
@@ -2009,7 +2012,7 @@ async function readAgentSkillSource(): Promise<AgentSkillFile[]> {
  * the file (20KB+, several write() syscalls) lets a load that lands mid-write see a
  * TRUNCATED skill. rename() swaps the finished file in one step, so a
  * reader sees either the old copy or the new one. The pid+random temp name matters
- * because `conclave skill install` writes these same paths from a DIFFERENT process than
+ * because `conclavehub skill install` writes these same paths from a DIFFERENT process than
  * the server, where the in-process lock cannot help: a shared temp name would let the
  * two tear each other's payload (same reasoning as user-store.ts).
  */
@@ -2059,10 +2062,10 @@ async function agentSkillSubdirIsSymlink(skillDir: string, files: AgentSkillFile
 }
 
 /**
- * The ignore file every Conclave-managed skill copy carries, and what it holds: `*`
+ * The ignore file every ConclaveHub-managed skill copy carries, and what it holds: `*`
  * matches everything in the copy's own folder (the ignore file included), so a user's
- * repository never lists `.claude/skills/conclave/` (or `.agents/skills/conclave/`) as
- * untracked, without Conclave touching the repository's own `.gitignore` or
+ * repository never lists `.claude/skills/conclavehub/` (or `.agents/skills/conclavehub/`) as
+ * untracked, without ConclaveHub touching the repository's own `.gitignore` or
  * `info/exclude`. Same idea as the prompt-uploads folder (`ensureUploadDir`).
  *
  * Deliberately NOT part of `readAgentSkillSource()`: it is written once with O_EXCL and
@@ -2070,7 +2073,7 @@ async function agentSkillSubdirIsSymlink(skillDir: string, files: AgentSkillFile
  *
  * Measured against Claude Code 2.1.319, whose skill discovery runs `git check-ignore`
  * only on directories at or above `.claude/skills` (the nested-skills walk), never on a
- * skill folder or its SKILL.md: a `*` inside `conclave/` ignores the folder's CONTENTS,
+ * skill folder or its SKILL.md: a `*` inside `conclavehub/` ignores the folder's CONTENTS,
  * not the folder, so the skill still loads. Codex 0.162 does no gitignore check on skills.
  */
 const AGENT_SKILL_GITIGNORE = '.gitignore';
@@ -2097,7 +2100,7 @@ async function ensureAgentSkillGitignore(skillDir: string): Promise<boolean> {
 
 /**
  * Remove the copy's `.gitignore` only when it is the LAST thing in the folder and holds
- * exactly what Conclave writes. Anything else in the folder (a user's own notes) keeps
+ * exactly what ConclaveHub writes. Anything else in the folder (a user's own notes) keeps
  * the ignore file, so those files stay out of `git status` as they were, and a
  * `.gitignore` with other content is the user's.
  */
@@ -2125,13 +2128,13 @@ export type AgentSkillApplyResult =
   | 'symlink'; // the skill dir, its parent or a folder inside it is a symlink; left untouched
 
 /**
- * Install or refresh the Conclave agent skill into `skillDir` (a `.../conclave`
- * directory, e.g. `<case>/.claude/skills/conclave`, `~/.claude/skills/conclave` or
- * `<case>/.agents/skills/conclave`).
+ * Install or refresh the ConclaveHub agent skill into `skillDir` (a `.../conclavehub`
+ * directory, e.g. `<case>/.claude/skills/conclavehub`, `~/.claude/skills/conclavehub` or
+ * `<case>/.agents/skills/conclavehub`).
  *
  * Refuses these shapes rather than writing through them:
  * - a SYMLINK at the skill dir or its `skills/` parent: this repo's own dogfooding
- *   layout (`.claude/skills/conclave -> ../../skills/conclave`) would otherwise have
+ *   layout (`.claude/skills/conclavehub -> ../../skills/conclavehub`) would otherwise have
  *   the injector overwrite the repo source through the link;
  * - a SYMLINK at a folder inside the copy (`reference/`), which would carry the skill's
  *   files to wherever it points (`agentSkillSubdirIsSymlink`);
@@ -2188,8 +2191,8 @@ export async function installAgentSkillInto(skillDir: string): Promise<AgentSkil
 }
 
 /**
- * Seed a session's agent preamble file (`$XDG_CACHE_HOME/conclave-agent-<id>.sh`,
- * default `~/.cache/`) from the packaged `skills/conclave/preamble.sh`, so the agent
+ * Seed a session's agent preamble file (`$XDG_CACHE_HOME/conclavehub-agent-<id>.sh`,
+ * default `~/.cache/`) from the packaged `skills/conclavehub/preamble.sh`, so the agent
  * skill's §0 bootstrap collapses to a two-line loader instead of a ~150-line block the
  * model has to type out (measured live: that paste alone cost a spawn run ~47 s of
  * generation time). The path formula must match the skill's
@@ -2201,7 +2204,7 @@ export async function installAgentSkillInto(skillDir: string): Promise<AgentSkil
  * best-effort: the skill's §0 fallback block self-heals a missing or stale file. Codex
  * caveat: a local codex started without `--no-daemon` (older than 0.162, or its version
  * probe failed) can run tool commands in a shared app-server daemon whose
- * `CONCLAVE_SESSION_ID` is the starting session's, so its loader looks for that session's
+ * `CONCLAVEHUB_SESSION_ID` is the starting session's, so its loader looks for that session's
  * file and its self id is wrong; the skill tells the agent how to notice.
  */
 export async function seedAgentSessionPreamble(sessionId: string): Promise<void> {
@@ -2215,13 +2218,13 @@ function agentPreambleCacheDir(): string {
   return process.env.XDG_CACHE_HOME || join(homedir(), '.cache');
 }
 
-/** `conclave-agent-<sessionId>.sh` in that directory. */
+/** `conclavehub-agent-<sessionId>.sh` in that directory. */
 function agentPreamblePath(sessionId: string): string {
-  return join(agentPreambleCacheDir(), `conclave-agent-${sessionId}.sh`);
+  return join(agentPreambleCacheDir(), `conclavehub-agent-${sessionId}.sh`);
 }
 
 /** Matches exactly what seedAgentSessionPreamble writes, and nothing else in ~/.cache. */
-const AGENT_PREAMBLE_FILE_PATTERN = /^conclave-agent-(.+)\.sh$/;
+const AGENT_PREAMBLE_FILE_PATTERN = /^conclavehub-agent-(.+)\.sh$/;
 
 /** How long a preamble cache with no live session behind it is kept before the sweep takes it. */
 export const AGENT_PREAMBLE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -2283,11 +2286,11 @@ export async function pruneAgentSessionPreambles(
 }
 
 /**
- * Refresh the USER-LEVEL skill copy (`~/.claude/skills/conclave`) IF one exists and is
- * Conclave-managed. `conclave skill install` (no `--case`) writes that copy once, and
+ * Refresh the USER-LEVEL skill copy (`~/.claude/skills/conclavehub`) IF one exists and is
+ * ConclaveHub-managed. `conclavehub skill install` (no `--case`) writes that copy once, and
  * unlike per-case copies (re-installed on every session create) nothing ever refreshed
  * it, so it stayed at whatever version installed it. That matters because Claude Code
- * loads the USER-LEVEL copy over a case's fresh one when both carry the name `conclave`:
+ * loads the USER-LEVEL copy over a case's fresh one when both carry the name `conclavehub`:
  * observed live 2026-08-14, an Aug 9 user copy (pre fast-path, pre lineage header)
  * shadowed the current per-case injections, so every agent-driven spawn ran the old
  * recipes, spawned workers serially, and lost their lineage arcs.
@@ -2296,7 +2299,7 @@ export async function pruneAgentSessionPreambles(
  * copy), and foreign/symlink copies are refused by installAgentSkillInto itself.
  */
 export async function refreshUserAgentSkill(): Promise<AgentSkillApplyResult | 'absent'> {
-  const skillDir = join(homedir(), '.claude', 'skills', 'conclave');
+  const skillDir = join(homedir(), '.claude', 'skills', 'conclavehub');
   try {
     const existing = await readFile(join(skillDir, 'SKILL.md'), 'utf-8');
     if (!existing.includes(AGENT_SKILL_MARKER_PREFIX)) return 'foreign';
@@ -2307,7 +2310,7 @@ export async function refreshUserAgentSkill(): Promise<AgentSkillApplyResult | '
 }
 
 /**
- * Remove a Conclave-managed skill copy from `skillDir`. Same ownership and symlink
+ * Remove a ConclaveHub-managed skill copy from `skillDir`. Same ownership and symlink
  * refusals as the install path. Deletes only files the packaged source would have
  * written (never `rm -rf`, so a user's extra files in the directory survive), then
  * the copy's own `.gitignore` when nothing else is left beside it, then prunes the
@@ -2349,7 +2352,7 @@ export async function removeAgentSkillFrom(skillDir: string): Promise<AgentSkill
 // ============================================================================
 
 /** Marks the hook file this module owns inside a workspace. */
-const OMP_APPROVAL_HOOK_MARKER = 'CONCLAVE_OMP_APPROVAL_HOOK_V1';
+const OMP_APPROVAL_HOOK_MARKER = 'CONCLAVEHUB_OMP_APPROVAL_HOOK_V1';
 
 /**
  * omp's own hook directory, workspace-relative. omp scans `<cwd>/.claude/hooks/pre`
@@ -2360,10 +2363,10 @@ const OMP_APPROVAL_HOOK_MARKER = 'CONCLAVE_OMP_APPROVAL_HOOK_V1';
  * per-user install is needed and removing the workspace removes the hook.
  */
 export const OMP_APPROVAL_HOOK_DIR = '.claude/hooks/pre';
-export const OMP_APPROVAL_HOOK_FILE = 'conclave-approval.ts';
+export const OMP_APPROVAL_HOOK_FILE = 'conclavehub-approval.ts';
 
 /**
- * Source of the hook that turns omp's own approval events into Conclave hook events.
+ * Source of the hook that turns omp's own approval events into ConclaveHub hook events.
  *
  * WHY this exists: omp installs no Claude-style `settings.local.json` hook block — its
  * hooks are modules — so without this file an omp pane asking for tool approval is
@@ -2388,8 +2391,8 @@ export const OMP_APPROVAL_HOOK_FILE = 'conclave-approval.ts';
  * `reason` is omp's POLICY note (a restricted folder, a critical-pattern match), not the
  * command, and is absent on an ordinary mode-raised prompt, so it rides `message`.
  *
- * HTTPS: `CONCLAVE_API_URL` is loopback HTTPS with a self-signed certificate on `--https`
- * and tailscale installs (Conclave's own hook curl passes `-k`, the DeepSeek shim sets
+ * HTTPS: `CONCLAVEHUB_API_URL` is loopback HTTPS with a self-signed certificate on `--https`
+ * and tailscale installs (ConclaveHub's own hook curl passes `-k`, the DeepSeek shim sets
  * `rejectUnauthorized: false`). omp runs on Bun, whose fetch verifies certificates by
  * default, so an `https:` URL gets Bun's `tls: { rejectUnauthorized: false }`.
  *
@@ -2398,29 +2401,29 @@ export const OMP_APPROVAL_HOOK_FILE = 'conclave-approval.ts';
  * unbounded — each POST carries a short AbortSignal and the handlers never await it.
  */
 export function generateOmpApprovalHook(): string {
-  return `// ${OMP_APPROVAL_HOOK_MARKER} — auto-generated by Conclave; safe to delete, rewritten when a session is created.
+  return `// ${OMP_APPROVAL_HOOK_MARKER} — auto-generated by ConclaveHub; safe to delete, rewritten when a session is created.
 //
-// Reports omp's tool-approval dialogs to Conclave's /api/hook-event so an omp pane
+// Reports omp's tool-approval dialogs to ConclaveHub's /api/hook-event so an omp pane
 // raises a tab alert and a desktop notification. Answer the dialog in the terminal.
-// Conclave owns this file: a foreign file of the same name is never overwritten.
+// ConclaveHub owns this file: a foreign file of the same name is never overwritten.
 import { readFile } from "node:fs/promises";
 import type { HookAPI } from "@oh-my-pi/pi-coding-agent/extensibility/hooks";
 
-const API_URL = process.env.CONCLAVE_API_URL;
-const SESSION_ID = process.env.CONCLAVE_SESSION_ID;
-const SECRET_FILE = process.env.CONCLAVE_HOOK_SECRET_FILE;
+const API_URL = process.env.CONCLAVEHUB_API_URL;
+const SESSION_ID = process.env.CONCLAVEHUB_SESSION_ID;
+const SECRET_FILE = process.env.CONCLAVEHUB_HOOK_SECRET_FILE;
 // Loopback HTTPS (--https, tailscale) uses a self-signed certificate, which Bun's fetch
-// refuses by default; Conclave's own hook curl passes -k for the same reason.
+// refuses by default; ConclaveHub's own hook curl passes -k for the same reason.
 const TLS = API_URL?.startsWith("https:") ? { tls: { rejectUnauthorized: false } } : {};
 
-/** POST one Conclave hook event. Never throws; bounded by its timeout. */
+/** POST one ConclaveHub hook event. Never throws; bounded by its timeout. */
 async function send(event: string, data: Record<string, unknown>): Promise<void> {
   if (!API_URL || !SESSION_ID) return;
   try {
     const secret = SECRET_FILE ? (await readFile(SECRET_FILE, "utf8")).trim() : "";
     await fetch(\`\${API_URL}/api/hook-event\`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Conclave-Hook-Secret": secret },
+      headers: { "Content-Type": "application/json", "X-ConclaveHub-Hook-Secret": secret },
       body: JSON.stringify({ event, sessionId: SESSION_ID, data }),
       signal: AbortSignal.timeout(5000),
       ...TLS,
@@ -2437,8 +2440,8 @@ function report(event: string, data: Record<string, unknown>): void {
   chain = chain.then(() => send(event, data));
 }
 
-export default function conclaveApprovalHook(pi: HookAPI): void {
-  // Calls in one batch can each wait on their own prompt, and Conclave keeps one alert per
+export default function conclavehubApprovalHook(pi: HookAPI): void {
+  // Calls in one batch can each wait on their own prompt, and ConclaveHub keeps one alert per
   // session, so it is cleared only when the LAST pending approval resolves.
   const pending = new Set<string>();
 
@@ -2471,7 +2474,7 @@ export type ApprovalHookApplyResult = 'installed' | 'refreshed' | 'unchanged' | 
  * Ownership: the file carries `OMP_APPROVAL_HOOK_MARKER` (the generated module has it
  * in its header, and the check takes it anywhere in the file). A file
  * WITHOUT the marker is somebody else's hook and is left untouched (`foreign`) — the
- * same posture `installAgentSkillInto` takes, so Conclave never clobbers user work.
+ * same posture `installAgentSkillInto` takes, so ConclaveHub never clobbers user work.
  * EVERY component below the workspace (`.claude`, `.claude/hooks`, `.claude/hooks/pre`)
  * and the target file itself is `lstat`ed, and a symlink anywhere is refused rather than
  * written through: a linked `.claude/hooks` once put `pre/<file>` in the link's target.
@@ -2524,13 +2527,13 @@ export function agentSkillDir(
   return capabilities.agentSkillDir ?? CLAUDE_AGENT_SKILL_DIR;
 }
 
-/** `<casePath>/<dir>/conclave`, the directory the skill's SKILL.md lives in. */
+/** `<casePath>/<dir>/conclavehub`, the directory the skill's SKILL.md lives in. */
 export function agentSkillDirFor(casePath: string, dir: AgentSkillDir): string {
-  return join(casePath, dir, 'conclave');
+  return join(casePath, dir, 'conclavehub');
 }
 
 /**
- * Add or remove the Conclave agent skill in `<case>/<dir>/conclave`, where `dir` is the
+ * Add or remove the ConclaveHub agent skill in `<case>/<dir>/conclavehub`, where `dir` is the
  * skills directory the session's CLI scans (default: Claude Code's `.claude/skills`;
  * callers resolve it with `agentSkillDir()`), mirroring `applyStatusLineConfig`'s
  * shape. Gated by the synced `agentSkillEnabled` app setting: default ON since 1.50.0
@@ -2547,7 +2550,7 @@ export function agentSkillDirFor(casePath: string, dir: AgentSkillDir): string {
  * no server-side toggle-off sweep (it would have to walk every case, including ones
  * with live sessions, and would hit exactly the shared-workspace hazard above), so
  * already-injected copies stay on disk until removed per case with
- * `conclave skill uninstall --case <name>`, which removes the Conclave-managed copy from
+ * `conclavehub skill uninstall --case <name>`, which removes the ConclaveHub-managed copy from
  * every skills directory the registry could have written. The `enabled: false` branch
  * here backs that CLI and the tests; it has no server call site. Keep the README's
  * Agent Skill note in sync if this ever changes.

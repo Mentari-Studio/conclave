@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyReply } from 'fastify';
 import { CleanupManager } from '../src/utils/index.js';
 import { SseStreamManager } from '../src/web/sse-stream-manager.js';
-import type { Db } from '../src/agents/conclave-db.js';
+import type { Db } from '../src/agents/conclavehub-db.js';
 import type { Meeting } from '../src/agents/meeting-store.js';
 import type { Workspace } from '../src/agents/workspace-store.js';
 import type { Task } from '../src/agents/task-store.js';
@@ -115,7 +115,7 @@ describe('activity transcripts', () => {
     await mkdir(root, { recursive: true });
     const path = join(root, 'rollout-owner.jsonl');
     const row = (type: string, payload: object, offset = 0) => ({ timestamp: iso(at + offset), type, payload });
-    const meta = (id: string) => row('session_meta', { id, originator: 'conclave_' + id, cwd });
+    const meta = (id: string) => row('session_meta', { id, originator: 'conclavehub_' + id, cwd });
     await writeFile(join(root, 'rollout-other.jsonl'), lines([meta('other')]));
     await writeFile(
       path,

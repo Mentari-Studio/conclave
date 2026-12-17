@@ -1,5 +1,5 @@
 /**
- * @fileoverview Conclave chat routes (BRAINSTORM L step 4). Admin-only in multi-user mode, like every
+ * @fileoverview ConclaveHub chat routes (BRAINSTORM L step 4). Admin-only in multi-user mode, like every
  * agent route (`agentGate`). The user reads and posts; an agent posts only through
  * `/api/agents/self/post` (its `post_message` tool), into the workspace whose main folder its session
  * runs in.
@@ -92,7 +92,7 @@ import {
 } from '../../agents/custom-emoji.js';
 import { probePathKind } from '../../utils/bounded-path-probe.js';
 import { resolveCasePath } from './case-routes.js';
-import { getProfile } from '../conclave-profile.js';
+import { getProfile } from '../conclavehub-profile.js';
 import { getAuthUser, isAdmin, requireAdmin } from '../route-helpers.js';
 import { isMultiUserMode } from '../../config/multiuser.js';
 import { findUser } from '../../user-store.js';
@@ -266,7 +266,7 @@ async function workspace(id: string): Promise<Workspace> {
 }
 
 async function rejectFreeTierHistoryRead(req: FastifyRequest): Promise<void> {
-  if (!req.headers['x-conclave-parent-session']) return;
+  if (!req.headers['x-conclavehub-parent-session']) return;
   const c = await resolveCaller(req, 'self');
   if (c.freeTier) {
     throw new AgentStoreError(
@@ -1342,7 +1342,7 @@ export function registerChatRoutes(
     try {
       const who = await asker(req);
       if (who.id === ORG_ROOT)
-        throw new AgentStoreError('"self" needs the X-Conclave-Parent-Session header', 'invalid');
+        throw new AgentStoreError('"self" needs the X-ConclaveHub-Parent-Session header', 'invalid');
       const ws = await workspaceForCase(who.caseName);
       if (!ws)
         throw new AgentStoreError('This session is not in a workspace, so there is no chat to post in', 'invalid');

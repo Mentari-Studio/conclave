@@ -30,7 +30,7 @@
  *    on the alternate screen, Claude's repaint mode) leaves the xterm no
  *    scrollback, so the wheel pages the CLI's own transcript with
  *    PageUp/PageDown (_maybePageCliTranscript) through the primary pane's gates
- *    and its pure gesture rules (ConclaveTerminalInput.pageKeysForGesture), plus
+ *    and its pure gesture rules (ConclaveHubTerminalInput.pageKeysForGesture), plus
  *    an overflow-row discount for this pane's capture-before-resize load
  *    (_localRows), only while the viewport is on the live screen (a wheel-down
  *    from those overflow rows is xterm's, and brings it home), and never while
@@ -51,10 +51,10 @@
  *    Android tablet, or a large foldable unfolded in landscape, reaches.
  *
  * @dependency vendor/xterm.js, vendor/xterm-addon-fit.js
- * @dependency constants.js (window.ConclaveTerminalFont, window.ConclaveFetchDeadline, DEFAULT_SCROLLBACK, TERMINAL_TAIL_SIZE, SHELL_LOAD_BASE_QUERY, SHELL_LOAD_QUERY, TERMINAL_CHUNK_SIZE)
- * @dependency terminal-ui.js (conclaveCurrentXtermTheme, conclaveCurrentSkinIsLight, ConclaveTerminalInput.shouldSuppressTerminalQueryResponse/isTerminalFocusOrMouseReport/wheelDeltaLines/wheelTicksForGesture/coalesceScrollBytes/sgrWheelReports/pageKeysForGesture, app._shouldForwardWheelToApp/_localScrollbackIsHollow/_terminalViewportAtBottom/_clientPointToCell/_handleDesktopTerminalClick, app.tabAlerts)
- * @dependency terminal-keycode229-recovery.js (window.ConclaveKeyCode229Recovery, optional: absent, xterm's own textarea handling stands)
- * @dependency terminal-ios-native-input.js (window.ConclaveIosNativeInput, optional iOS native editing owner)
+ * @dependency constants.js (window.ConclaveHubTerminalFont, window.ConclaveHubFetchDeadline, DEFAULT_SCROLLBACK, TERMINAL_TAIL_SIZE, SHELL_LOAD_BASE_QUERY, SHELL_LOAD_QUERY, TERMINAL_CHUNK_SIZE)
+ * @dependency terminal-ui.js (conclavehubCurrentXtermTheme, conclavehubCurrentSkinIsLight, ConclaveHubTerminalInput.shouldSuppressTerminalQueryResponse/isTerminalFocusOrMouseReport/wheelDeltaLines/wheelTicksForGesture/coalesceScrollBytes/sgrWheelReports/pageKeysForGesture, app._shouldForwardWheelToApp/_localScrollbackIsHollow/_terminalViewportAtBottom/_clientPointToCell/_handleDesktopTerminalClick, app.tabAlerts)
+ * @dependency terminal-keycode229-recovery.js (window.ConclaveHubKeyCode229Recovery, optional: absent, xterm's own textarea handling stands)
+ * @dependency terminal-ios-native-input.js (window.ConclaveHubIosNativeInput, optional iOS native editing owner)
  * @loadorder 7.4 of 16, loaded after terminal-ui.js and before terminal-split.js
  */
 
@@ -210,7 +210,7 @@
       this._onFocusIn = null;
       // Hollow-buffer paging (_maybePageCliTranscript): the gesture in progress
       // (travel short of a whole page, its direction and last event time), the
-      // state ConclaveTerminalInput.pageKeysForGesture hands back.
+      // state ConclaveHubTerminalInput.pageKeysForGesture hands back.
       this._pageKeyGesture = null;
       // Shift+wheel travel short of a whole line, carried to the next wheel
       // event (_maybeScrollLocalOnShift).
@@ -234,16 +234,16 @@
 
     async connect() {
       this._wheelNativeStarted = false;
-      const savedFontSize = this.fontSize ?? parseInt(localStorage.getItem('conclave-font-size'), 10);
+      const savedFontSize = this.fontSize ?? parseInt(localStorage.getItem('conclavehub-font-size'), 10);
       this.terminal = new Terminal({
-        theme: { ...global.conclaveCurrentXtermTheme() },
-        fontFamily: global.ConclaveTerminalFont.resolve(this.fontSettings.terminalFontFamily),
-        ...global.ConclaveTerminalFont.resolveWeights(this.fontSettings),
+        theme: { ...global.conclavehubCurrentXtermTheme() },
+        fontFamily: global.ConclaveHubTerminalFont.resolve(this.fontSettings.terminalFontFamily),
+        ...global.ConclaveHubTerminalFont.resolveWeights(this.fontSettings),
         fontSize: Number.isFinite(savedFontSize) ? savedFontSize : 14,
         lineHeight: 1.2,
         cursorBlink: false,
         cursorStyle: 'block',
-        minimumContrastRatio: global.conclaveCurrentSkinIsLight() ? 4.5 : 1,
+        minimumContrastRatio: global.conclavehubCurrentSkinIsLight() ? 4.5 : 1,
         scrollback: this.scrollback ?? DEFAULT_SCROLLBACK,
         allowTransparency: true,
         allowProposedApi: true,
@@ -289,7 +289,7 @@
       // same keystroke window would stand down and be lost.
       this.terminal.onData((data) => {
         try {
-          const input = global.ConclaveTerminalInput;
+          const input = global.ConclaveHubTerminalInput;
           if (!input?.shouldSuppressTerminalQueryResponse?.(data) && !input?.isTerminalFocusOrMouseReport?.(data)) {
             this._keyCode229Recovery?.notifyCanonicalData?.();
           }
@@ -348,7 +348,7 @@
         if (global.app?.tileShortcutFor?.(ev)) return false;
         // Ctrl+V / Cmd+V: the primary pane's paste trap, aimed at THIS pane, so
         // a pasted image uploads to this pane's session and its path is typed
-        // here. Plain text goes to this pane's session as a Conclave-built
+        // here. Plain text goes to this pane's session as a ConclaveHub-built
         // bracketed-paste frame; this terminal is only refocused and receives
         // input(framed), which onData delivers. Mirrors terminal-ui.js's own
         // Ctrl+V gate; without it xterm's default only ever pasted text.
@@ -448,7 +448,7 @@
       const app = global.app;
       const cid = app?._clientId ? `${app._clientId}:${app._wsTabNonce}:tile` : '';
       const cidQuery = cid ? `?cid=${encodeURIComponent(cid)}` : '';
-      this._socketUrl = `${proto}//${location.host}${window.ConclaveBase.base}/ws/sessions/${this.sessionId}/terminal${cidQuery}`;
+      this._socketUrl = `${proto}//${location.host}${window.ConclaveHubBase.base}/ws/sessions/${this.sessionId}/terminal${cidQuery}`;
       this._openSocket();
     }
 
@@ -579,7 +579,7 @@
     // reaches here for the CURRENT socket, see _openSocket). Everything else,
     // including the redelivery sweep force-closing a silent socket (1005), is
     // transient and reconnects on the primary pane's backoff ladder
-    // (ConclaveWsReconnect, constants.js) plus jitter.
+    // (ConclaveHubWsReconnect, constants.js) plus jitter.
     _onSocketClosed(event) {
       this._wsReady = false;
       this._wsClosed = true;
@@ -599,7 +599,7 @@
 
     _scheduleReconnect(code) {
       if (this._destroyed || !this._socketUrl || this._reconnectTimer) return;
-      const plan = global.ConclaveWsReconnect?.plan?.(code ?? 1006, this._reconnectAttempts) || {
+      const plan = global.ConclaveHubWsReconnect?.plan?.(code ?? 1006, this._reconnectAttempts) || {
         action: 'reconnect',
         delayMs: 1000,
       };
@@ -633,7 +633,7 @@
     // program asked for, but nobody typed it: it goes out once, never
     // persisted. Same predicates as the primary pane (terminal-ui.js onData).
     _onTerminalData(data) {
-      const input = global.ConclaveTerminalInput;
+      const input = global.ConclaveHubTerminalInput;
       if (input?.shouldSuppressTerminalQueryResponse?.(data)) return;
       const app = global.app;
       if (input?.isTerminalFocusOrMouseReport?.(data)) {
@@ -649,7 +649,7 @@
       this._destroyIosNativeInput();
       this._destroyKeyCode229Recovery();
       if (!this.terminal) return;
-      const nativeInput = global.ConclaveIosNativeInput;
+      const nativeInput = global.ConclaveHubIosNativeInput;
       if (!nativeInput?.isSupported?.()) {
         this._createKeyCode229Recovery();
         return;
@@ -722,7 +722,7 @@
       if (!this.terminal) return;
       try {
         this._keyCode229Recovery =
-          global.ConclaveKeyCode229Recovery?.create?.({
+          global.ConclaveHubKeyCode229Recovery?.create?.({
             textarea: this.terminal.textarea,
             emitRecovered: (data) => this._onTerminalData(data),
             getCompositionHelper: () => this.terminal?._core?._compositionHelper,
@@ -804,7 +804,7 @@
     // into this xterm on every load; a shell loads the `tail=` window. A
     // non-shell (TUI) session gets one full replay, or the same bounded window
     // with `boundedLoad` (grid tiles). `fetch` here goes through the global
-    // wrapper (constants.js), which already prefixes ConclaveBase, unlike the
+    // wrapper (constants.js), which already prefixes ConclaveHubBase, unlike the
     // raw WebSocket URL above, which does not.
     //
     // A refresh replaces what the pane shows, in the primary pane's order
@@ -835,7 +835,7 @@
         let replayed = false;
         let capturedAt = 0;
         // A deadline covering the body as well as the headers (the primary
-        // pane's budgets, ConclaveFetchDeadline): a capture that never answers
+        // pane's budgets, ConclaveHubFetchDeadline): a capture that never answers
         // would otherwise hold this pane's single-flight flag, and in the grid
         // the one load queue every tile waits behind, forever. Re-armed once a
         // refresh's headers land (below), so one signal carries both budgets.
@@ -859,7 +859,7 @@
               : `full=1&tail=${TERMINAL_TAIL_SIZE}${this._historyLinesQuery()}`;
           }
           this._loadAbort = controller;
-          armDeadline(global.ConclaveFetchDeadline?.terminalFetchDeadlineMs?.({ full: !shell }) ?? 45000);
+          armDeadline(global.ConclaveHubFetchDeadline?.terminalFetchDeadlineMs?.({ full: !shell }) ?? 45000);
           let payload;
           try {
             const res = await fetch(
@@ -1052,7 +1052,7 @@
     // refresh it starts achieved.
     _scheduleDropRecovery() {
       if (this._dropRecoveryTimer || this._destroyed) return;
-      const delay = global.ConclaveDroppedOutput?.DROP_RECOVERY_DELAY_MS ?? 2000;
+      const delay = global.ConclaveHubDroppedOutput?.DROP_RECOVERY_DELAY_MS ?? 2000;
       this._dropRecoveryTimer = setTimeout(() => {
         this._dropRecoveryTimer = null;
         if (this._destroyed || !this._liveDropped) return;
@@ -1079,7 +1079,7 @@
       // Another try is already on its way: the debounce, or a trailing refresh.
       if (this._dropRecoveryTimer || this._bufferRefreshPending) return;
       const retry =
-        global.ConclaveDroppedOutput?.shouldRetryDroppedOutputRecovery?.({
+        global.ConclaveHubDroppedOutput?.shouldRetryDroppedOutputRecovery?.({
           repainted: false,
           timedOut,
           attempt: Math.max(0, this._dropRecoveryAttempt - 1),
@@ -1147,7 +1147,7 @@
     // handler and _forwardScrollToApp (terminal-ui.js; keep them in step).
     // Fullscreen Claude (2.1.187+) and measured tracked Codex scroll their own
     // transcripts on SGR wheel reports while cliMouseTracking is on,
-    // while this xterm holds only Conclave's replayed repaint frames (tmux keeps
+    // while this xterm holds only ConclaveHub's replayed repaint frames (tmux keeps
     // no history for such a pane). Left to xterm, the wheel dragged those stale
     // frames, including the CLI's pinned input box, up the tile, or scrolled
     // nothing at all. The gate is the primary pane's own, asked for THIS pane
@@ -1161,7 +1161,7 @@
     _maybeForwardWheelToCli(ev) {
       if (this._destroyed || !this.terminal || !ev) return false;
       const app = global.app;
-      const input = global.ConclaveTerminalInput;
+      const input = global.ConclaveHubTerminalInput;
       if (!app?._shouldForwardWheelToApp || !input?.sgrWheelReports || !input.wheelTicksForGesture) return false;
       // xterm's own encoder forwards the wheel while the CLI's tracking reaches
       // it, and its alt-scroll owns the alternate buffer, as in the primary pane.
@@ -1196,7 +1196,7 @@
     // consumed here.
     _maybeScrollLocalOnShift(ev) {
       if (this._destroyed || !this.terminal || !ev?.shiftKey) return false;
-      const input = global.ConclaveTerminalInput;
+      const input = global.ConclaveHubTerminalInput;
       if (!input?.wheelDeltaLines) return false;
       // xterm's own encoder forwards the wheel while the CLI's tracking reaches
       // it, and its alt-scroll owns the alternate buffer, as in the primary pane.
@@ -1245,7 +1245,7 @@
     // the active one), so the CLI rules stay in terminal-ui.js and this file
     // names no CLI. The gesture rules (first-event page, notch debt,
     // pinch and sideways-swipe consume) are the shared pure
-    // ConclaveTerminalInput.pageKeysForGesture, run on this tile's own state.
+    // ConclaveHubTerminalInput.pageKeysForGesture, run on this tile's own state.
     // The primary pane's unloaded-scrollback fall-through (`paneHistoryLines`
     // > 0 with baseY 0, after a restart's tail replay) has no twin here: a tile
     // loads tmux's rendered history (`full=1`), so it does not share that
@@ -1254,7 +1254,7 @@
     _maybePageCliTranscript(ev) {
       if (this._destroyed || !this.terminal || !ev || ev.shiftKey) return false;
       const app = global.app;
-      const input = global.ConclaveTerminalInput;
+      const input = global.ConclaveHubTerminalInput;
       if (!app || !input?.pageKeysForGesture || !input.wheelDeltaLines) return false;
       // xterm's own encoder forwards the wheel while the CLI's tracking reaches
       // it (a shell running htop), as in the primary pane.
@@ -1284,7 +1284,7 @@
       // selector. Consumed, so xterm does not scroll the rows under it either.
       if (app.tabAlerts?.get(this.sessionId) === 'action') return true;
       // A Codex selection menu is not an alert, but PageUp/PageDown move its selection (see
-      // ConclaveTerminalInput.isCodexSelectionMenu), so it consumes the wheel the same way.
+      // ConclaveHubTerminalInput.isCodexSelectionMenu), so it consumes the wheel the same way.
       if (app._codexMenuOpen?.({ terminal: this.terminal, sessionId: this.sessionId })) return true;
       if (ev.ctrlKey || Math.abs(ev.deltaX || 0) > Math.abs(ev.deltaY || 0)) return true;
       if (this._pageKeyGesture?.dir && this._pageKeyGesture.dir !== Math.sign(lines)) this._scrollBytes = '';
@@ -1303,7 +1303,7 @@
     // session, over this pane's socket while it is open.
     _queueScrollBytes(data) {
       if (!data || this._destroyed) return;
-      this._scrollBytes = global.ConclaveTerminalInput.coalesceScrollBytes(this._scrollBytes, data);
+      this._scrollBytes = global.ConclaveHubTerminalInput.coalesceScrollBytes(this._scrollBytes, data);
       // Tiles have a fixed session: the leading report is once per connect(),
       // unlike the primary pane, which resets it on every tab selection.
       if (data.startsWith('\x1b[<') && !this._wheelNativeStarted) {
@@ -1405,7 +1405,7 @@
       let replayed = false;
       let capturedAt = 0;
       // Two budgets on one signal. The request itself gets the primary pane's
-      // (ConclaveFetchDeadline, constants.js): live output is not held while it
+      // (ConclaveHubFetchDeadline, constants.js): live output is not held while it
       // runs, but the single-flight flag is, so a coalesced `{t:'r'}` refresh and
       // the marker owed by a close (_onSocketClosed()) both wait for it, at worst
       // for that whole budget. Once the headers land live output IS held, so the
@@ -1423,7 +1423,7 @@
         abortTimer = setTimeout(() => controller.abort(), ms);
       };
       try {
-        armDeadline(global.ConclaveFetchDeadline?.terminalFetchDeadlineMs?.({ full: true }) ?? HISTORY_PULL_TIMEOUT_MS);
+        armDeadline(global.ConclaveHubFetchDeadline?.terminalFetchDeadlineMs?.({ full: true }) ?? HISTORY_PULL_TIMEOUT_MS);
         const res = await fetch(
           `/api/sessions/${this.sessionId}/terminal?full=1&tail=${TERMINAL_TAIL_SIZE}${this._historyLinesQuery()}`,
           { signal: controller?.signal }
@@ -1608,7 +1608,7 @@
     _onPtyGeometryReport(cols, rows) {
       const terminal = this.terminal;
       if (!terminal) return;
-      const verdict = global.ConclaveTerminalGeometry?.reconcilePtyGeometry?.(
+      const verdict = global.ConclaveHubTerminalGeometry?.reconcilePtyGeometry?.(
         { cols: terminal.cols, rows: terminal.rows },
         { cols, rows }
       );

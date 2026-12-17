@@ -1,5 +1,5 @@
 /**
- * @fileoverview Conclave chat delivery (BRAINSTORM K, L step 4). Posting a message stores it, tells
+ * @fileoverview ConclaveHub chat delivery (BRAINSTORM K, L step 4). Posting a message stores it, tells
  * the page (SSE `chat:message`), and for a HUMAN message hands it to the agents it is for:
  *
  * - a DM goes to that agent;
@@ -57,7 +57,7 @@ import {
 } from '../agents/thread-discussion.js';
 import { TASK_CHANNEL, workspaceForCase, type Workspace } from '../agents/workspace-store.js';
 import { ORG_ROOT } from '../agents/org-store.js';
-import { deleteDoc, getDoc, putDoc } from '../agents/conclave-db.js';
+import { deleteDoc, getDoc, putDoc } from '../agents/conclavehub-db.js';
 import { isSensitiveFreeTierFile, sanitizeTextForFreeTier } from '../agents/free-providers.js';
 import { recallRelevantContext } from '../agents/session-index.js';
 import { redactSecrets } from '../agents/text-safety.js';
@@ -91,7 +91,7 @@ export interface ChatDeps {
   maxWaitMs?: number;
   /** How long a discussion speaker has to post once its turn is delivered (default 5 min). */
   discussionTurnMs?: number;
-  /** Persist `(ws, agent) -> sessionId` in conclave.db across restarts (default true). */
+  /** Persist `(ws, agent) -> sessionId` in conclavehub.db across restarts (default true). */
   persistSessions?: boolean;
 }
 
@@ -171,7 +171,7 @@ export function deliveryPrompt(
     .filter(Boolean)
     .slice(0, 3);
   return [
-    `[Conclave] New message for you in workspace "${ws.name}", ${where}, from ${fromName} (the user):`,
+    `[ConclaveHub] New message for you in workspace "${ws.name}", ${where}, from ${fromName} (the user):`,
     '',
     text,
     ...(recalled.length
@@ -422,7 +422,7 @@ export function createChatService(deps: ChatDeps) {
         if (!agent) continue;
         last.fallbacks += 1;
         const resumePrompt =
-          `[Conclave · Automatic Quota Failover] Your previous CLI (${source || 'primary'}) hit a usage limit ` +
+          `[ConclaveHub · Automatic Quota Failover] Your previous CLI (${source || 'primary'}) hit a usage limit ` +
           `(${hit.reason}). You have been switched to the next fallback harness automatically. ` +
           `Inspect existing files, worktrees, and open tasks in this workspace first so you continue seamlessly ` +
           `without duplicating completed work, then reply in the original thread.\n\n${last.prompt}`;
@@ -438,12 +438,12 @@ export function createChatService(deps: ChatDeps) {
             const notice = await appendMessage(last.ws, {
               channel: last.origin.channel,
               ...(last.origin.thread ? { thread: last.origin.thread } : {}),
-              author: { kind: 'system', id: 'conclave', name: 'Conclave' },
+              author: { kind: 'system', id: 'conclavehub', name: 'ConclaveHub' },
               text,
             }).catch(() =>
               appendMessage(last.ws, {
                 channel: last.origin!.channel,
-                author: { kind: 'system', id: 'conclave', name: 'Conclave' },
+                author: { kind: 'system', id: 'conclavehub', name: 'ConclaveHub' },
                 text,
               }).catch(() => undefined)
             );
@@ -455,7 +455,7 @@ export function createChatService(deps: ChatDeps) {
             const notice = await appendMessage(last.ws, {
               channel: last.origin.channel,
               ...(last.origin.thread ? { thread: last.origin.thread } : {}),
-              author: { kind: 'system', id: 'conclave', name: 'Conclave' },
+              author: { kind: 'system', id: 'conclavehub', name: 'ConclaveHub' },
               text: `${agent.name} hit a usage limit on \`${source || 'primary'}\` and could not start a fallback harness: ${errMsg}`,
             });
             deps.broadcast(last.ws, notice);
@@ -496,7 +496,7 @@ export function createChatService(deps: ChatDeps) {
         const note = await appendMessage(ws, {
           channel: msg.channel,
           thread: msg.thread ?? msg.id,
-          author: { kind: 'system', id: 'conclave', name: 'Conclave' },
+          author: { kind: 'system', id: 'conclavehub', name: 'ConclaveHub' },
           text: `Could not reach ${agentId}: ${ONE_LINE(String((err as Error)?.message ?? err), 300)}`,
         }).catch(() => undefined);
         if (note) deps.broadcast(ws, note);
@@ -520,7 +520,7 @@ export function createChatService(deps: ChatDeps) {
     const note = await appendMessage(ws, {
       channel: origin.channel,
       thread: origin.thread,
-      author: { kind: 'system', id: 'conclave', name: 'Conclave' },
+      author: { kind: 'system', id: 'conclavehub', name: 'ConclaveHub' },
       text,
     });
     deps.broadcast(ws, note);
@@ -659,7 +659,7 @@ export function createChatService(deps: ChatDeps) {
       void enqueue(
         ws,
         task.to,
-        `[Conclave] This message waited while you worked on task "${task.title}". ${result}\n` +
+        `[ConclaveHub] This message waited while you worked on task "${task.title}". ${result}\n` +
           'Your task session already acknowledged it and may have handled it: if the task covered it, reply ' +
           'in a line; otherwise act on it now.\n\n' +
           d.prompt,
@@ -689,7 +689,7 @@ export function createChatService(deps: ChatDeps) {
         return;
       markRelayed(task.id, task.attempts);
       const prompt =
-        `[Conclave] ${agent.name} posted in the #agent-chat thread of the task you handed over ("${task.title}"):\n\n` +
+        `[ConclaveHub] ${agent.name} posted in the #agent-chat thread of the task you handed over ("${task.title}"):\n\n` +
         `${msg.text}\n\n` +
         `Answer there with post_message (channel "agent-chat", thread "${root.id}") like a teammate, in a line or ` +
         `two, in the language you handed it over in: a quick ok, or a correction if the plan is off. It reaches ` +
@@ -702,7 +702,7 @@ export function createChatService(deps: ChatDeps) {
       await toWorker(
         ws,
         task,
-        `[Conclave] ${agent.name} replied in the thread of your task "${task.title}":\n\n${msg.text}\n\n` +
+        `[ConclaveHub] ${agent.name} replied in the thread of your task "${task.title}":\n\n${msg.text}\n\n` +
           'Fold it in if it changes your plan, and acknowledge it in a line with post_message (channel "agent-chat", ' +
           `thread "${root.id}"). Then keep working.`
       );
@@ -761,7 +761,7 @@ export function createChatService(deps: ChatDeps) {
       reply = { author: await who(task.to), text: resultReply(task.result) };
     else if (change === 'failed')
       reply = {
-        author: { kind: 'system', id: 'conclave', name: 'Conclave' },
+        author: { kind: 'system', id: 'conclavehub', name: 'ConclaveHub' },
         text: `${toName} couldn't finish: ${FAIL_WORDS[task.reason ?? ''] ?? task.reason ?? 'no reason given'}.`,
       };
     if (reply) {
@@ -834,7 +834,7 @@ export function createChatService(deps: ChatDeps) {
         void toWorker(
           ws,
           worker,
-          `[Conclave] ${author.name} (the user) replied in the thread of your task "${worker.title}":\n\n` +
+          `[ConclaveHub] ${author.name} (the user) replied in the thread of your task "${worker.title}":\n\n` +
             `${draft.text}\n\nFold it in if it changes your plan, and acknowledge it in a line with post_message ` +
             `(channel "agent-chat", thread "${draft.thread}"). Then keep working.`
         ).catch(() => undefined);
@@ -846,7 +846,7 @@ export function createChatService(deps: ChatDeps) {
         void toWorker(
           ws,
           t,
-          `[Conclave] While you work on task "${t.title}", ${author.name} (the user) wrote to you in ${where}:\n\n` +
+          `[ConclaveHub] While you work on task "${t.title}", ${author.name} (the user) wrote to you in ${where}:\n\n` +
             `${draft.text}\n\nIf it changes this task, fold it in now. Either way, answer them right away in a ` +
             `line or two with post_message (channel "${draft.channel}", thread "${draft.thread ?? draft.id}"), ` +
             'e.g. that you noted it and when you will get to it. You get it again once this task ends.'

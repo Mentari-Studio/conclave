@@ -15,7 +15,7 @@ import {
 } from '../src/agents/agent-store.js';
 import { createRouteTestHarness } from './routes/_route-test-utils.js';
 import { registerAgentRoutes } from '../src/web/routes/agent-routes.js';
-import { db } from '../src/agents/conclave-db.js';
+import { db } from '../src/agents/conclavehub-db.js';
 
 describe('agent store', () => {
   it('slugifies names into ids', () => {

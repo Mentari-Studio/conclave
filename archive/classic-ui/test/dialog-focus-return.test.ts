@@ -43,11 +43,11 @@ function loadPage({ panels = false } = {}) {
     querySelector: () => null,
     getElementById: () => null,
   };
-  const ConclaveApp = function ConclaveApp(this: unknown) {};
+  const ConclaveHubApp = function ConclaveHubApp(this: unknown) {};
   const context = vm.createContext({
     console,
     document,
-    ConclaveApp,
+    ConclaveHubApp,
     MobileDetection: { isTouchDevice: () => false },
     localStorage: { getItem: () => null, setItem: () => {} },
     requestAnimationFrame: (fn: () => void) => fn(),
@@ -62,7 +62,7 @@ function loadPage({ panels = false } = {}) {
     FocusTrap,
     listeners,
     body,
-    app: panels ? new (ConclaveApp as any)() : null,
+    app: panels ? new (ConclaveHubApp as any)() : null,
     setActive: (el: Node | null) => (active = el),
     /** A press: the page hears `pointerdown`, then the engine moves focus to `focusAfter`. */
     press(target: Node, focusAfter?: Node | null, pointerType = 'mouse') {

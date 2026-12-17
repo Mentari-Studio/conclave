@@ -61,7 +61,7 @@ describe('response viewer brief view (last answered turn)', () => {
   const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>');
   const { document, NodeFilter } = dom.window;
 
-  function loadConclaveAppClass() {
+  function loadConclaveHubAppClass() {
     const constants = readFileSync(resolve(import.meta.dirname, '../src/web/public/constants.js'), 'utf8');
     const source = readFileSync(resolve(import.meta.dirname, '../src/web/public/app.js'), 'utf8');
     const context = vm.createContext({
@@ -80,11 +80,11 @@ describe('response viewer brief view (last answered turn)', () => {
       window: { addEventListener: vi.fn(), removeEventListener: vi.fn() },
       MobileDetection: {},
     });
-    vm.runInContext(`${constants}\n${source}\nglobalThis.__ConclaveApp = ConclaveApp;`, context);
-    return { ConclaveApp: (context as { __ConclaveApp: { prototype: object } }).__ConclaveApp, context };
+    vm.runInContext(`${constants}\n${source}\nglobalThis.__ConclaveHubApp = ConclaveHubApp;`, context);
+    return { ConclaveHubApp: (context as { __ConclaveHubApp: { prototype: object } }).__ConclaveHubApp, context };
   }
 
-  const { ConclaveApp, context: appContext } = loadConclaveAppClass();
+  const { ConclaveHubApp, context: appContext } = loadConclaveHubAppClass();
 
   interface ViewerApp {
     toggleResponseViewer(): Promise<void>;
@@ -108,7 +108,7 @@ describe('response viewer brief view (last answered turn)', () => {
   }
 
   function makeApp(payload: unknown): { app: ViewerApp; fetchMock: ReturnType<typeof vi.fn> } {
-    const app = Object.create(ConclaveApp.prototype) as ViewerApp;
+    const app = Object.create(ConclaveHubApp.prototype) as ViewerApp;
     app.activeSessionId = 's1';
     app.sessions = new Map([['s1', { mode: 'claude' }]]);
     const fetchMock = vi.fn(async () => ({ json: async () => ({ data: payload }) }));

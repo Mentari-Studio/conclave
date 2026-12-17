@@ -105,12 +105,12 @@ function makeLocalStorage() {
 }
 
 function loadSettingsHarness() {
-  const ConclaveApp = function ConclaveApp(this: any) {};
+  const ConclaveHubApp = function ConclaveHubApp(this: any) {};
   const localStorage = makeLocalStorage();
   const elements: Record<string, any> = {};
   const holder: { queryResult: any } = { queryResult: null };
   const context = vm.createContext({
-    ConclaveApp,
+    ConclaveHubApp,
     MobileDetection: { getDeviceType: () => 'desktop', isMobile: () => false, isTouchDevice: () => false },
     localStorage,
     document: {
@@ -124,7 +124,7 @@ function loadSettingsHarness() {
   const settingsUi = readFileSync(resolve(import.meta.dirname, '../src/web/public/settings-ui.js'), 'utf8');
   vm.runInContext(settingsUi, context, { filename: 'settings-ui.js' });
 
-  const app = new (ConclaveApp as any)();
+  const app = new (ConclaveHubApp as any)();
   return { app, localStorage, elements, holder };
 }
 
@@ -135,15 +135,15 @@ describe('shortcut settings persistence and capture', () => {
     app.toggleShortcutEnabled('close-session', false);
 
     // Written to the SAME key loadAppSettingsFromStorage() reads (NOT the
-    // legacy 'conclave:settings' key), and the in-memory cache stays coherent.
-    const raw = localStorage.getItem('conclave-app-settings');
+    // legacy 'conclavehub:settings' key), and the in-memory cache stays coherent.
+    const raw = localStorage.getItem('conclavehub-app-settings');
     expect(raw).toBeTruthy();
     expect(JSON.parse(raw!).shortcutOverrides['close-session']).toMatchObject({ disabled: true });
-    expect(localStorage.getItem('conclave:settings')).toBeNull();
+    expect(localStorage.getItem('conclavehub:settings')).toBeNull();
     expect(app.readShortcutOverridesFromSettings()['close-session']).toMatchObject({ disabled: true });
 
     app.resetShortcutOverride('close-session');
-    const after = JSON.parse(localStorage.getItem('conclave-app-settings')!);
+    const after = JSON.parse(localStorage.getItem('conclavehub-app-settings')!);
     expect(after.shortcutOverrides['close-session']).toBeUndefined();
     expect(app.readShortcutOverridesFromSettings()['close-session']).toBeUndefined();
   });
@@ -176,7 +176,7 @@ describe('shortcut settings persistence and capture', () => {
       stopPropagation: vi.fn(),
     });
     expect(input.removeEventListener).toHaveBeenCalledTimes(1);
-    const stored = JSON.parse(localStorage.getItem('conclave-app-settings')!);
+    const stored = JSON.parse(localStorage.getItem('conclavehub-app-settings')!);
     expect(stored.shortcutOverrides['clear-terminal'].bindings[0]).toMatchObject({
       modifiers: ['ctrl', 'shift'],
       key: 'P',
@@ -198,7 +198,7 @@ describe('shortcut settings persistence and capture', () => {
     app.startShortcutCapture('clear-terminal');
     listeners[0]({ key: 'x', code: 'KeyX', preventDefault: vi.fn(), stopPropagation: vi.fn() });
 
-    expect(localStorage.getItem('conclave-app-settings')).toBeNull();
+    expect(localStorage.getItem('conclavehub-app-settings')).toBeNull();
     expect(app.showToast).toHaveBeenCalledWith('Shortcut must include Ctrl, Cmd, or Alt', 'error');
   });
 

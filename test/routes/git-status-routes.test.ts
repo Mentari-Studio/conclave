@@ -55,7 +55,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'git-status-route-'));
 });
 afterEach(() => {
-  delete process.env.CONCLAVE_MULTIUSER;
+  delete process.env.CONCLAVEHUB_MULTIUSER;
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -146,7 +146,7 @@ describe('GET /api/sessions/:id/git-status', () => {
   });
 
   it('multi-user: the owner and an admin can read it', async () => {
-    process.env.CONCLAVE_MULTIUSER = '1';
+    process.env.CONCLAVEHUB_MULTIUSER = '1';
     const runner = vi.fn<GitRunner>(async () => '');
     for (const authUser of [
       { username: 'alice', role: 'user' as const },

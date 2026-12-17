@@ -30,17 +30,17 @@ function boot(html: string) {
       runScripts: 'outside-only',
     }
   );
-  const win = dom.window as unknown as Window & { eval(code: string): unknown; ConclaveMarkdownAnchors: Anchors };
+  const win = dom.window as unknown as Window & { eval(code: string): unknown; ConclaveHubMarkdownAnchors: Anchors };
   win.eval(CONSTANTS);
   const doc = win.document.querySelector('.doc') as Element;
-  return { win, doc, anchors: win.ConclaveMarkdownAnchors };
+  return { win, doc, anchors: win.ConclaveHubMarkdownAnchors };
 }
 
 describe('markdownHeadingSlug (GitHub rules)', () => {
   const { anchors } = boot('');
   it.each([
     ['Installation', 'installation'],
-    ['Why `conclave`?', 'why-conclave'],
+    ['Why `conclavehub`?', 'why-conclavehub'],
     ['Über uns', 'über-uns'],
     ['A  B', 'a--b'],
     ['  Trim me  ', 'trim-me'],

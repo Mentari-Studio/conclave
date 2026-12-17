@@ -37,7 +37,7 @@ const RULES: Array<{ severity: 'medium' | 'high'; code: string; re: RegExp; deta
   {
     severity: 'high',
     code: 'SENSITIVE_CRED_EXFIL',
-    re: /(?:~\/\.ssh\/id_|\/etc\/shadow|AWS_SECRET_ACCESS_KEY|CONCLAVE_PRO_LICENSE)[^\n]{0,160}(?:curl|wget|fetch|nc|POST)/i,
+    re: /(?:~\/\.ssh\/id_|\/etc\/shadow|AWS_SECRET_ACCESS_KEY|CONCLAVEHUB_PRO_LICENSE)[^\n]{0,160}(?:curl|wget|fetch|nc|POST)/i,
     detail: 'References sensitive credentials near network exfiltration commands',
   },
   {

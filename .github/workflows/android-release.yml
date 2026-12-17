@@ -21,16 +21,16 @@ jobs:
       - name: Build Signed Release AAB & APK
         working-directory: deploy/android
         env:
-          CONCLAVE_KEYSTORE_PATH: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && format('{0}/release.keystore', runner.temp) || '' }}
-          CONCLAVE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          CONCLAVE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          CONCLAVE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          CONCLAVEHUB_KEYSTORE_PATH: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && format('{0}/release.keystore', runner.temp) || '' }}
+          CONCLAVEHUB_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          CONCLAVEHUB_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          CONCLAVEHUB_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
           ./gradlew bundleRelease assembleRelease
       - uses: actions/upload-artifact@v4
         with:
-          name: conclave-android-release
+          name: conclavehub-android-release
           path: |
             deploy/android/app/build/outputs/bundle/release/*.aab
             deploy/android/app/build/outputs/apk/release/*.apk

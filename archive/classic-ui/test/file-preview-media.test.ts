@@ -58,14 +58,14 @@ function fakeMedia(tag: 'video' | 'audio'): FakeMedia {
 }
 
 function loadApp(media: FakeMedia[]) {
-  const ConclaveApp = function ConclaveApp(this: unknown) {} as unknown as new () => Record<string, unknown>;
+  const ConclaveHubApp = function ConclaveHubApp(this: unknown) {} as unknown as new () => Record<string, unknown>;
   const context = vm.createContext({
-    ConclaveApp,
+    ConclaveHubApp,
     console: { ...console, warn: vi.fn() },
     localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
     escapeHtml: (s: string) => String(s),
     // Reverse-proxy route builder from constants.js (not loaded here); identity at root.
-    ConclaveBase: { base: '', url: (p: string) => p },
+    ConclaveHubBase: { base: '', url: (p: string) => p },
     // Also from constants.js: no file in this suite renders as an HTML page.
     rendersAsPage: () => false,
     document: { getElementById: () => null, addEventListener: vi.fn() },
@@ -97,7 +97,7 @@ function loadApp(media: FakeMedia[]) {
   const elements: Record<string, unknown> = { filePreviewBody: body, filePreviewOverlay: overlay };
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const app = new ConclaveApp() as Record<string, any>;
+  const app = new ConclaveHubApp() as Record<string, any>;
   app.$ = (id: string) => elements[id] ?? null;
   app.filePreviewContent = 'previous content';
   app.context = context;

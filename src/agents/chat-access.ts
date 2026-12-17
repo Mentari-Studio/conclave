@@ -2,7 +2,7 @@
  * @fileoverview Who may use a workspace's chat besides admins.
  *
  * Community Edition is single-owner: without accounts everyone is the owner, and in multi-user mode only admins
- * use chat (the answer below). Conclave Pro replaces this whole file with workspace members, invites and its own
+ * use chat (the answer below). ConclaveHub Pro replaces this whole file with workspace members, invites and its own
  * routes. Chat routes, the workspace list and live events ask only these functions: keep their names and
  * signatures stable.
  */

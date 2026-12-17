@@ -81,7 +81,7 @@ describe('emergency stop', () => {
     let r = await app.inject({
       method: 'POST',
       url: '/api/agents/estop',
-      headers: { 'x-conclave-parent-session': 'sess-es-1' },
+      headers: { 'x-conclavehub-parent-session': 'sess-es-1' },
       payload: { on: false },
     });
     expect(r.statusCode).toBe(403);

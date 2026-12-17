@@ -14,11 +14,11 @@ import { getAugmentedPath } from './utils/index.js';
 import { compareVersions } from './utils/dependency-checker.js';
 import { dataPath } from './config/instance.js';
 import { getCli } from './config/cli-registry/registry.js';
-import { agentTokenFile } from './web/conclave-auth.js';
+import { agentTokenFile } from './web/conclavehub-auth.js';
 
 function tokenEnv(sessionId: string): Record<string, string> {
   const file = agentTokenFile(sessionId);
-  return file ? { CONCLAVE_AGENT_TOKEN_FILE: file } : {};
+  return file ? { CONCLAVEHUB_AGENT_TOKEN_FILE: file } : {};
 }
 
 /**
@@ -91,7 +91,7 @@ export function buildAdvisorSettings(advisorModel?: string): { advisorModel?: st
 export const CLAUDE_NAME_FLAG_MIN_VERSION = '2.1.224';
 
 /**
- * Reduce a Conclave session name to a string safe to pass as the Claude CLI
+ * Reduce a ConclaveHub session name to a string safe to pass as the Claude CLI
  * `--name` value. Allowlist, not escaping: keeps Unicode letters/digits (CJK
  * session names survive) plus ` . _ : -`, which excludes every character that is
  * special inside the double-quoted shell interpolation buildSpawnCommand uses
@@ -117,7 +117,7 @@ export function sanitizeCliSessionName(name?: string): string | undefined {
  * Returns [] unless the CLI version is KNOWN to support the flag (>= 2.1.224):
  * a null/undefined version (probe failed, or running under vitest where
  * getClaudeCliVersion() is hermetically null) yields [], keeping the spawn
- * command identical to a Conclave without this feature. The name itself is a
+ * command identical to a ConclaveHub without this feature. The name itself is a
  * SOFT default, exactly like model and effort: `/rename` in-session still works.
  */
 export function buildNameCliArgs(sessionName: string | undefined, cliVersion: string | null | undefined): string[] {
@@ -129,12 +129,12 @@ export function buildNameCliArgs(sessionName: string | undefined, cliVersion: st
 /**
  * Build args for an interactive Claude CLI session (direct PTY, non-mux fallback).
  *
- * @param sessionId - The Conclave session ID (passed as --session-id to Claude)
+ * @param sessionId - The ConclaveHub session ID (passed as --session-id to Claude)
  * @param claudeMode - Permission mode for the CLI
  * @param model - Optional model override (e.g., 'opus', 'sonnet')
  * @param allowedTools - Optional comma-separated allowed tools list
  * @param effort - Optional effort level, injected via --settings (overridable in-session)
- * @param sessionName - Optional Conclave session name, passed as `--name` (version-gated)
+ * @param sessionName - Optional ConclaveHub session name, passed as `--name` (version-gated)
  * @param cliVersion - Installed Claude CLI version for the `--name` gate (null = omit the flag)
  * @param advisorModel - Optional advisor model, merged into the one `--settings` JSON (see buildAdvisorSettings)
  * @returns Array of CLI arguments
@@ -196,9 +196,9 @@ export function buildPromptArgs(
  * - UTF-8 locale settings
  * - Augmented PATH (includes Claude CLI directory)
  * - xterm-256color terminal type
- * - Conclave session identification vars
+ * - ConclaveHub session identification vars
  *
- * @param sessionId - The Conclave session ID
+ * @param sessionId - The ConclaveHub session ID
  * @returns Environment variables object for pty.spawn
  */
 export function buildClaudeEnv(sessionId: string): Record<string, string | undefined> {
@@ -211,12 +211,12 @@ export function buildClaudeEnv(sessionId: string): Record<string, string | undef
   // The colour and identity vars come from the registry entry, the same source
   // buildEnvExports() and buildMuxAttachEnv() read, so this fallback cannot drift from
   // the tmux pane the way a hand-maintained list here did.
-  // ⚠️ This block runs BEFORE Conclave's own keys are assigned, mirroring
-  // buildEnvExports(), where `...cliEnv` is emitted ahead of `export CONCLAVE_MUX=1`.
+  // ⚠️ This block runs BEFORE ConclaveHub's own keys are assigned, mirroring
+  // buildEnvExports(), where `...cliEnv` is emitted ahead of `export CONCLAVEHUB_MUX=1`.
   // Applied afterwards it would outrank them: `unset` and `exports` are config
-  // (`~/.conclave/clis.json` overrides any entry), so an entry naming
-  // CONCLAVE_HOOK_SECRET_FILE or PATH would strip or rewrite it on this path while the
-  // tmux pane, where Conclave's exports come last, kept its own value.
+  // (`~/.conclavehub/clis.json` overrides any entry), so an entry naming
+  // CONCLAVEHUB_HOOK_SECRET_FILE or PATH would strip or rewrite it on this path while the
+  // tmux pane, where ConclaveHub's exports come last, kept its own value.
   // COD-115: `delete`, not `= undefined` — node-pty serializes a present-with-undefined
   // key as the literal string "KEY=undefined" (see buildMuxAttachEnv below).
   const cliEnv = getCli('claude')?.env;
@@ -229,8 +229,8 @@ export function buildClaudeEnv(sessionId: string): Record<string, string | undef
         ? item.value
         : item.value.engine === 'sessionId'
           ? sessionId
-          : item.value.engine === 'conclavePrefixedSessionId'
-            ? `conclave_${sessionId}`
+          : item.value.engine === 'conclavehubPrefixedSessionId'
+            ? `conclavehub_${sessionId}`
             : undefined;
     if (value !== undefined) env[item.name] = value;
   }
@@ -238,15 +238,15 @@ export function buildClaudeEnv(sessionId: string): Record<string, string | undef
   Object.assign(env, {
     PATH: getAugmentedPath(),
     TERM: 'xterm-256color',
-    // Inform Claude it's running within Conclave (helps prevent self-termination)
-    CONCLAVE_MUX: '1',
-    CONCLAVE_SESSION_ID: sessionId,
-    // CONCLAVE_API_URL rides in via the process.env spread when the server has
+    // Inform Claude it's running within ConclaveHub (helps prevent self-termination)
+    CONCLAVEHUB_MUX: '1',
+    CONCLAVEHUB_SESSION_ID: sessionId,
+    // CONCLAVEHUB_API_URL rides in via the process.env spread when the server has
     // stamped it (WebServer.start()); no fallback: a hardcoded one was the wrong
     // scheme on HTTPS installs, and a present-with-undefined key would serialize
-    // as the literal "CONCLAVE_API_URL=undefined" (COD-115).
+    // as the literal "CONCLAVEHUB_API_URL=undefined" (COD-115).
     // Path only (not the secret value) — hook curls cat it at execution time (COD-54)
-    CONCLAVE_HOOK_SECRET_FILE: dataPath('hook-secret'),
+    CONCLAVEHUB_HOOK_SECRET_FILE: dataPath('hook-secret'),
     ...tokenEnv(sessionId),
   });
   return env;
@@ -254,7 +254,7 @@ export function buildClaudeEnv(sessionId: string): Record<string, string | undef
 
 /**
  * Build environment variables for mux-attached PTY sessions (tmux attach).
- * Lighter than buildClaudeEnv — no PATH augmentation or Conclave vars needed
+ * Lighter than buildClaudeEnv — no PATH augmentation or ConclaveHub vars needed
  * since the mux session already has those set.
  *
  * @param truecolorEnabled - When true, set COLORTERM=truecolor (COD-75 opt-in);
@@ -288,7 +288,7 @@ export function buildMuxAttachEnv(truecolorEnabled?: boolean): Record<string, st
 /**
  * Build environment variables for a direct shell session (non-mux fallback).
  *
- * @param sessionId - The Conclave session ID
+ * @param sessionId - The ConclaveHub session ID
  * @returns Environment variables object for pty.spawn
  */
 export function buildShellEnv(sessionId: string): Record<string, string | undefined> {
@@ -297,12 +297,12 @@ export function buildShellEnv(sessionId: string): Record<string, string | undefi
     LANG: 'en_US.UTF-8',
     LC_ALL: 'en_US.UTF-8',
     TERM: 'xterm-256color',
-    CONCLAVE_MUX: '1',
-    CONCLAVE_SESSION_ID: sessionId,
-    // CONCLAVE_API_URL rides in via the process.env spread when set; no fallback
+    CONCLAVEHUB_MUX: '1',
+    CONCLAVEHUB_SESSION_ID: sessionId,
+    // CONCLAVEHUB_API_URL rides in via the process.env spread when set; no fallback
     // (same reasoning as buildClaudeEnv above).
     // Path only (not the secret value) — hook curls cat it at execution time (COD-54)
-    CONCLAVE_HOOK_SECRET_FILE: dataPath('hook-secret'),
+    CONCLAVEHUB_HOOK_SECRET_FILE: dataPath('hook-secret'),
     ...tokenEnv(sessionId),
   };
 }

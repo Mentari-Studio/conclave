@@ -4,9 +4,9 @@
  * The proxy exists because an iframe pointing straight at a dashboard cannot work
  * in the deployment that matters: prod serves HTTPS (behind `tailscale serve`), so
  * a plain-HTTP dashboard is hard-blocked as mixed content; many dashboards also
- * refuse framing outright via `X-Frame-Options` / `frame-ancestors`; and Conclave's
+ * refuse framing outright via `X-Frame-Options` / `frame-ancestors`; and ConclaveHub's
  * own CSP (`default-src 'self'`) blocks cross-origin frames anyway. Serving the
- * dashboard through Conclave's own origin dissolves all three at once, and keeps
+ * dashboard through ConclaveHub's own origin dissolves all three at once, and keeps
  * the production CSP byte-for-byte unchanged because `/webview/...` is `'self'`.
  *
  * ## Origin-scoped, not path-scoped
@@ -28,17 +28,17 @@
  *   stream, which it sends chunked unless told the length, and a server that
  *   reads only Content-Length (Python's `http.server`, many small Go/C ones)
  *   then sees an EMPTY body: every POST to such a dashboard arrived blank.
- * - `authorization` + the `conclave_session` cookie: stripped on the way OUT. In
- *   trusted mode the iframe is same-origin, so the browser attaches Conclave's own
+ * - `authorization` + the `conclavehub_session` cookie: stripped on the way OUT. In
+ *   trusted mode the iframe is same-origin, so the browser attaches ConclaveHub's own
  *   Basic-auth header and session cookie to every proxied request. Forwarding
- *   those would hand CONCLAVE_PASSWORD to the dashboard.
+ *   those would hand CONCLAVEHUB_PASSWORD to the dashboard.
  * - `Location` and `Set-Cookie`: remapped into the proxy path, else a redirect or
- *   a login cookie escapes the prefix and lands on Conclave's root.
+ *   a login cookie escapes the prefix and lands on ConclaveHub's root.
  * - `<base href>` + root-absolute attribute rewriting: relative and `/`-rooted
- *   URLs in the HTML resolve back through the proxy instead of hitting Conclave.
+ *   URLs in the HTML resolve back through the proxy instead of hitting ConclaveHub.
  *
  * No `X-Forwarded-*` is sent deliberately: apps that honor it generate absolute
- * URLs against Conclave's root, which would bypass the `/webview/<cap>/` prefix
+ * URLs against ConclaveHub's root, which would bypass the `/webview/<cap>/` prefix
  * that everything else here works to preserve.
  */
 
@@ -61,7 +61,7 @@ const HOP_BY_HOP = new Set([
 
 /**
  * Request headers dropped on the way to the upstream. `authorization` and `cookie`
- * carry Conclave's own credentials on a same-origin (trusted) frame; `host` and
+ * carry ConclaveHub's own credentials on a same-origin (trusted) frame; `host` and
  * `accept-encoding` are recomputed by undici. `content-length` is NOT recomputed
  * for a streamed body; it is listed here only so the copy loop never relays it
  * blindly, and `buildUpstreamRequestHeaders` puts it back when a body goes with it.
@@ -75,7 +75,7 @@ const DROP_REQUEST_HEADERS = new Set([
   'cookie',
   'origin',
   'referer',
-  'x-conclave-hook-secret',
+  'x-conclavehub-hook-secret',
 ]);
 
 /** Response headers dropped on the way back to the browser. */
@@ -86,7 +86,7 @@ const DROP_RESPONSE_HEADERS = new Set([
   'x-frame-options',
   'content-security-policy-report-only',
   // Cross-origin isolation headers describe the UPSTREAM's origin policy; applied
-  // to a frame on Conclave's origin they only produce blocked-resource surprises.
+  // to a frame on ConclaveHub's origin they only produce blocked-resource surprises.
   'cross-origin-opener-policy',
   'cross-origin-embedder-policy',
   'cross-origin-resource-policy',
@@ -224,8 +224,8 @@ const ASSET_FETCH_DESTS = new Set([
   'empty',
 ]);
 
-/** Conclave's own missing files: a 404 here says nothing about a web tab. */
-const CONCLAVE_OWN_404 =
+/** ConclaveHub's own missing files: a 404 here says nothing about a web tab. */
+const CONCLAVEHUB_OWN_404 =
   /^\/(?:favicon\.ico|manifest\.json|manifest\.webmanifest|robots\.txt|apple-touch-icon[\w.-]*)$/i;
 
 /**
@@ -240,7 +240,7 @@ const CONCLAVE_OWN_404 =
  * one grep.
  *
  * Deliberately conservative — a masked landing frame (`Referer` path `/`), an
- * asset-shaped `Sec-Fetch-Dest`, same origin, not the API, not one of Conclave's
+ * asset-shaped `Sec-Fetch-Dest`, same origin, not the API, not one of ConclaveHub's
  * own files. A false positive is a log line, never a behaviour change.
  *
  * @param input - method, request URL and headers of the 404.
@@ -253,7 +253,7 @@ export function escapedWebviewAssetPath(input: {
 }): string | null {
   if (input.method !== 'GET' && input.method !== 'HEAD') return null;
   const path = input.url.split('?')[0] ?? '';
-  if (path.startsWith('/api') || CONCLAVE_OWN_404.test(path)) return null;
+  if (path.startsWith('/api') || CONCLAVEHUB_OWN_404.test(path)) return null;
 
   const single = (value: string | string[] | undefined): string | undefined =>
     Array.isArray(value) ? value[0] : value;
@@ -265,7 +265,7 @@ export function escapedWebviewAssetPath(input: {
   if (!host || !referer) return null;
   try {
     const from = new URL(referer);
-    // Same origin, and the masked landing path: a real Conclave page's assets all
+    // Same origin, and the masked landing path: a real ConclaveHub page's assets all
     // resolve, so a 404 from one is not this shape.
     if (from.host !== host || from.pathname !== '/') return null;
   } catch {
@@ -334,9 +334,9 @@ export function rewriteLocation(location: string, requestUrl: URL, capability: s
 /**
  * Rewrite an upstream `Set-Cookie` so it applies to the proxy path only.
  *
- * `Domain` is dropped (the cookie now belongs to Conclave's host), `Path` is
+ * `Domain` is dropped (the cookie now belongs to ConclaveHub's host), `Path` is
  * rebased onto the proxy prefix so two dashboards cannot collide on a shared
- * cookie name, and `Secure` is dropped when Conclave itself is serving plain HTTP
+ * cookie name, and `Secure` is dropped when ConclaveHub itself is serving plain HTTP
  * in dev, where a Secure cookie would simply be discarded.
  */
 export function rewriteSetCookie(cookie: string, capability: string, secureContext: boolean, basePath = ''): string {
@@ -459,7 +459,7 @@ export function buildUpstreamRequestHeaders(
  *
  * Also returns the CSP to apply: the upstream's, minus `frame-ancestors`. Callers
  * MUST set (or explicitly clear) this, because `registerSecurityHeaders` has
- * already stamped Conclave's own `default-src 'self'` policy onto the reply, and
+ * already stamped ConclaveHub's own `default-src 'self'` policy onto the reply, and
  * that policy would break virtually every dashboard.
  */
 export function buildDownstreamResponseHeaders(
@@ -498,7 +498,7 @@ export function buildDownstreamResponseHeaders(
   // Every URL inside the frame carries the capability, and a dashboard that sets
   // `no-referrer-when-downgrade` or `unsafe-url` would hand it to any third-party
   // host it links or embeds. `same-origin` keeps the Referer on requests back to
-  // Conclave (the 404 fallback and `refererPath` rely on it; both compare URL
+  // ConclaveHub (the 404 fallback and `refererPath` rely on it; both compare URL
   // origins, which an opaque-origin frame still satisfies) and strips it for
   // everyone else. A `<meta name="referrer">` inside the document can still
   // override this; that is the dashboard author's own decision about their page.
@@ -514,12 +514,12 @@ export function buildDownstreamResponseHeaders(
  * ROOT-ABSOLUTE URLs built at runtime so they stay inside the proxy prefix.
  *
  * `<base href>` only governs URLs the HTML parser resolves. A dashboard that calls
- * `fetch('/api/data')` bypasses it entirely and the request lands on Conclave's own
+ * `fetch('/api/data')` bypasses it entirely and the request lands on ConclaveHub's own
  * root, where it 404s. That is not a rare shape: it is how most dashboards talk to
  * their own backend, and it presents as the dashboard's own "Failed to fetch".
  *
  * The `Referer`-keyed 404 fallback catches some of these, but it is a rescue rather
- * than a fix (it only fires for a request that already missed every Conclave route,
+ * than a fix (it only fires for a request that already missed every ConclaveHub route,
  * and only when the browser sends a usable `Referer`). Rewriting inside the iframe
  * removes the whole class instead: the page never emits a root-absolute request in
  * the first place.
@@ -755,8 +755,8 @@ try{
  * A base element is resolved against the document's URL, and {@link runtimeUrlShim}
  * deliberately rewrites that URL to strip the proxy prefix. So a page shipping
  * `<base href="./">` — which is what a Vite build does, DeepSeek Harness among
- * them — has its base re-resolved to Conclave's ROOT the moment the shim runs:
- * every module script, stylesheet and `fetch('./api')` then asks the Conclave
+ * them — has its base re-resolved to ConclaveHub's ROOT the moment the shim runs:
+ * every module script, stylesheet and `fetch('./api')` then asks the ConclaveHub
  * origin instead of the dashboard. The visible symptom is not an error page but
  * a blank one: the markup and inline `<style>` paint (dsh paints a dark
  * `#151517`), the module 404s, and nothing else ever renders.
@@ -776,7 +776,7 @@ try{
  * @returns the document with a relative base href made absolute.
  */
 function rebaseRelativeBase(html: string, prefix: string, documentPath: string): string {
-  const documentUrl = `http://conclave.invalid${prefix}${documentPath.replace(/^\/+/, '')}`;
+  const documentUrl = `http://conclavehub.invalid${prefix}${documentPath.replace(/^\/+/, '')}`;
   return html.replace(
     /(<base\b[^>]*?\bhref\s*=\s*)(["'])([^"']*)\2/i,
     (match: string, head: string, quote: string, href: string) => {
@@ -788,7 +788,7 @@ function rebaseRelativeBase(html: string, prefix: string, documentPath: string):
       } catch {
         return match;
       }
-      if (resolved.origin !== 'http://conclave.invalid') return match;
+      if (resolved.origin !== 'http://conclavehub.invalid') return match;
       return `${head}${quote}${resolved.pathname}${resolved.search}${resolved.hash}${quote}`;
     }
   );
@@ -803,7 +803,7 @@ function rebaseRelativeBase(html: string, prefix: string, documentPath: string):
  * shim cannot rewrite it; and the browser resolves it against the ORIGIN root, not
  * the document. SvelteKit's inline bootstrap is exactly this shape
  * (`import("/_app/…")`), and the failure mode is silent: the module 404s against
- * Conclave and the app's own loading spinner never resolves.
+ * ConclaveHub and the app's own loading spinner never resolves.
  *
  * ⚠️ Scoped to script bodies on purpose. Running the same regex over the whole
  * document also rewrote visible text — `<pre>import("/x")</pre>` became a broken
@@ -926,7 +926,7 @@ export function upstreamWebSocketUrl(target: URL): string {
  */
 const LOST_FRAME_SCRIPT = `(function(){try{
 var path=location.pathname+location.search+location.hash;
-if(window.parent&&window.parent!==window){window.parent.postMessage({type:'conclave:webview-lost',path:path},'*');}
+if(window.parent&&window.parent!==window){window.parent.postMessage({type:'conclavehub:webview-lost',path:path},'*');}
 }catch(e){}})();`;
 
 const LOST_FRAME_SCRIPT_HASH = createHash('sha256').update(LOST_FRAME_SCRIPT, 'utf8').digest('base64');
@@ -940,16 +940,16 @@ export const LOST_FRAME_PAGE_CSP = `default-src 'none'; script-src 'sha256-${LOS
  * The runtime shim masks `/webview/<cap>/` off the document URL so a single-page
  * app routes on the path it expects. The price is that a navigation the page
  * starts ITSELF — `location.reload()` (a dev server's full-reload HMR), a
- * root-absolute `location.href = '/login'` — now targets Conclave's own root with
+ * root-absolute `location.href = '/login'` — now targets ConclaveHub's own root with
  * no capability anywhere on it: no prefix in the path, no cookie in an
  * opaque-origin frame, and a Referer that names the masked page. Such a request
  * is recognisable by shape alone: a top-level navigation of an `<iframe>`
- * (`Sec-Fetch-Dest`), asking for HTML, for a path Conclave does not serve. The
+ * (`Sec-Fetch-Dest`), asking for HTML, for a path ConclaveHub does not serve. The
  * one served path that still qualifies is `/` itself, which the callers admit
  * only when the request carries no credentials (see carriesAuthCredentials).
  *
  * The answer is `lostWebviewFramePage()`, a static page whose only content is a
- * `postMessage` to the parent naming the path; the Conclave tab that owns the
+ * `postMessage` to the parent naming the path; the ConclaveHub tab that owns the
  * frame remounts it inside the prefix at that path. Nothing is exempted from
  * auth by this except that static page, which carries no data.
  */
@@ -967,14 +967,14 @@ export function isLostWebviewFrameNavigation(req: {
 }
 
 /**
- * Whether a request carries something Conclave's auth would recognise: the
+ * Whether a request carries something ConclaveHub's auth would recognise: the
  * session cookie, or an `Authorization` header (Basic auth, which a browser
  * re-sends on every request to the realm once it has been accepted).
  *
  * `/` is the one lost-frame path a registered route also serves (the app shell),
  * so the route table cannot tell a landing-page reload of a proxied dashboard
  * (the runtime shim maps `/webview/<cap>/` to exactly `/`) from a genuine
- * navigation. Credentials can: nothing in Conclave frames its own root, and a
+ * navigation. Credentials can: nothing in ConclaveHub frames its own root, and a
  * sandboxed web-tab frame is opaque-origin and carries neither, so an `<iframe>`
  * navigation of `/` with NEITHER credential can only be that frame. A framed
  * `/` that does carry credentials is left to the shell.

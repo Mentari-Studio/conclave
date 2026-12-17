@@ -4,14 +4,14 @@
  * or a warning section INSIDE the once-per-release update toast when that toast shows.
  *
  * What is pinned, and why it matters:
- *  - The pure selection (`ConclaveSecurityNotices.select`, constants.js), loaded from the
+ *  - The pure selection (`ConclaveHubSecurityNotices.select`, constants.js), loaded from the
  *    SHIPPED file: a notice naming a CLI shows ONLY when `available[cli] === true` (absent,
  *    unknown and false all mean "not installed": a warning about software you do not have
  *    is noise), a notice with no CLI shows to everyone, dates are inclusive local days
  *    (start of `published` to the END of `expires`), seen ids are skipped, malformed
  *    entries and non-https links are dropped rather than repaired, and zh-CN takes the
  *    entry's own strings field by field.
- *  - The pure surface plan (`ConclaveSecurityNotices.plan`): the update toast shows exactly
+ *  - The pure surface plan (`ConclaveHubSecurityNotices.plan`): the update toast shows exactly
  *    when checkWhatsNew always showed it, every notice then rides inside it, and otherwise
  *    each notice gets its own card. A notice is never on both surfaces.
  *  - The shipped JSON itself: it parses, ids are unique, links are https, dates are real
@@ -49,7 +49,7 @@ type Core = { select: (notices: unknown, opts?: SelectOpts) => Shown[]; plan: (s
 function loadCore(): Core {
   const context = vm.createContext({ window: {}, globalThis: {} });
   vm.runInContext(CONSTANTS, context, { filename: 'constants.js' });
-  return (context.window as { ConclaveSecurityNotices: Core }).ConclaveSecurityNotices;
+  return (context.window as { ConclaveHubSecurityNotices: Core }).ConclaveHubSecurityNotices;
 }
 
 const core = loadCore();
@@ -71,7 +71,7 @@ const notice = (over: Notice = {}): Notice => ({
 
 const ids = (shown: Array<{ id: string }>) => shown.map((n) => n.id);
 
-describe('ConclaveSecurityNotices.select (pure)', () => {
+describe('ConclaveHubSecurityNotices.select (pure)', () => {
   describe('a notice naming a CLI', () => {
     const withCli = [notice({ cli: 'somecli' })];
 
@@ -242,7 +242,7 @@ describe('ConclaveSecurityNotices.select (pure)', () => {
   });
 });
 
-describe('ConclaveSecurityNotices.plan (pure): which surface carries each notice', () => {
+describe('ConclaveHubSecurityNotices.plan (pure): which surface carries each notice', () => {
   const NOTES = { version: '1.43.0', highlights: ['Alpha'] };
   const A = { id: 'a' };
   const B = { id: 'b' };
@@ -392,19 +392,19 @@ describe('the shipped security-notices.json', () => {
     const pkg = readFileSync(join(process.cwd(), 'package.json'), 'utf8');
     expect(pkg).not.toContain('security-notices');
     expect(read('settings-ui.js')).toContain(
-      "fetch(ConclaveBase.url('/security-notices.json'), { cache: 'no-cache' })"
+      "fetch(ConclaveHubBase.url('/security-notices.json'), { cache: 'no-cache' })"
     );
   });
 });
 
 // ─── Wiring: settings-ui.js checkWhatsNew + panels-ui.js notice cards ───
 
-const SEEN_KEY = 'conclave-security-notices-seen';
-const VERSION_KEY = 'conclave-whats-new-seen';
+const SEEN_KEY = 'conclavehub-security-notices-seen';
+const VERSION_KEY = 'conclavehub-whats-new-seen';
 const RUNNING = '1.43.0';
 const NOTES = { version: RUNNING, highlights: ['Alpha', 'Beta', 'Gamma', 'Delta'] };
-const UPDATE_TEXT = 'Conclave updated to v1.43.0: Alpha · Beta · Gamma (+1 more)';
-const RELEASE_URL = 'https://github.com/arkiven4/conclave/releases/tag/conclave%401.43.0';
+const UPDATE_TEXT = 'ConclaveHub updated to v1.43.0: Alpha · Beta · Gamma (+1 more)';
+const RELEASE_URL = 'https://github.com/Mentari-Studio/conclavehub/releases/tag/conclavehub%401.43.0';
 const DATA = {
   notices: [
     notice({
@@ -417,7 +417,7 @@ const DATA = {
 };
 /** checkWhatsNew's plain update toast exactly as master rendered it before this feature. */
 const PLAIN_UPDATE_TOAST =
-  '<div class="toast toast-info"><span class="toast-message">Conclave updated to v1.43.0: Alpha · Beta · Gamma (+1 more)</span>' +
+  '<div class="toast toast-info"><span class="toast-message">ConclaveHub updated to v1.43.0: Alpha · Beta · Gamma (+1 more)</span>' +
   '<button style="margin-left: 12px; padding: 2px 10px; background: rgba(255, 255, 255, 0.15); border: 1px solid rgba(255, 255, 255, 0.3); border-radius: 3px; color: inherit; cursor: pointer; font-size: 12px;">See what\'s new</button>' +
   '<button class="toast-close" aria-label="Dismiss">×</button></div>';
 
@@ -448,7 +448,7 @@ interface BootOpts {
   base?: string;
   lang?: 'zh-CN';
   i18n?: boolean;
-  /** A detached session window (/session/:id), rendered without __conclaveCliAvailable. */
+  /** A detached session window (/session/:id), rendered without __conclavehubCliAvailable. */
   solo?: boolean;
 }
 
@@ -490,20 +490,20 @@ function boot(opts: BootOpts = {}) {
     opened.push(args);
     return null;
   }) as typeof win.open;
-  if (opts.base) win.__CONCLAVE_BASE__ = opts.base;
-  if (opts.available !== null) win.__conclaveCliAvailable = opts.available ?? { somecli: true };
-  if (opts.lang) win.__conclaveLanguage = opts.lang;
+  if (opts.base) win.__CONCLAVEHUB_BASE__ = opts.base;
+  if (opts.available !== null) win.__conclavehubCliAvailable = opts.available ?? { somecli: true };
+  if (opts.lang) win.__conclavehubLanguage = opts.lang;
   win.eval(
     [
-      'var ConclaveApp = function ConclaveApp() {};',
+      'var ConclaveHubApp = function ConclaveHubApp() {};',
       CONSTANTS,
       opts.i18n ? read('i18n.js') : '',
       read('settings-ui.js'),
       read('panels-ui.js'),
-      'window.__App = ConclaveApp;',
+      'window.__App = ConclaveHubApp;',
     ].join('\n')
   );
-  if (opts.i18n) (win.ConclaveI18n as { start(): void }).start();
+  if (opts.i18n) (win.ConclaveHubI18n as { start(): void }).start();
   const app = Object.create(win.__App.prototype) as WiredApp;
   if (opts.solo) app.isSoloWindow = true;
   const doc = win.document;
@@ -846,11 +846,11 @@ describe('the gates every surface shares', () => {
   });
 
   it('fetches both files under a reverse-proxy base path, prefixed exactly once', async () => {
-    const { app, fetchCalls } = boot({ base: '/conclave', seenVersion: '1.42.0' });
+    const { app, fetchCalls } = boot({ base: '/conclavehub', seenVersion: '1.42.0' });
     await app.checkWhatsNew(RUNNING);
     expect(fetchCalls.map((c) => c.url).sort()).toEqual([
-      '/conclave/security-notices.json',
-      '/conclave/whats-new.json',
+      '/conclavehub/security-notices.json',
+      '/conclavehub/whats-new.json',
     ]);
   });
 });
@@ -882,7 +882,7 @@ describe('a detached session window (/session/:id), rendered without CLI availab
     await app.checkWhatsNew(RUNNING);
     // The dashboard's load: same browser storage, availability injected.
     const dashboard = Object.create(Object.getPrototypeOf(app)) as WiredApp;
-    win.__conclaveCliAvailable = { somecli: true };
+    win.__conclavehubCliAvailable = { somecli: true };
     await dashboard.checkWhatsNew(RUNNING);
     expect(cards()).toEqual([]);
     expect(updateCards()).toHaveLength(1);
@@ -929,7 +929,7 @@ describe('zh-CN', () => {
     await app.checkWhatsNew(RUNNING);
     await tick();
     const [card] = updateCards();
-    expect(text(card, 'update-notice-text')).toBe('Conclave 已更新到 v1.43.0：Alpha · Beta · Gamma（另有 1 项）');
+    expect(text(card, 'update-notice-text')).toBe('ConclaveHub 已更新到 v1.43.0：Alpha · Beta · Gamma（另有 1 项）');
     expect(button(card, 'security-notice-secondary').textContent).toBe('查看更新内容');
     expect(text(card, 'security-notice-body')).toBe('中文提示。');
   });

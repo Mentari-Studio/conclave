@@ -13,33 +13,33 @@ export function isExplicitlyEnabled(value: string | undefined): boolean {
  * acknowledgement below.
  */
 export function isUnauthenticatedNetworkAcknowledged(allowFlag = false): boolean {
-  if (process.env.CONCLAVE_PASSWORD) return true;
-  return allowFlag || isExplicitlyEnabled(process.env.CONCLAVE_ALLOW_UNAUTHENTICATED_NETWORK);
+  if (process.env.CONCLAVEHUB_PASSWORD) return true;
+  return allowFlag || isExplicitlyEnabled(process.env.CONCLAVEHUB_ALLOW_UNAUTHENTICATED_NETWORK);
 }
 
 /**
  * True when the operator opted in to an unauthenticated public Cloudflare tunnel:
  * `--allow-unauthenticated-tunnel` (passed in as `allowFlag`) or
- * CONCLAVE_ALLOW_UNAUTHENTICATED_TUNNEL. Used by the tunnel-enable guard (COD-55) in
+ * CONCLAVEHUB_ALLOW_UNAUTHENTICATED_TUNNEL. Used by the tunnel-enable guard (COD-55) in
  * place of a login. Kept apart from the network acknowledgement on purpose (#706):
  * install.sh writes that one for every passwordless LAN install, and it must never
  * also publish the machine to the internet. install.sh never writes this one.
  */
 export function isUnauthenticatedTunnelAcknowledged(allowFlag = false): boolean {
-  return allowFlag || isExplicitlyEnabled(process.env.CONCLAVE_ALLOW_UNAUTHENTICATED_TUNNEL);
+  return allowFlag || isExplicitlyEnabled(process.env.CONCLAVEHUB_ALLOW_UNAUTHENTICATED_TUNNEL);
 }
 
 /**
  * Every network interface while accounts guard it, this machine only when they are off. A
- * CONCLAVE_PASSWORD does not widen it: `service install` bakes the host but not the password.
+ * CONCLAVEHUB_PASSWORD does not widen it: `service install` bakes the host but not the password.
  */
 export function defaultWebHost(multiuser: boolean | undefined): string {
   return accountsOn(multiuser) ? '0.0.0.0' : '127.0.0.1';
 }
 
-/** Accounts are on unless a flag or CONCLAVE_MULTIUSER turns them off; the flag wins. */
+/** Accounts are on unless a flag or CONCLAVEHUB_MULTIUSER turns them off; the flag wins. */
 export function accountsOn(multiuser: boolean | undefined): boolean {
-  return multiuser ?? ['1', 'true'].includes(process.env.CONCLAVE_MULTIUSER ?? '1');
+  return multiuser ?? ['1', 'true'].includes(process.env.CONCLAVEHUB_MULTIUSER ?? '1');
 }
 
 export function isLoopbackBindHost(host: string): boolean {
@@ -61,14 +61,14 @@ export function isLoopbackBindHost(host: string): boolean {
  * are namespaces an external attacker cannot register DNS-rebinding records under
  * (tailscale MagicDNS, Cloudflare quick/named tunnels), so accepting them keeps
  * the project's documented tunnel access paths working without reopening the
- * rebinding hole. Extend per-deployment via CONCLAVE_ALLOWED_HOSTS.
+ * rebinding hole. Extend per-deployment via CONCLAVEHUB_ALLOWED_HOSTS.
  */
 export const DEFAULT_TRUSTED_HOST_SUFFIXES = ['.ts.net', '.trycloudflare.com', '.cfargotunnel.com'];
 
 /**
  * Container-to-host gateway aliases (Docker / Podman). A hook `curl` from INSIDE a
  * docker case carries `Host: host.docker.internal:<port>` (the derived
- * CONCLAVE_API_URL), so the always-on host guard must allow it or every in-container
+ * CONCLAVEHUB_API_URL), so the always-on host guard must allow it or every in-container
  * hook is blocked 403. These names only resolve to the host from within a
  * container's network namespace, so they are not a DNS-rebinding surface for a
  * normal browser. Both engines' aliases are allowed so a mixed fleet keeps working.
@@ -81,7 +81,7 @@ export interface HostPolicy {
   bindHost: string;
   /** Extra allowed hosts: exact lowercased names, or a leading-dot '.suffix' for suffix matches. */
   allowedHosts: string[];
-  /** Hostname of the currently-active Conclave-managed tunnel, if any. */
+  /** Hostname of the currently-active ConclaveHub-managed tunnel, if any. */
   tunnelHost?: string | null;
 }
 
@@ -108,9 +108,9 @@ export function parseAuthorityHostname(authority: string | undefined): string | 
   return h.toLowerCase() || null;
 }
 
-/** Build a HostPolicy from the bind host, CONCLAVE_ALLOWED_HOSTS, and an active tunnel URL. */
+/** Build a HostPolicy from the bind host, CONCLAVEHUB_ALLOWED_HOSTS, and an active tunnel URL. */
 export function buildHostPolicy(bindHost: string, tunnelUrl?: string | null): HostPolicy {
-  const allowedHosts = (process.env.CONCLAVE_ALLOWED_HOSTS || '')
+  const allowedHosts = (process.env.CONCLAVEHUB_ALLOWED_HOSTS || '')
     .split(',')
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);

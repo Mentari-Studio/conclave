@@ -45,9 +45,9 @@ function makeApp(settings: Record<string, unknown> = {}): App {
     window: { addEventListener: vi.fn(), removeEventListener: vi.fn() },
     MobileDetection: {},
   });
-  vm.runInContext(`${read('constants.js')}\n${read('app.js')}\nglobalThis.__ConclaveApp = ConclaveApp;`, context);
-  const ConclaveApp = (context as unknown as { __ConclaveApp: { prototype: object } }).__ConclaveApp;
-  const app = Object.create(ConclaveApp.prototype) as App;
+  vm.runInContext(`${read('constants.js')}\n${read('app.js')}\nglobalThis.__ConclaveHubApp = ConclaveHubApp;`, context);
+  const ConclaveHubApp = (context as unknown as { __ConclaveHubApp: { prototype: object } }).__ConclaveHubApp;
+  const app = Object.create(ConclaveHubApp.prototype) as App;
   app.loadAppSettingsFromStorage = () => settings;
   return app;
 }

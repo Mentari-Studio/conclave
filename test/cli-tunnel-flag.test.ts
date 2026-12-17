@@ -35,7 +35,7 @@ beforeEach(() => {
   launches.startDaemon.mockResolvedValue({ ok: true, url: 'http://127.0.0.1:8080', pid: 123, logPath: 'web.log' });
   launches.stop.mockResolvedValue(undefined);
   launches.startWebServer.mockResolvedValue({ stop: launches.stop });
-  launches.installService.mockResolvedValue({ ok: true, message: 'Installed', unitPath: 'conclave-web.service' });
+  launches.installService.mockResolvedValue({ ok: true, message: 'Installed', unitPath: 'conclavehub-web.service' });
 });
 
 afterEach(() => {
@@ -55,14 +55,14 @@ const expectedOptions = (allowUnauthenticatedTunnel: boolean) => ({
   titleHostname: undefined,
   allowUnauthenticatedNetwork: false,
   allowUnauthenticatedTunnel,
-  multiuser: undefined, // unset = multi-user login on by default (Conclave)
+  multiuser: undefined, // unset = multi-user login on by default (ConclaveHub)
 });
 
 async function parse(args: string[], enabled: boolean) {
   const { program } = await import('../src/cli.js');
   await program.parseAsync([
     'node',
-    'conclave',
+    'conclavehub',
     ...args,
     '--port',
     '8080',

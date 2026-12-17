@@ -5,7 +5,7 @@
  *   non-free CLI/endpoint id listed in `allowedSources`. Every free cloud tier is marked "free tier"
  *   and NEVER runs in a sensitive-data workspace, even when listed in `allowedSources`.
  * - In a workspace with `noFreeCloudTiers`, free cloud tiers are refused everywhere (CLI start and
- *   Conclave's own model calls); local and paid models still run.
+ *   ConclaveHub's own model calls); local and paid models still run.
  *
  * What an agent learns in a sensitive workspace stays there: it writes only PROJECT memory, no skills,
  * and its past sessions and tasks are not shown to sessions outside the workspace.

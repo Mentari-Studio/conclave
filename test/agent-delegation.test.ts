@@ -6,7 +6,7 @@ import { canDelegate, delegatesOf, orgSliceItems, OrgSchema, writeOrg, readOrg }
 import { reduceTask, listTasks, type Task } from '../src/agents/task-store.js';
 import { cancelTask, delegate, reportResult, tick, type DelegationDeps } from '../src/agents/delegation.js';
 import { setEstop } from '../src/agents/estop.js';
-import { resetConclaveDbForTests } from '../src/agents/conclave-db.js';
+import { resetConclaveHubDbForTests } from '../src/agents/conclavehub-db.js';
 import { recordThreadTokens, setThreadTokenLimit, threadTokens } from '../src/agents/thread-tokens.js';
 
 function fakeDeps(over: Partial<DelegationDeps> = {}) {
@@ -37,7 +37,7 @@ function fakeDeps(over: Partial<DelegationDeps> = {}) {
 
 beforeEach(async () => {
   await fs.rm(join(agentsRoot()), { recursive: true, force: true });
-  resetConclaveDbForTests();
+  resetConclaveHubDbForTests();
   await setEstop(false).catch(() => {});
   for (const id of ['lead', 'analyst', 'coder', 'tester', 'other'])
     await createAgent({ id, name: id[0].toUpperCase() + id.slice(1) });

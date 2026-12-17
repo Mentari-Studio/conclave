@@ -3,12 +3,12 @@
  *
  * The suite's hermeticity rests on a temp `HOME` plus a short list of env vars that are
  * deleted before any application module loads. That list is easy to under-maintain: it grew
- * once for auth (`CONCLAVE_PASSWORD`/`CONCLAVE_USERNAME`) and once for `CONCLAVE_GESTURE`, both
+ * once for auth (`CONCLAVEHUB_PASSWORD`/`CONCLAVEHUB_USERNAME`) and once for `CONCLAVEHUB_GESTURE`, both
  * times only after a leak had already produced a confusing failure, and it was still missing
  * the three INSTANCE-selection vars.
  *
  * Those three matter more than the ones already on the list, because `src/config/instance.ts`
- * derives BOTH the data dir and the tmux socket from them, and `CONCLAVE_DATA_DIR` is an
+ * derives BOTH the data dir and the tmux socket from them, and `CONCLAVEHUB_DATA_DIR` is an
  * absolute path that bypasses `HOME` entirely — so a developer who exports it has the suite
  * reading and writing their real `state.json` rather than a throwaway tree.
  *
@@ -27,15 +27,15 @@ import { fileURLToPath } from 'node:url';
 
 /** Every env var `setup.ts` must strip, with why it would otherwise leak. */
 const STRIPPED_ENV_VARS: Array<[name: string, why: string]> = [
-  ['CONCLAVE_PASSWORD', 'auth from a running instance would make protected routes behave differently'],
-  ['CONCLAVE_USERNAME', 'same, and it changes which owner scoping resolves to'],
-  ['CONCLAVE_GESTURE', 'flips renderIndexHtml output and breaks byte-identity assertions'],
-  ['CONCLAVE_BASE_URL', 'mounts the server under a sub-path and breaks the root-install byte-identity assertions'],
-  ['CONCLAVE_INSTANCE', 'moves the data dir to ~/.conclave-<name> and the tmux socket to conclave-<name>'],
-  ['CONCLAVE_DATA_DIR', 'ABSOLUTE override: bypasses the temp HOME and points the suite at a real data dir'],
-  ['CONCLAVE_TMUX_SOCKET', 'renames the socket resolveTmuxSocketName() returns'],
+  ['CONCLAVEHUB_PASSWORD', 'auth from a running instance would make protected routes behave differently'],
+  ['CONCLAVEHUB_USERNAME', 'same, and it changes which owner scoping resolves to'],
+  ['CONCLAVEHUB_GESTURE', 'flips renderIndexHtml output and breaks byte-identity assertions'],
+  ['CONCLAVEHUB_BASE_URL', 'mounts the server under a sub-path and breaks the root-install byte-identity assertions'],
+  ['CONCLAVEHUB_INSTANCE', 'moves the data dir to ~/.conclavehub-<name> and the tmux socket to conclavehub-<name>'],
+  ['CONCLAVEHUB_DATA_DIR', 'ABSOLUTE override: bypasses the temp HOME and points the suite at a real data dir'],
+  ['CONCLAVEHUB_TMUX_SOCKET', 'renames the socket resolveTmuxSocketName() returns'],
   ['CLAUDE_CONFIG_DIR', 'relocates the Claude tree, so transcript fixtures under the temp HOME read as missing'],
-  ['CONCLAVE_CASES_PATH', 'bypasses the temporary HOME and points case routes at a deployment bind mount'],
+  ['CONCLAVEHUB_CASES_PATH', 'bypasses the temporary HOME and points case routes at a deployment bind mount'],
 ];
 
 const SETUP_SOURCE = readFileSync(fileURLToPath(new URL('./setup.ts', import.meta.url)), 'utf-8');
@@ -50,8 +50,8 @@ const SETUP_SOURCE = readFileSync(fileURLToPath(new URL('./setup.ts', import.met
 const SETUP_STRIP_SECTION = SETUP_SOURCE.split(/^afterEach\(/m)[0];
 
 describe('test environment isolation', () => {
-  it('removes every inherited CONCLAVE_* environment variable', () => {
-    expect(Object.keys(process.env).filter((key) => key.startsWith('CONCLAVE_'))).toEqual([]);
+  it('removes every inherited CONCLAVEHUB_* environment variable', () => {
+    expect(Object.keys(process.env).filter((key) => key.startsWith('CONCLAVEHUB_'))).toEqual([]);
   });
 
   it.each(STRIPPED_ENV_VARS)('%s is unset while the suite runs', (name) => {
@@ -64,11 +64,11 @@ describe('test environment isolation', () => {
   });
 
   it('runs against a throwaway HOME, not the real one', () => {
-    // The property every other test's isolation is built on: `~/.conclave` and `~/conclave-cases`
+    // The property every other test's isolation is built on: `~/.conclavehub` and `~/conclavehub-cases`
     // both resolve under here, so a test that writes state cannot reach the developer's own.
     const home = process.env.HOME ?? process.env.USERPROFILE;
     expect(home).toBeTruthy();
-    expect(home).toContain('conclave-vitest-');
+    expect(home).toContain('conclavehub-vitest-');
   });
 
   it('lists every name the setup file strips (anti-drift)', () => {
@@ -81,7 +81,7 @@ describe('test environment isolation', () => {
 
 describe('a bare vitest invocation is still isolated', () => {
   // Without a root config, `npx vitest run` loads no setup file, so HOME is never redirected and
-  // the suite writes fixtures into the developer's real ~/.conclave. Pin that the root config
+  // the suite writes fixtures into the developer's real ~/.conclavehub. Pin that the root config
   // exists and carries the setup file, rather than trusting everyone to pass --config.
   it('has a root vitest.config.ts that loads test/setup.ts', () => {
     const root = fileURLToPath(new URL('..', import.meta.url));

@@ -153,7 +153,7 @@ export function createMockRouteContext(options?: {
 
     // -- InfraPort --
     mux: {
-      muxSocket: 'conclave',
+      muxSocket: 'conclavehub',
       createSession: vi.fn(),
       killSession: vi.fn(),
       listSessions: vi.fn(() => []),

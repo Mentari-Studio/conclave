@@ -7,7 +7,7 @@
  *   POST /api/workspaces/:id/preview/stop
  *
  * Owner decision (2026-12-17): the app runs on the machine that holds the workspace's files (this
- * Conclave), only when the user presses Start. What was approved is the folder, the command AND, for
+ * ConclaveHub), only when the user presses Start. What was approved is the folder, the command AND, for
  * `npm run <x>`, the script body in package.json: an agent that edits that script makes `approved` false,
  * so the page asks again, showing the new body. Approvals live in `<data>/workspace-preview.json`, outside
  * the workspace record, so the workspace PATCH (which agents may reach) cannot change them.
@@ -21,7 +21,7 @@ import { WORKSPACE_ID_PATTERN } from '../../agents/workspace-store.js';
 import { isUnderTree } from '../../config/attachment-guard.js';
 import { dataPath } from '../../config/instance.js';
 import { runStatus, startRun, stopRun } from '../run-manager.js';
-import { AGENT_TOKEN_HEADER } from '../conclave-auth.js';
+import { AGENT_TOKEN_HEADER } from '../conclavehub-auth.js';
 import { ApiErrorCode, createErrorResponse } from '../../types.js';
 import { agentErrorReply, agentGate } from './agent-routes.js';
 import { resolveWorkspaceRoot } from './workspace-editor-routes.js';
@@ -114,7 +114,7 @@ async function folder(root: string, cwd: string): Promise<string> {
 /** The user, never an agent (owner decision: commands are stored and started by the user only). */
 function userOnly(req: FastifyRequest, reply: FastifyReply): boolean {
   if (!agentGate(req, reply)) return false;
-  if (req.headers[AGENT_TOKEN_HEADER] !== undefined || req.headers['x-conclave-parent-session'] !== undefined) {
+  if (req.headers[AGENT_TOKEN_HEADER] !== undefined || req.headers['x-conclavehub-parent-session'] !== undefined) {
     reply.code(403).send(createErrorResponse(ApiErrorCode.FORBIDDEN, 'Only the user starts the preview'));
     return false;
   }

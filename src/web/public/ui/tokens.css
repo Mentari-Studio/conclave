@@ -1,5 +1,5 @@
 /*
- * Conclave design tokens: the one place a colour, size, radius, shadow or font is written down.
+ * ConclaveHub design tokens: the one place a colour, size, radius, shadow or font is written down.
  * Every other stylesheet reads these (`var(--ui-…)`); `npm run check:css-tokens` refuses a raw hex
  * colour anywhere else. Values come from docs/DESIGN.md (palette) and docs/LAYOUT_RULES.md (spacing).
  *

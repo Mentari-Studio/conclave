@@ -46,8 +46,11 @@ const appContext = vm.createContext({
   localStorage: { length: 0, key: vi.fn(), getItem: vi.fn(), setItem: vi.fn(), removeItem: vi.fn() },
   window: { addEventListener: vi.fn(), removeEventListener: vi.fn() },
   MobileDetection: {},
-}) as { fetch: unknown; navigator: unknown; __ConclaveApp: { prototype: object } };
-vm.runInContext(`${read('constants.js')}\n${read('app.js')}\nglobalThis.__ConclaveApp = ConclaveApp;`, appContext);
+}) as { fetch: unknown; navigator: unknown; __ConclaveHubApp: { prototype: object } };
+vm.runInContext(
+  `${read('constants.js')}\n${read('app.js')}\nglobalThis.__ConclaveHubApp = ConclaveHubApp;`,
+  appContext
+);
 
 interface ViewerApp {
   toggleResponseViewer(): Promise<void>;
@@ -78,7 +81,7 @@ function mountViewer() {
 
 /** `responses` are served in order, one per fetch, inside the real route envelope. */
 function makeApp(...responses: unknown[]): ViewerApp {
-  const app = Object.create(appContext.__ConclaveApp.prototype) as ViewerApp;
+  const app = Object.create(appContext.__ConclaveHubApp.prototype) as ViewerApp;
   app.activeSessionId = 's1';
   app.sessions = new Map([['s1', { mode: 'codex' }]]);
   app._copyText = vi.fn(async () => true);
@@ -297,8 +300,8 @@ describe('Copy Markdown markup, layout and strings', () => {
       url: 'http://localhost/',
     });
     vm.runInContext(read('i18n.js'), i18nDom.getInternalVMContext(), { filename: 'i18n.js' });
-    const api = (i18nDom.window as unknown as { ConclaveI18n: { t(s: string): string; configure(o: object): void } })
-      .ConclaveI18n;
+    const api = (i18nDom.window as unknown as { ConclaveHubI18n: { t(s: string): string; configure(o: object): void } })
+      .ConclaveHubI18n;
     api.configure({ language: 'zh-CN' });
 
     const method = read('app.js').match(/\n {2}async copyResponseViewerMarkdown\(\) \{[\s\S]*?\n {2}\}\n/)?.[0] ?? '';

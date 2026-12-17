@@ -1,5 +1,5 @@
 /**
- * @fileoverview Conclave delegation engine (BRAINSTORM.md P3 §3, §4, §8): turns a hand-off into a task,
+ * @fileoverview ConclaveHub delegation engine (BRAINSTORM.md P3 §3, §4, §8): turns a hand-off into a task,
  * starts a worker session for it, watches it, and records the structured result.
  *
  * All guards live here, never in a prompt: e-stop, the org rule (down and sideways only), the depth limit,
@@ -492,7 +492,7 @@ export async function cancelTask(id: string, by: string, deps: DelegationDeps): 
 /** First prompt of a worker: the brief, and how to hand the answer back. */
 export function workerPrompt(t: Task, senderName: string): string {
   return [
-    `Conclave task ${t.id} from ${senderName}: ${t.title}`,
+    `ConclaveHub task ${t.id} from ${senderName}: ${t.title}`,
     '',
     t.brief,
     t.verifyFeedback ? `\nPREVIOUS ATTEMPT FAILED VERIFICATION — FIX THESE ERRORS:\n${t.verifyFeedback}` : '',
@@ -508,7 +508,7 @@ export function workerPrompt(t: Task, senderName: string): string {
     '- Write like a teammate in a chat: at most about 10 sentences a post, bullets are fine. Logs, file lists',
     '  and test output go in report_result evidence, never in a post.',
     '',
-    'When finished (or blocked), call the `report_result` tool of the conclave MCP server exactly once with',
+    'When finished (or blocked), call the `report_result` tool of the conclavehub MCP server exactly once with',
     '{status: done|partial|blocked|failed, summary, files (paths you changed or made), evidence (commands run,',
     `test output lines)}. The summary is posted in the thread as your reply to ${senderName}: write it as that`,
     'chat message (what you did, what is left), not a report. Your sender reads only that, not this conversation.',

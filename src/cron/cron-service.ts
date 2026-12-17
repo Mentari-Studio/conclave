@@ -2,7 +2,7 @@
  * @fileoverview Cron service: CRUD for cron jobs, manual Run Now,
  * the background due-job tick, and run-history recording.
  *
- * It does NOT own session/tmux logic — it reuses Conclave's existing session
+ * It does NOT own session/tmux logic — it reuses ConclaveHub's existing session
  * layer (create → addSession → setupSessionListeners → startInteractive/Shell →
  * send prompt via writeViaMux/write), mirroring the "quick start" route flow.
  */
@@ -506,7 +506,7 @@ export class CronService {
         geminiConfig,
         piConfig,
         owner: job.owner,
-        envOverrides: { CONCLAVE_UNATTENDED: '1' },
+        envOverrides: { CONCLAVEHUB_UNATTENDED: '1' },
       });
       await this.deps.addSession(session);
       this.store.incrementSessionsCreated();

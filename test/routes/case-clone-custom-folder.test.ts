@@ -5,7 +5,7 @@
  * Port: N/A (app.inject()).
  *
  * Like case-custom-path-routes.test.ts this suite rewrites the linked-cases registry, so it refuses to
- * start outside the sandboxed HOME (a raw `npx vitest` would reach the real ~/.conclave).
+ * start outside the sandboxed HOME (a raw `npx vitest` would reach the real ~/.conclavehub).
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
@@ -47,7 +47,7 @@ describe.skipIf(!isGitAvailable())('POST /api/cases/clone with a custom folder',
     execFileSync('git', args, { cwd, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] });
 
   beforeAll(() => {
-    root = mkdtempSync(join(tmpdir(), 'conclave-clone-custom-'));
+    root = mkdtempSync(join(tmpdir(), 'conclavehub-clone-custom-'));
     origin = join(root, 'origin.git');
     mkdirSync(origin);
     git(['init', '--bare', '--quiet'], origin);
@@ -55,7 +55,7 @@ describe.skipIf(!isGitAvailable())('POST /api/cases/clone with a custom folder',
     mkdirSync(work);
     git(['init', '--quiet'], work);
     git(['config', 'user.email', 'test@example.com'], work);
-    git(['config', 'user.name', 'Conclave Test'], work);
+    git(['config', 'user.name', 'ConclaveHub Test'], work);
     writeFileSync(join(work, 'README.md'), '# fixture\n');
     git(['add', '.'], work);
     git(['commit', '--quiet', '-m', 'initial'], work);
@@ -75,7 +75,7 @@ describe.skipIf(!isGitAvailable())('POST /api/cases/clone with a custom folder',
     workDir = realpathSync(mkdtempSync(join(homedir(), 'clone-custom-')));
   });
   afterEach(() => {
-    delete process.env.CONCLAVE_MULTIUSER;
+    delete process.env.CONCLAVEHUB_MULTIUSER;
     if (workDir) safeRmHomeTree(workDir);
     workDir = '';
     if (isSandboxedHome()) safeRmHomeTree(LINKED());
@@ -93,7 +93,7 @@ describe.skipIf(!isGitAvailable())('POST /api/cases/clone with a custom folder',
     expect(linked()).toEqual({ 'my-clone': target });
     expect(ctx.broadcast).toHaveBeenCalledWith('case:created', { name: 'my-clone', path: target });
     // Nothing lands under the cases directory.
-    expect(existsSync(join(homedir(), 'conclave-cases', 'my-clone'))).toBe(false);
+    expect(existsSync(join(homedir(), 'conclavehub-cases', 'my-clone'))).toBe(false);
   });
 
   it('expands ~ in the folder', async () => {
@@ -323,7 +323,7 @@ describe.skipIf(!isGitAvailable())('POST /api/cases/clone with a custom folder',
 
   it('refuses a clone without a path into the cases folder when it is a Docker case workspace', async () => {
     const { app } = await createRouteTestHarness(registerCaseRoutes);
-    const casesDir = join(homedir(), 'conclave-cases');
+    const casesDir = join(homedir(), 'conclavehub-cases');
     mkdirSync(casesDir, { recursive: true });
     writeFileSync(
       dataPath('docker-cases.json'),
@@ -341,7 +341,7 @@ describe.skipIf(!isGitAvailable())('POST /api/cases/clone with a custom folder',
 
   it('points Clone Repo at itself, not Create New, for the cases folder and a folder directly in it', async () => {
     const { app } = await createRouteTestHarness(registerCaseRoutes);
-    const casesDir = join(homedir(), 'conclave-cases');
+    const casesDir = join(homedir(), 'conclavehub-cases');
     mkdirSync(casesDir, { recursive: true });
     for (const path of [casesDir, join(casesDir, 'direct-child')]) {
       const res = await clone(app, { name: 'direct-child', repository: origin, path });
@@ -382,10 +382,10 @@ describe.skipIf(!isGitAvailable())('POST /api/cases/clone with a custom folder',
     const res = await clone(app, { name: 'custom-folder-default', repository: origin });
     try {
       expect(res.statusCode).toBe(200);
-      expect(res.json().data.case.path).toBe(join(homedir(), 'conclave-cases', 'custom-folder-default'));
+      expect(res.json().data.case.path).toBe(join(homedir(), 'conclavehub-cases', 'custom-folder-default'));
       expect(linked()).toEqual({});
     } finally {
-      safeRmHomeTree(join(homedir(), 'conclave-cases', 'custom-folder-default'));
+      safeRmHomeTree(join(homedir(), 'conclavehub-cases', 'custom-folder-default'));
     }
   });
 });

@@ -19,7 +19,7 @@ let fetchImpl: ReturnType<typeof vi.fn<WebhookFetch>>;
 async function harness(authUser?: { username: string; role: 'admin' | 'user' }) {
   const notifier = new WebhookNotifier(() => readWebhookConfig(dir), fetchImpl);
   const h = await createRouteTestHarness(
-    (app) => registerWebhookRoutes(app, { notifier, configDir: dir, hostTitle: () => 'conclave:test' }),
+    (app) => registerWebhookRoutes(app, { notifier, configDir: dir, hostTitle: () => 'conclavehub:test' }),
     authUser ? { authUser } : undefined
   );
   return { ...h, notifier };
@@ -30,7 +30,7 @@ beforeEach(() => {
   fetchImpl = vi.fn<WebhookFetch>(async () => new Response('', { status: 200 }));
 });
 afterEach(() => {
-  delete process.env.CONCLAVE_MULTIUSER;
+  delete process.env.CONCLAVEHUB_MULTIUSER;
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -128,7 +128,7 @@ describe('POST /api/webhook/test', () => {
     expect(res.json().data).toMatchObject({ ok: true, status: 200 });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(JSON.parse(fetchImpl.mock.calls[0][1].body as string)).toMatchObject({
-      host: 'conclave:test',
+      host: 'conclavehub:test',
       event: 'webhook:test',
     });
     expect(notifier.lastResult?.ok).toBe(true);

@@ -1,5 +1,5 @@
 /**
- * @fileoverview Conclave meeting routes (BRAINSTORM D, L step 6). Admin-only in multi-user mode like
+ * @fileoverview ConclaveHub meeting routes (BRAINSTORM D, L step 6). Admin-only in multi-user mode like
  * every agent route (`agentGate`). The user creates and controls meetings; an agent acts only in its
  * own live meeting, through its MCP tools (meeting_say / meeting_next / meeting_end / meeting_share).
  *
@@ -103,7 +103,8 @@ export function registerMeetingRoutes(
 
   const self = async (req: FastifyRequest): Promise<string> => {
     const who = await asker(req);
-    if (who.id === ORG_ROOT) throw new AgentStoreError('"self" needs the X-Conclave-Parent-Session header', 'invalid');
+    if (who.id === ORG_ROOT)
+      throw new AgentStoreError('"self" needs the X-ConclaveHub-Parent-Session header', 'invalid');
     return who.id;
   };
 

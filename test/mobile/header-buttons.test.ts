@@ -47,9 +47,9 @@ describe('Header button visibility (E2E)', () => {
     const { page } = await createDevicePage(REPRESENTATIVE_DEVICES['large-tablet'], baseUrl);
     // Desktop-class devices use the non-mobile settings blob.
     await page.evaluate(() => {
-      const cur = JSON.parse(localStorage.getItem('conclave-app-settings') || '{}');
+      const cur = JSON.parse(localStorage.getItem('conclavehub-app-settings') || '{}');
       cur.showAttachmentsButton = true;
-      localStorage.setItem('conclave-app-settings', JSON.stringify(cur));
+      localStorage.setItem('conclavehub-app-settings', JSON.stringify(cur));
     });
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(WAIT.PAGE_SETTLE);

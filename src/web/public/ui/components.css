@@ -1,5 +1,5 @@
 /*
- * Conclave base components: the one definition of each shared control. Page stylesheets may place
+ * ConclaveHub base components: the one definition of each shared control. Page stylesheets may place
  * and size these in context (`.composer-bar .icon-btn`), but never redefine the base look.
  * Reads tokens.css only; no raw colours here (npm run check:css-tokens).
  */
@@ -382,7 +382,7 @@ label {
   font-weight: 600;
 }
 
-/* ---- Tooltip (conclave/tooltip.js), Mattermost's: near-black, 12px semibold, 4px radius. ---- */
+/* ---- Tooltip (conclavehub/tooltip.js), Mattermost's: near-black, 12px semibold, 4px radius. ---- */
 .ui-tooltip {
   position: fixed;
   top: 0;

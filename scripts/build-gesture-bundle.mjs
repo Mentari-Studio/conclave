@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /**
  * @fileoverview Build the opt-in gesture-overlay bundle from its vendored source
- * in `packages/gesture-control/` into the web bundle Conclave actually serves,
- * `src/web/public/gesture/gesture-conclave.js`.
+ * in `packages/gesture-control/` into the web bundle ConclaveHub actually serves,
+ * `src/web/public/gesture/gesture-conclavehub.js`.
  *
  * The source lives in this repo (workspace package `conclave-gesture-control`,
  * was the standalone `arkiven4/conclave-gesture-control` repo before it was vendored
- * in). `src/conclave/entry.ts` is the Conclave *consumer* entry — it imports the
+ * in). `src/conclavehub/entry.ts` is the ConclaveHub *consumer* entry — it imports the
  * transport-agnostic gesture core (`src/gesture/*`) and maps grab/drag/drop onto
- * Conclave's real session tabs + toolbar buttons. esbuild bundles it (MediaPipe
+ * ConclaveHub's real session tabs + toolbar buttons. esbuild bundles it (MediaPipe
  * tasks-vision JS included) into a single ESM file; the MediaPipe wasm + model
  * are loaded at runtime from same-origin `/gesture/wasm` + `/gesture/*.task`
  * (fetched separately by scripts/fetch-gesture-assets.mjs), NOT bundled here.
@@ -19,7 +19,7 @@
  * this so a production build always reflects the current source.
  *
  * Usage: node scripts/build-gesture-bundle.mjs [--out <path>]
- *   --out  output file (default src/web/public/gesture/gesture-conclave.js)
+ *   --out  output file (default src/web/public/gesture/gesture-conclavehub.js)
  *
  * NOT minified — matches the historical bundle and keeps it debuggable; the
  * build's compress step gzips/brotlis it for production anyway.
@@ -29,8 +29,8 @@ import { fileURLToPath } from 'node:url';
 import { join, dirname, isAbsolute } from 'node:path';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const ENTRY = join(ROOT, 'packages/gesture-control/src/conclave/entry.ts');
-const DEFAULT_OUT = join(ROOT, 'src/web/public/gesture/gesture-conclave.js');
+const ENTRY = join(ROOT, 'packages/gesture-control/src/conclavehub/entry.ts');
+const DEFAULT_OUT = join(ROOT, 'src/web/public/gesture/gesture-conclavehub.js');
 
 const outArg = process.argv[process.argv.indexOf('--out') + 1];
 const outfile =

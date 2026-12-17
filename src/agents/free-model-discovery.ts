@@ -1,6 +1,6 @@
 /**
  * @fileoverview Automatic discovery of zero-cost ($0) models currently usable on this machine so
- * Conclave can populate Worker tiers and universal free fallback chains out of the box.
+ * ConclaveHub can populate Worker tiers and universal free fallback chains out of the box.
  *
  * Sources checked (zero API keys required for OpenCode Zen free, Gemini CLI free tier, and local Ollama):
  *  1. OpenCode Zen free models (`opencode models` entries ending `-free` or `big-pickle`), ranked

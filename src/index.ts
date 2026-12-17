@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * @fileoverview Conclave CLI entry point
+ * @fileoverview ConclaveHub CLI entry point
  *
- * This is the main executable entry point for the Conclave CLI.
+ * This is the main executable entry point for the ConclaveHub CLI.
  * It sets up global error handlers and invokes the CLI parser.
  *
  * @module index
@@ -14,7 +14,7 @@ import { program } from './cli.js';
 // In web mode, we should NOT exit on transient errors — log and continue
 const isWebMode = process.argv.includes('web');
 
-// COD-115: Conclave IS a tmux controller; it must never present as a tmux *client*.
+// COD-115: ConclaveHub IS a tmux controller; it must never present as a tmux *client*.
 // If the web server is launched from inside a tmux pane it inherits TMUX/TMUX_PANE,
 // and tmux's nesting guard then kills every new attach-bridge PTY (exit 1 → respawn
 // loop, crash-looping any new tmux-backed session). Scrub at the root so every

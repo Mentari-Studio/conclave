@@ -6,7 +6,7 @@
  * broadcasts/posts actionable alerts when findings appear (deduped by digest to avoid spam).
  */
 import { createHash } from 'node:crypto';
-import { getDoc, putDoc } from '../agents/conclave-db.js';
+import { getDoc, putDoc } from '../agents/conclavehub-db.js';
 import { listDecisions } from '../agents/decision-gate.js';
 import { listTasks } from '../agents/task-store.js';
 import { isEstopActive } from '../agents/estop.js';
@@ -147,7 +147,7 @@ export async function runHeartbeatCheck(
             .slice(0, 2)
             .map((f) => f.summary)
             .join('; ')}`,
-    outputPaths: ['conclave.db (heartbeat)'],
+    outputPaths: ['conclavehub.db (heartbeat)'],
     durationMs: Date.now() - startedAt,
   });
   return report;

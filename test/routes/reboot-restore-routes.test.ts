@@ -66,7 +66,7 @@ function offerEntry(sessionId: string, owner?: string): RebootRestoreEntry {
   return {
     sessionId,
     name: `session ${sessionId}`,
-    workingDir: `/tmp/conclave-reboot-restore-missing/${sessionId}`,
+    workingDir: `/tmp/conclavehub-reboot-restore-missing/${sessionId}`,
     owner,
     mode: 'claude',
     resumeConversationId: `conv-${sessionId}`,
@@ -74,7 +74,7 @@ function offerEntry(sessionId: string, owner?: string): RebootRestoreEntry {
       id: sessionId,
       pid: null,
       status: 'idle',
-      workingDir: `/tmp/conclave-reboot-restore-missing/${sessionId}`,
+      workingDir: `/tmp/conclavehub-reboot-restore-missing/${sessionId}`,
       currentTaskId: null,
       createdAt: 1_760_000_000_000,
       mode: 'claude',

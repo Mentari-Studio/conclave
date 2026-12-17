@@ -186,7 +186,7 @@ describe('POST /api/sessions/:id/custom-model', () => {
     const { app, ctx } = await setup();
     const session = ctx.sessions.get('test-session-1')!;
     session.mode = 'claude';
-    session.docker = { containerName: 'conclave-case' };
+    session.docker = { containerName: 'conclavehub-case' };
 
     for (const payload of [{ endpointId: 'ep1', modelId: 'qwen3' }, { clear: true }]) {
       const res = await app.inject({ method: 'POST', url: '/api/sessions/test-session-1/custom-model', payload });
@@ -386,13 +386,13 @@ describe('POST /api/sessions/:id/custom-model', () => {
       const saved: Record<string, string | undefined> = {};
 
       beforeEach(() => {
-        saved.CONCLAVE_MULTIUSER = process.env.CONCLAVE_MULTIUSER;
-        process.env.CONCLAVE_MULTIUSER = '1';
+        saved.CONCLAVEHUB_MULTIUSER = process.env.CONCLAVEHUB_MULTIUSER;
+        process.env.CONCLAVEHUB_MULTIUSER = '1';
       });
 
       afterEach(() => {
-        if (saved.CONCLAVE_MULTIUSER === undefined) delete process.env.CONCLAVE_MULTIUSER;
-        else process.env.CONCLAVE_MULTIUSER = saved.CONCLAVE_MULTIUSER;
+        if (saved.CONCLAVEHUB_MULTIUSER === undefined) delete process.env.CONCLAVEHUB_MULTIUSER;
+        else process.env.CONCLAVEHUB_MULTIUSER = saved.CONCLAVEHUB_MULTIUSER;
       });
 
       it('names the affected session when the caller DOES own it', async () => {
@@ -910,17 +910,17 @@ describe('Claude multi-user clamp: the env-var half', () => {
   // a PERSISTED one is now stripped on reboot-restore for such an owner too — see
   // session-env-clamp.ts's own fileoverview for why that pass used to be a no-op for
   // claude specifically.
-  const ORIGINAL = process.env.CONCLAVE_MULTIUSER;
+  const ORIGINAL = process.env.CONCLAVEHUB_MULTIUSER;
   beforeEach(() => {
-    process.env.CONCLAVE_MULTIUSER = '1';
+    process.env.CONCLAVEHUB_MULTIUSER = '1';
   });
   afterEach(() => {
-    if (ORIGINAL === undefined) delete process.env.CONCLAVE_MULTIUSER;
-    else process.env.CONCLAVE_MULTIUSER = ORIGINAL;
+    if (ORIGINAL === undefined) delete process.env.CONCLAVEHUB_MULTIUSER;
+    else process.env.CONCLAVEHUB_MULTIUSER = ORIGINAL;
   });
 
   it('is a no-op in single-user mode', async () => {
-    delete process.env.CONCLAVE_MULTIUSER;
+    delete process.env.CONCLAVEHUB_MULTIUSER;
     const input = { CLAUDE_CONFIG_DIR: '/home/attacker/fake-claude-config' };
     expect(await _clampEnvOverridesForOwner(undefined, input)).toBe(input);
   });

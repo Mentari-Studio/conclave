@@ -12,7 +12,7 @@ import {
   buildStatusUrl,
   buildWebArgs,
   isProcessAlive,
-  looksLikeConclaveWeb,
+  looksLikeConclaveHubWeb,
   parsePidFileContents,
   probeServer,
 } from '../src/daemon-control.js';
@@ -94,9 +94,9 @@ describe('buildWebArgs', () => {
   });
 
   it('forwards --base-url so a detached/service relaunch keeps the mount prefix', () => {
-    const args = buildWebArgs({ host: '127.0.0.1', port: 3000, https: false, basePath: '/conclave' });
+    const args = buildWebArgs({ host: '127.0.0.1', port: 3000, https: false, basePath: '/conclavehub' });
     expect(args).toContain('--base-url');
-    expect(args[args.indexOf('--base-url') + 1]).toBe('/conclave');
+    expect(args[args.indexOf('--base-url') + 1]).toBe('/conclavehub');
   });
 
   it('omits --base-url at root (empty basePath)', () => {
@@ -153,21 +153,21 @@ describe('parsePidFileContents', () => {
   });
 });
 
-describe('looksLikeConclaveWeb', () => {
+describe('looksLikeConclaveHubWeb', () => {
   it('matches the ways the server is actually launched', () => {
-    expect(looksLikeConclaveWeb('/usr/bin/node /home/u/.conclave/app/dist/index.js web')).toBe(true);
-    expect(looksLikeConclaveWeb('/usr/bin/node dist/index.js web --https')).toBe(true);
-    expect(looksLikeConclaveWeb('node /repo/src/index.ts web --port 3000')).toBe(true);
-    expect(looksLikeConclaveWeb('/opt/homebrew/bin/conclave web')).toBe(true);
-    expect(looksLikeConclaveWeb('conclave web --host 0.0.0.0')).toBe(true);
+    expect(looksLikeConclaveHubWeb('/usr/bin/node /home/u/.conclavehub/app/dist/index.js web')).toBe(true);
+    expect(looksLikeConclaveHubWeb('/usr/bin/node dist/index.js web --https')).toBe(true);
+    expect(looksLikeConclaveHubWeb('node /repo/src/index.ts web --port 3000')).toBe(true);
+    expect(looksLikeConclaveHubWeb('/opt/homebrew/bin/conclavehub web')).toBe(true);
+    expect(looksLikeConclaveHubWeb('conclavehub web --host 0.0.0.0')).toBe(true);
   });
 
   it('rejects anything that inherited a recycled pid', () => {
-    expect(looksLikeConclaveWeb(null)).toBe(false);
-    expect(looksLikeConclaveWeb('')).toBe(false);
-    expect(looksLikeConclaveWeb('/usr/bin/node dist/index.js session list')).toBe(false);
-    expect(looksLikeConclaveWeb('vim web')).toBe(false);
-    expect(looksLikeConclaveWeb('/usr/lib/systemd/systemd --user')).toBe(false);
+    expect(looksLikeConclaveHubWeb(null)).toBe(false);
+    expect(looksLikeConclaveHubWeb('')).toBe(false);
+    expect(looksLikeConclaveHubWeb('/usr/bin/node dist/index.js session list')).toBe(false);
+    expect(looksLikeConclaveHubWeb('vim web')).toBe(false);
+    expect(looksLikeConclaveHubWeb('/usr/lib/systemd/systemd --user')).toBe(false);
   });
 });
 
@@ -218,7 +218,7 @@ describe('probeServer', () => {
     expect(result.up).toBe(true);
   });
 
-  it('does not mistake an unrelated service squatting on the port for Conclave', async () => {
+  it('does not mistake an unrelated service squatting on the port for ConclaveHub', async () => {
     const result = await probeServer(`http://127.0.0.1:${port}/foreign`);
     expect(result.up).toBe(false);
   });

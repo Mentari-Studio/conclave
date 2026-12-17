@@ -27,7 +27,7 @@ beforeEach(() => {
   settings();
 });
 afterEach(() => {
-  delete process.env.CONCLAVE_MULTIUSER;
+  delete process.env.CONCLAVEHUB_MULTIUSER;
   rmSync(custom, { recursive: true, force: true });
   rmSync(SETTINGS_PATH, { force: true });
   rmSync(defaultConfigBackupDir(getDataDir()), { recursive: true, force: true });
@@ -169,7 +169,7 @@ describe('/api/config-backups', () => {
   });
 
   it('multi-user: an admin is allowed', async () => {
-    process.env.CONCLAVE_MULTIUSER = '1';
+    process.env.CONCLAVEHUB_MULTIUSER = '1';
     const { app } = await createRouteTestHarness(registerConfigBackupRoutes, {
       authUser: { username: 'root', role: 'admin' },
     });

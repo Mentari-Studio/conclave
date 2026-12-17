@@ -82,7 +82,7 @@ export async function readCopilotPlanUsage(opts: ReadCopilotPlanUsageOptions = {
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: 'application/json',
-        'User-Agent': 'conclave',
+        'User-Agent': 'conclavehub',
       },
       redirect: 'error',
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),

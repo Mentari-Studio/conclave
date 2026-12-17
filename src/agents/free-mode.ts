@@ -1,5 +1,5 @@
 /**
- * @fileoverview Conclave free mode (BRAINSTORM V) + free cloud tiers: a workspace switch under which
+ * @fileoverview ConclaveHub free mode (BRAINSTORM V) + free cloud tiers: a workspace switch under which
  * every agent but the lead runs only on options that cost nothing, so the human pays for one
  * subscription (the lead's).
  *
@@ -35,7 +35,7 @@ export function isLocalEndpoint(id: string, endpoints: FreeEndpoint[]): boolean 
   return LOCAL_HOSTS.has(hostOfUrl(endpoints.find((e) => e.id === id)?.baseUrl ?? '') ?? '');
 }
 
-/** True when `c` uses one of Conclave's free cloud tiers (not local, not a paid subscription). */
+/** True when `c` uses one of ConclaveHub's free cloud tiers (not local, not a paid subscription). */
 export function isFreeCloudChoice(c: CliChoice, endpoints: FreeEndpoint[]): boolean {
   if (!c.endpoint) return isOpenCodeFreeModel(c);
   if (isLocalEndpoint(c.endpoint, endpoints)) return false;

@@ -8,7 +8,7 @@ import { saveSkill } from '../src/agents/skill-store.js';
 import { createWorkspace } from '../src/agents/workspace-store.js';
 import { casePath } from '../src/config/cases-dir.js';
 import { approvalInbox } from '../src/web/approval-inbox.js';
-import { markSetupDone } from '../src/web/conclave-profile.js';
+import { markSetupDone } from '../src/web/conclavehub-profile.js';
 import { WebServer } from '../src/web/server.js';
 
 let server: WebServer;
@@ -41,7 +41,7 @@ beforeAll(async () => {
   browser = await chromium.launch();
   page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   page.setDefaultTimeout(10000);
-  await page.addInitScript(() => localStorage.setItem('conclave-meeting-avatar-mode', '2d'));
+  await page.addInitScript(() => localStorage.setItem('conclavehub-meeting-avatar-mode', '2d'));
   await page.goto(base + '/setup/profile');
   await page.getByLabel('Display name').fill('Audit Owner');
   await page.getByRole('button', { name: 'Save and continue', exact: true }).click();
@@ -155,7 +155,7 @@ it('offers workspace recovery for unsupported paths and malformed links', async 
 });
 
 it('serves document recovery with HTTP 404 and keeps unknown API routes as JSON', async () => {
-  const missing = await page.goto(base + '/not-a-conclave-page');
+  const missing = await page.goto(base + '/not-a-conclavehub-page');
   expect(missing?.status()).toBe(404);
   expect(missing?.headers()['content-type']).toContain('text/html');
   await page.getByRole('heading', { name: 'Page not found' }).waitFor();
@@ -163,7 +163,7 @@ it('serves document recovery with HTTP 404 and keeps unknown API routes as JSON'
   await page.waitForURL('**/home');
   await page.getByRole('heading', { name: /Welcome back/ }).waitFor();
 
-  const api = await page.request.get(base + '/api/not-a-conclave-route', { headers: { Accept: 'text/html' } });
+  const api = await page.request.get(base + '/api/not-a-conclavehub-route', { headers: { Accept: 'text/html' } });
   expect(api.status()).toBe(404);
   expect(await api.json()).toMatchObject({ success: false });
 });
@@ -378,7 +378,7 @@ it('fills and focuses the draft from Assistant prompts and Support templates', a
     const draft = page.locator('#support-text');
     const templates = page.getByRole('group', { name: 'Quick templates' });
     await templates.getByRole('button', { name: 'Fix UI bug' }).click();
-    expect(await draft.inputValue()).toBe('Fix UI/UX issue in Conclave: ');
+    expect(await draft.inputValue()).toBe('Fix UI/UX issue in ConclaveHub: ');
     await draft.fill('Existing support draft');
     await templates.getByRole('button', { name: 'Investigate error' }).click();
     expect(await draft.inputValue()).toBe('Existing support draft');
@@ -409,7 +409,7 @@ it('explains why a fresh instance has no settings backup', async () => {
 
 it('loads the saved profile before allowing an edit', async () => {
   let reads = 0;
-  await page.route('**/api/conclave/profile', async (route) => {
+  await page.route('**/api/conclavehub/profile', async (route) => {
     if (route.request().method() === 'GET' && ++reads === 2) await new Promise((resolve) => setTimeout(resolve, 350));
     await route.continue();
   });
@@ -426,7 +426,7 @@ it('loads the saved profile before allowing an edit', async () => {
     await name.waitFor();
     expect(await name.inputValue()).toBe('Edited Audit Owner');
   } finally {
-    await page.unroute('**/api/conclave/profile');
+    await page.unroute('**/api/conclavehub/profile');
   }
 });
 
@@ -534,9 +534,15 @@ it('shares page headings and card surfaces at desktop and phone widths', async (
 
 it('reuses the saved gateway key only at the configured address', async () => {
   const baseUrl = 'http://127.0.0.1:18577/v1';
-  const endpoint = '/api/model-endpoints/conclave-credits';
+  const endpoint = '/api/model-endpoints/conclavehub-credits';
   const saved = await page.request.post(base + '/api/model-endpoints', {
-    data: { id: 'conclave-credits', label: 'Conclave Credits', baseUrl, apiKey: 'fixture-key', authStyle: 'bearer' },
+    data: {
+      id: 'conclavehub-credits',
+      label: 'ConclaveHub Credits',
+      baseUrl,
+      apiKey: 'fixture-key',
+      authStyle: 'bearer',
+    },
   });
   expect(saved.ok()).toBe(true);
   await page.route('**' + endpoint + '/discover-models', (route) =>
@@ -544,7 +550,7 @@ it('reuses the saved gateway key only at the configured address', async () => {
   );
   try {
     await page.goto(base + '/settings?tab=Models');
-    const form = page.getByRole('form', { name: 'Conclave Credits (Unified Gateway)' });
+    const form = page.getByRole('form', { name: 'ConclaveHub Credits (Unified Gateway)' });
     const address = form.getByLabel('Gateway URL');
     const key = form.getByLabel('Gateway key');
     await address.fill(baseUrl + '/');
@@ -555,12 +561,12 @@ it('reuses the saved gateway key only at the configured address', async () => {
 
     const response = await page.request.get(base + '/api/model-endpoints');
     const { data: endpoints } = await response.json();
-    expect(endpoints).toContainEqual(expect.objectContaining({ id: 'conclave-credits', baseUrl, apiKeySet: true }));
+    expect(endpoints).toContainEqual(expect.objectContaining({ id: 'conclavehub-credits', baseUrl, apiKeySet: true }));
     const newAddress = 'http://127.0.0.1:18584/v1';
     await address.fill(newAddress);
     expect(await key.evaluate((el: HTMLInputElement) => el.validity.valueMissing)).toBe(true);
     const update = await page.request.put(base + endpoint, {
-      data: { label: 'Conclave Credits', baseUrl: newAddress },
+      data: { label: 'ConclaveHub Credits', baseUrl: newAddress },
     });
     expect(await update.json()).toMatchObject({ success: false, errorCode: 'INVALID_INPUT' });
   } finally {
@@ -571,7 +577,7 @@ it('reuses the saved gateway key only at the configured address', async () => {
 
 it('keeps saved model addresses and aligned provider cards in Settings and setup', async () => {
   const configured = {
-    'conclave-credits': 'http://127.0.0.1:18577/v1',
+    'conclavehub-credits': 'http://127.0.0.1:18577/v1',
     'local-llama': 'http://127.0.0.1:18578',
   };
   for (const [id, baseUrl] of Object.entries(configured)) {
@@ -586,7 +592,7 @@ it('keeps saved model addresses and aligned provider cards in Settings and setup
         await page.getByRole('button', { name: 'Next', exact: true }).click();
         await page.getByRole('button', { name: 'Next', exact: true }).click();
       }
-      expect(await page.getByLabel('Gateway URL').inputValue()).toBe(configured['conclave-credits']);
+      expect(await page.getByLabel('Gateway URL').inputValue()).toBe(configured['conclavehub-credits']);
       expect(await page.getByLabel('Address', { exact: true }).inputValue()).toBe(configured['local-llama']);
       await page.getByRole('button', { name: 'Save and find models', exact: true }).first().waitFor();
       const grid = page.locator('.model-options');
@@ -624,7 +630,7 @@ it('keeps saved model addresses and aligned provider cards in Settings and setup
 });
 
 it('keeps the Setup footer in place while the models request is pending', async () => {
-  await page.evaluate(() => localStorage.setItem('conclave-setup-step', '2'));
+  await page.evaluate(() => localStorage.setItem('conclavehub-setup-step', '2'));
   let finish!: () => void;
   const pending = new Promise<void>((resolve) => {
     finish = resolve;
@@ -650,7 +656,7 @@ it('keeps the Setup footer in place while the models request is pending', async 
 it('keeps Setup, Skills and Usage within a 320px viewport', async () => {
   await page.setViewportSize({ width: 320, height: 720 });
   try {
-    await page.evaluate(() => localStorage.setItem('conclave-setup-step', '2'));
+    await page.evaluate(() => localStorage.setItem('conclavehub-setup-step', '2'));
     for (const [path, ready] of [
       ['/setup', '.model-options'],
       ['/skills', '.pg-table-scroll'],
@@ -737,7 +743,7 @@ it('shows real reachable and unreachable provider readings above gateway setup',
     expect(res.ok()).toBe(true);
     await page.goto(base + '/usage');
     const plans = page.getByRole('region', { name: 'Plan limits' });
-    const gateway = page.getByRole('region', { name: 'Conclave Credits (Unified Gateway)' });
+    const gateway = page.getByRole('region', { name: 'ConclaveHub Credits (Unified Gateway)' });
     expect((await plans.boundingBox())!.y).toBeLessThan((await gateway.boundingBox())!.y);
     const row = plans.getByRole('listitem').filter({ hasText: 'Local usage fixture' });
     await page.getByRole('button', { name: 'Read again', exact: true }).click();

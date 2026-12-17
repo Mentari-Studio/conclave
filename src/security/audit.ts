@@ -1,8 +1,8 @@
 /**
- * @fileoverview Security posture audit (`conclave security audit [--deep]`, OpenClaw parity).
+ * @fileoverview Security posture audit (`conclavehub security audit [--deep]`, OpenClaw parity).
  *
  * Checks:
- * - State directory & secret file permissions (`~/.conclave`, `webhook.json`, `discord.json`, `users.json`, `security-policy.json`)
+ * - State directory & secret file permissions (`~/.conclavehub`, `webhook.json`, `discord.json`, `users.json`, `security-policy.json`)
  * - Universal `safe-bin` PATH wrappers (`rm`, `shred`, `dd`, `mkfs`, `chmod`, `curl`, `wget`, `git`)
  * - `PreToolUse` destructive + sensitive-write hook installation
  * - `security-policy.json` posture (`approvalMode`, `unattendedMode`, `scrubSubprocessEnv`, `externalScanner`)
@@ -117,13 +117,13 @@ export function assertSafetyNetReady(baseDir?: string): SafetyNetHealth {
     ensureSafeBinDir(baseDir);
   } catch (err) {
     throw new SafetyNetError(
-      `Conclave Safety Net failed to initialize (${err instanceof Error ? err.message : String(err)}) — refusing to start CLI unprotected`
+      `ConclaveHub Safety Net failed to initialize (${err instanceof Error ? err.message : String(err)}) — refusing to start CLI unprotected`
     );
   }
   const health = verifySafetyNetReady(baseDir);
   if (!health.active) {
     throw new SafetyNetError(
-      `Conclave Safety Net verification failed (${health.error ?? 'unknown'}) — refusing to start CLI unprotected`
+      `ConclaveHub Safety Net verification failed (${health.error ?? 'unknown'}) — refusing to start CLI unprotected`
     );
   }
   return health;
@@ -190,7 +190,7 @@ export function runSecurityAudit(
       id: 'safebin.missing',
       severity: 'medium',
       message: `Universal CLI safe-bin wrappers missing in ${safeBinDir}: ${missingBins.join(', ')}`,
-      remediation: 'Start a Conclave session or run ensureSafeBinDir() to refresh safe-bin wrappers',
+      remediation: 'Start a ConclaveHub session or run ensureSafeBinDir() to refresh safe-bin wrappers',
     });
   }
 
@@ -260,7 +260,7 @@ export function runSecurityAudit(
 
 export function formatSecurityAuditReport(report: SecurityAuditReport): string {
   const lines: string[] = [
-    `Conclave Security Audit (${report.deep ? 'deep' : 'standard'})`,
+    `ConclaveHub Security Audit (${report.deep ? 'deep' : 'standard'})`,
     `Data dir: ${report.dataDir}`,
     `Summary: ${report.summary.critical} critical, ${report.summary.high} high, ${report.summary.medium} medium, ${report.summary.info} info`,
   ];

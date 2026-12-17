@@ -1,5 +1,5 @@
 /**
- * @fileoverview Conclave persistent agent routes (docs/conclave/BRAINSTORM.md, P2).
+ * @fileoverview ConclaveHub persistent agent routes (docs/conclavehub/BRAINSTORM.md, P2).
  *
  * - GET    /api/agents                  list profiles
  * - POST   /api/agents                  create (id derived from name when absent); roleId applies that role pack
@@ -14,7 +14,7 @@
  *                                       the goal watcher stops the loop at the deadline.
  * - GET    /api/agents/:id/insights      sessions, tokens, cost, reviews, skill use
  * - GET    /api/agents/:id/graph         skill + memory nodes, related/keyword edges
- * - GET/POST /api/agents/cli-mcp { cli, on }  register the conclave MCP server in a CLI's user config
+ * - GET/POST /api/agents/cli-mcp { cli, on }  register the conclavehub MCP server in a CLI's user config
  *                                       (capabilities.agentMcpRegister; human only, config backed up first)
  * - GET    /api/agents/backup            whole agents store as a JSON bundle (human only)
  * - POST   /api/agents/backup            restore a bundle: adds missing files, never overwrites (human only)
@@ -47,7 +47,7 @@ import {
   updateAgentSession,
 } from '../../agents/agent-store.js';
 import { requireAdmin } from '../route-helpers.js';
-import { AGENT_TOKEN_HEADER } from '../conclave-auth.js';
+import { AGENT_TOKEN_HEADER } from '../conclavehub-auth.js';
 import { addRemoteMcpServer, listMcpCatalog, removeRemoteMcpServer } from '../../agents/mcp-catalog.js';
 import { mcpSyncTargets } from './mcp-sync-routes.js';
 import { probeStockCliAvailability } from '../../utils/cli-installed-probes.js';
@@ -98,15 +98,15 @@ export function modelPayload(mode: string, model: string | undefined): Record<st
 }
 
 /**
- * Quick-start launch config for persistent/delegated Conclave agents.
+ * Quick-start launch config for persistent/delegated ConclaveHub agents.
  * Mirrors Claude's autonomous default (`dangerously-skip-permissions`) for Codex agents so
  * background workers and Leads do not stall indefinitely on hidden terminal approval prompts
  * (`git add`, `git commit`, local test servers). Multi-user permission clamping in
- * session-routes.ts still applies downstream; set `CONCLAVE_AGENT_CODEX_SANDBOX=strict` to opt out.
+ * session-routes.ts still applies downstream; set `CONCLAVEHUB_AGENT_CODEX_SANDBOX=strict` to opt out.
  */
 export function agentLaunchPayload(mode: string, model: string | undefined): Record<string, unknown> {
   const base = modelPayload(mode, model);
-  if (process.env.CONCLAVE_AGENT_CODEX_SANDBOX === 'strict') return base;
+  if (process.env.CONCLAVEHUB_AGENT_CODEX_SANDBOX === 'strict') return base;
   if (mode === 'codex') {
     const existing = (base.codexConfig as Record<string, unknown> | undefined) ?? {};
     return { ...base, codexConfig: { ...existing, dangerouslyBypassApprovals: true } };
@@ -199,7 +199,7 @@ export const characterParams = z.object({ id: z.string().regex(AGENT_ID_PATTERN)
 
 export function humanCharacterWrite(req: FastifyRequest, reply: FastifyReply): boolean {
   if (!agentGate(req, reply)) return false;
-  if (req.headers[AGENT_TOKEN_HEADER] !== undefined || req.headers['x-conclave-parent-session'] !== undefined) {
+  if (req.headers[AGENT_TOKEN_HEADER] !== undefined || req.headers['x-conclavehub-parent-session'] !== undefined) {
     reply.code(403).send(createErrorResponse(ApiErrorCode.FORBIDDEN, 'Only the user changes an agent character'));
     return false;
   }
@@ -226,7 +226,7 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: SessionPort & Res
     if (!agentGate(req, reply)) return;
     try {
       // From inside a pane this would let an agent lift a stop put on it.
-      if (req.headers['x-conclave-parent-session'])
+      if (req.headers['x-conclavehub-parent-session'])
         throw new AgentStoreError('Only the user toggles the emergency stop', 'forbidden');
       const b = z
         .object({ on: z.boolean(), reason: z.string().max(500).optional() })
@@ -282,7 +282,7 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: SessionPort & Res
   app.post<{ Params: { id: string } }>('/api/agents/:id/role', async (req, reply) => {
     if (!agentGate(req, reply)) return;
     try {
-      if (req.headers['x-conclave-parent-session'])
+      if (req.headers['x-conclavehub-parent-session'])
         throw new AgentStoreError('Only the user gives an agent a role', 'forbidden');
       const { roleId } = z
         .object({ roleId: z.string().max(40) })
@@ -372,7 +372,7 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: SessionPort & Res
     if (!agentGate(req, reply)) return;
     try {
       // It writes a CLI's real user config: the user's call, never an agent's.
-      if (req.headers['x-conclave-parent-session'])
+      if (req.headers['x-conclavehub-parent-session'])
         throw new AgentStoreError("Only the user changes a CLI's MCP config", 'forbidden');
       const b = z
         .object({ cli: z.string().min(1).max(40), on: z.boolean() })
@@ -388,7 +388,7 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: SessionPort & Res
   app.get('/api/agents/backup', async (req, reply) => {
     if (!agentGate(req, reply)) return;
     try {
-      if (req.headers['x-conclave-parent-session'])
+      if (req.headers['x-conclavehub-parent-session'])
         throw new AgentStoreError('Only the user exports the agents store', 'forbidden');
       return { success: true, data: await exportAgents() };
     } catch (err) {
@@ -399,7 +399,7 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: SessionPort & Res
   app.post('/api/agents/backup', { bodyLimit: 60 * 1024 * 1024 }, async (req, reply) => {
     if (!agentGate(req, reply)) return;
     try {
-      if (req.headers[AGENT_TOKEN_HEADER] !== undefined || req.headers['x-conclave-parent-session'] !== undefined)
+      if (req.headers[AGENT_TOKEN_HEADER] !== undefined || req.headers['x-conclavehub-parent-session'] !== undefined)
         throw new AgentStoreError('Only the user restores the agents store', 'forbidden');
       const b = z
         .object({
@@ -418,7 +418,7 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: SessionPort & Res
   app.post<{ Params: { id: string } }>('/api/agents/:id/seed', async (req, reply) => {
     if (!agentGate(req, reply)) return;
     try {
-      if (req.headers['x-conclave-parent-session'])
+      if (req.headers['x-conclavehub-parent-session'])
         throw new AgentStoreError('Only the user seeds an agent', 'forbidden');
       const agent = await getAgent(req.params.id);
       if (!agent) throw new AgentStoreError(`Agent "${req.params.id}" not found`, 'not_found');
@@ -470,7 +470,7 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: SessionPort & Res
   app.patch<{ Params: { id: string } }>('/api/agents/:id', async (req, reply) => {
     if (!agentGate(req, reply)) return;
     try {
-      if (req.headers['x-conclave-parent-session'] && (req.body as { permissions?: unknown } | null)?.permissions)
+      if (req.headers['x-conclavehub-parent-session'] && (req.body as { permissions?: unknown } | null)?.permissions)
         throw new AgentStoreError('Only the user changes what an agent may do', 'forbidden');
       return {
         success: true,
@@ -528,7 +528,7 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: SessionPort & Res
         reply.code(res.statusCode);
         return res.json();
       }
-      // A goal is Conclave's Ralph Loop, which runs the CLIs that declare `capabilities.ralph`.
+      // A goal is ConclaveHub's Ralph Loop, which runs the CLIs that declare `capabilities.ralph`.
       if (!getCli(mode)?.capabilities.ralph)
         throw new AgentStoreError(`Goals need a CLI with Ralph Loop support; "${mode}" has none`, 'invalid');
       const finishLine = body.finishLine ?? 'GOAL_COMPLETE';
@@ -578,7 +578,7 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: SessionPort & Res
   app.post('/api/mcp-catalog', async (req, reply) => {
     if (!agentGate(req, reply)) return;
     try {
-      if (req.headers['x-conclave-parent-session'])
+      if (req.headers['x-conclavehub-parent-session'])
         throw new AgentStoreError('Only the user manages the MCP catalog', 'forbidden');
       const b = z
         .object({
@@ -600,7 +600,7 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: SessionPort & Res
   app.delete<{ Params: { name: string } }>('/api/mcp-catalog/:name', async (req, reply) => {
     if (!agentGate(req, reply)) return;
     try {
-      if (req.headers['x-conclave-parent-session'])
+      if (req.headers['x-conclavehub-parent-session'])
         throw new AgentStoreError('Only the user manages the MCP catalog', 'forbidden');
       const ok = await removeRemoteMcpServer(req.params.name);
       if (!ok) throw new AgentStoreError(`MCP server "${req.params.name}" not found`, 'not_found');
@@ -635,7 +635,7 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: SessionPort & Res
   app.put<{ Params: { id: string } }>('/api/workspaces/:id/verify-recipe', async (req, reply) => {
     if (!agentGate(req, reply)) return;
     try {
-      if (req.headers['x-conclave-parent-session'])
+      if (req.headers['x-conclavehub-parent-session'])
         throw new AgentStoreError('Only the user changes the verification recipe', 'forbidden');
       const ws = await getWorkspace(req.params.id);
       if (!ws) throw new AgentStoreError(`Workspace "${req.params.id}" not found`, 'not_found');
@@ -683,7 +683,7 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: SessionPort & Res
 
   app.post<{ Params: { id: string } }>('/api/workspaces/:id/apply-topology', async (req, reply) => {
     if (!agentGate(req, reply)) return;
-    if (req.headers[AGENT_TOKEN_HEADER] !== undefined || req.headers['x-conclave-parent-session'] !== undefined) {
+    if (req.headers[AGENT_TOKEN_HEADER] !== undefined || req.headers['x-conclavehub-parent-session'] !== undefined) {
       reply.code(403);
       return createErrorResponse(ApiErrorCode.FORBIDDEN, 'Only the human user can apply a topology');
     }
@@ -778,7 +778,7 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: SessionPort & Res
 
   app.put('/api/heartbeat', async (req, reply) => {
     if (!agentGate(req, reply)) return;
-    if (req.headers[AGENT_TOKEN_HEADER] !== undefined || req.headers['x-conclave-parent-session'] !== undefined) {
+    if (req.headers[AGENT_TOKEN_HEADER] !== undefined || req.headers['x-conclavehub-parent-session'] !== undefined) {
       reply.code(403);
       return createErrorResponse(ApiErrorCode.FORBIDDEN, 'Only the human user can configure heartbeat');
     }
@@ -830,7 +830,7 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: SessionPort & Res
 
   app.post('/api/lifecycle-hooks', async (req, reply) => {
     if (!agentGate(req, reply)) return;
-    if (req.headers[AGENT_TOKEN_HEADER] !== undefined || req.headers['x-conclave-parent-session'] !== undefined) {
+    if (req.headers[AGENT_TOKEN_HEADER] !== undefined || req.headers['x-conclavehub-parent-session'] !== undefined) {
       reply.code(403);
       return createErrorResponse(ApiErrorCode.FORBIDDEN, 'Only the human user can register lifecycle hooks');
     }
@@ -845,7 +845,7 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: SessionPort & Res
 
   app.delete<{ Params: { id: string } }>('/api/lifecycle-hooks/:id', async (req, reply) => {
     if (!agentGate(req, reply)) return;
-    if (req.headers[AGENT_TOKEN_HEADER] !== undefined || req.headers['x-conclave-parent-session'] !== undefined) {
+    if (req.headers[AGENT_TOKEN_HEADER] !== undefined || req.headers['x-conclavehub-parent-session'] !== undefined) {
       reply.code(403);
       return createErrorResponse(ApiErrorCode.FORBIDDEN, 'Only the human user can delete lifecycle hooks');
     }

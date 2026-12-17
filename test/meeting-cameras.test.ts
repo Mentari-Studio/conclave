@@ -16,7 +16,7 @@ import type { CameraCharacter, CameraScene } from '../src/web/meeting-camera-ren
 import { createMeetingCameras } from '../src/web/meeting-cameras.js';
 import { meetingCameraAuthorization, registerAuthMiddleware, registerHostGuard } from '../src/web/middleware/auth.js';
 import { buildHostPolicy } from '../src/web/network-auth-policy.js';
-import { PRESETS, recipeForId } from '../src/web/public/conclave/character/presets.js';
+import { PRESETS, recipeForId } from '../src/web/public/conclavehub/character/presets.js';
 import { limitCameraControlPayload, registerMeetingCameraRoutes } from '../src/web/routes/meeting-camera-routes.js';
 
 const MID = 'mt-demo-123456';

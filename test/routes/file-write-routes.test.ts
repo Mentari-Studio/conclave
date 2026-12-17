@@ -62,8 +62,8 @@ describe('file viewer edit mode (real fs)', () => {
     harness = await createRouteTestHarness(registerFileRoutes);
     // realpath: on some hosts tmpdir() contains a symlinked component, which
     // would make validateSessionFilePath's relative() check misfire.
-    workDir = realpathSync(mkdtempSync(join(tmpdir(), 'conclave-edit-ws-')));
-    outsideDir = realpathSync(mkdtempSync(join(tmpdir(), 'conclave-edit-out-')));
+    workDir = realpathSync(mkdtempSync(join(tmpdir(), 'conclavehub-edit-ws-')));
+    outsideDir = realpathSync(mkdtempSync(join(tmpdir(), 'conclavehub-edit-out-')));
     harness.ctx._session.workingDir = workDir;
   });
 
@@ -157,7 +157,7 @@ describe('file viewer edit mode (real fs)', () => {
       expect(body.data.size).toBe(Buffer.byteLength(updated));
 
       expect(readFileSync(join(workDir, 'notes.md'), 'utf8')).toBe(updated);
-      const leftovers = readdirSync(workDir).filter((n) => n.includes('conclave-tmp'));
+      const leftovers = readdirSync(workDir).filter((n) => n.includes('conclavehub-tmp'));
       expect(leftovers).toEqual([]);
     });
 
@@ -326,11 +326,11 @@ describe('file viewer edit mode (real fs)', () => {
     const editablePaths = ['.env', '.env.local', '.env.example', 'config.env', 'app/.env'];
     const forbiddenPaths = [
       '.ssh/.env',
-      '.conclave/.env',
-      '.conclave-dev/.env',
+      '.conclavehub/.env',
+      '.conclavehub-dev/.env',
       // Spelled in capitals: the same login file on a case-insensitive filesystem.
-      '.conclave/.ENV',
-      '.CONCLAVE/.env',
+      '.conclavehub/.ENV',
+      '.CONCLAVEHUB/.env',
       '.npmrc',
       'credentials.json',
     ];

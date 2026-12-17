@@ -1,5 +1,5 @@
 /**
- * @fileoverview Zero-VPN TLS Relay Tunnel stub (Conclave Pro feature).
+ * @fileoverview Zero-VPN TLS Relay Tunnel stub (ConclaveHub Pro feature).
  */
 
 import type { FastifyInstance } from 'fastify';
@@ -34,7 +34,7 @@ export class RelayTunnelClient {
       proRequired: true,
       connected: false,
       reconnectAttempts: 0,
-      lastError: 'Conclave Pro required for Zero-VPN TLS relay',
+      lastError: 'ConclaveHub Pro required for Zero-VPN TLS relay',
     };
   }
 

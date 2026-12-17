@@ -1,5 +1,5 @@
 /**
- * @fileoverview Conclave limit classifier (adapted from 9router's ERROR_RULES / checkFallbackError): what a
+ * @fileoverview ConclaveHub limit classifier (adapted from 9router's ERROR_RULES / checkFallbackError): what a
  * worker's screen says about the CLI it runs on, and so what the auto-router does next.
  *
  * Checked top to bottom, first match wins:

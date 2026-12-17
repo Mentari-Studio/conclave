@@ -45,17 +45,17 @@ describe('DeepSeek custom endpoint isolation', () => {
     // The dedicated key var, never DEEPSEEK_API_KEY: dsh's own llm-deepseek/web-search
     // rows read that too, and an in-session /model switch back to the official route must
     // not take the custom endpoint's key to api.deepseek.com with it.
-    expect(applied.envOverrides.CONCLAVE_CUSTOM_MODEL_API_KEY).toBe(endpoint.apiKey);
+    expect(applied.envOverrides.CONCLAVEHUB_CUSTOM_MODEL_API_KEY).toBe(endpoint.apiKey);
     expect(applied.envOverrides.DEEPSEEK_API_KEY).toBeUndefined();
     const patch = JSON.parse(content);
-    const provider = patch.find((row: { id: string }) => row.id === 'llm-pi-ai').config.providers['conclave-custom'];
+    const provider = patch.find((row: { id: string }) => row.id === 'llm-pi-ai').config.providers['conclavehub-custom'];
     expect(provider.api).toBe('openai-completions');
     expect(provider.baseURL).toBe('http://box:8080/v1');
     expect(provider.models).toEqual([
       { id: 'chosen-model', name: 'chosen-model', contextWindow: 131072, maxTokens: 8192 },
     ]);
     expect(patch.find((row: { id: string }) => row.id === 'dsh-tui').config).toEqual({
-      provider: 'conclave-custom',
+      provider: 'conclavehub-custom',
       model: 'chosen-model',
     });
     expect(realpathSync(join(applied.configDir, 'profiles'))).toBe(join(realHome, 'profiles'));
@@ -79,13 +79,13 @@ describe('DeepSeek custom endpoint isolation', () => {
     // symlink whose every write dsh attempts THROUGH it failed with ENOENT on EVERY turn,
     // and the lstat guard kept that dangling link forever. Directories are now created
     // (0700, what dsh itself does on a first turn) before linking; a missing FILE
-    // (`settings.yaml`) is simply skipped. A stubbed HOME and CONCLAVE_DATA_DIR keep both
+    // (`settings.yaml`) is simply skipped. A stubbed HOME and CONCLAVEHUB_DATA_DIR keep both
     // the fake real home and the generated dir off the developer's own dotfiles.
     const sandbox = mkdtempSync(join(tmpdir(), 'dsh-fresh-home-'));
     const realHome = join(sandbox, '.dsh');
     mkdirSync(realHome, { recursive: true }); // exists, but no sessions/, no profiles/, no settings.yaml
     vi.stubEnv('HOME', sandbox);
-    vi.stubEnv('CONCLAVE_DATA_DIR', join(sandbox, 'data'));
+    vi.stubEnv('CONCLAVEHUB_DATA_DIR', join(sandbox, 'data'));
     vi.stubEnv('DSH_HOME', ''); // force resolution down to the recipe's `realHomeFallback`
     try {
       const entry = getCli('deepseek');
@@ -127,7 +127,7 @@ describe('DeepSeek custom endpoint isolation', () => {
     mkdirSync(join(sessionHome, 'sessions'), { recursive: true });
     mkdirSync(join(sessionHome, 'profiles'), { recursive: true });
     writeFileSync(join(sessionHome, 'settings.yaml'), 'theme: light');
-    vi.stubEnv('CONCLAVE_DATA_DIR', join(sandbox, 'data'));
+    vi.stubEnv('CONCLAVEHUB_DATA_DIR', join(sandbox, 'data'));
     vi.stubEnv('DSH_HOME', serverHome);
     try {
       const entry = getCli('deepseek');
@@ -159,7 +159,7 @@ describe('DeepSeek custom endpoint isolation', () => {
     const sandbox = mkdtempSync(join(tmpdir(), 'dsh-self-home-'));
     const serverHome = join(sandbox, 'server-home');
     mkdirSync(join(serverHome, 'sessions'), { recursive: true });
-    vi.stubEnv('CONCLAVE_DATA_DIR', join(sandbox, 'data'));
+    vi.stubEnv('CONCLAVEHUB_DATA_DIR', join(sandbox, 'data'));
     vi.stubEnv('DSH_HOME', serverHome);
     try {
       const entry = getCli('deepseek');
@@ -191,7 +191,7 @@ describe('DeepSeek custom endpoint isolation', () => {
     mkdirSync(fallbackHome, { recursive: true });
     const relativeHome = `dsh-relative-probe-${process.pid}-${Date.now()}`;
     vi.stubEnv('HOME', sandbox); // the fallback resolves under homedir()
-    vi.stubEnv('CONCLAVE_DATA_DIR', join(sandbox, 'data'));
+    vi.stubEnv('CONCLAVEHUB_DATA_DIR', join(sandbox, 'data'));
     vi.stubEnv('DSH_HOME', relativeHome);
     try {
       const entry = getCli('deepseek');

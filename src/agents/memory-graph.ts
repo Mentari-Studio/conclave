@@ -7,7 +7,7 @@
  * and queryable via HTTP (`GET /api/agents/:id/memory-graph`) and MCP (`memory_graph_query`).
  */
 import { randomUUID } from 'node:crypto';
-import { db } from './conclave-db.js';
+import { db } from './conclavehub-db.js';
 import { redactSecrets } from './text-safety.js';
 
 export type EntityKind = 'person' | 'repo' | 'service' | 'concept' | 'preference';

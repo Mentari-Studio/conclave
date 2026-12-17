@@ -169,7 +169,7 @@ describe('skill lifecycle routes', () => {
       const agentRequest = await app.inject({
         method: 'POST',
         url: '/api/agents/self/skills/import-link',
-        headers: { 'x-conclave-parent-session': 'sess-link-import' },
+        headers: { 'x-conclavehub-parent-session': 'sess-link-import' },
         payload,
       });
       expect(agentRequest.statusCode).toBe(403);
@@ -201,7 +201,7 @@ describe('skill lifecycle routes', () => {
     });
     await createAgent({ id: 'ro', name: 'Ro' });
     await recordAgentSession('sess-ro', { agentId: 'ro', startedAt: 1, mode: 'claude' });
-    const h = { 'x-conclave-parent-session': 'sess-ro' };
+    const h = { 'x-conclavehub-parent-session': 'sess-ro' };
     await saveSkill('ro', { name: 'tdd', description: 'Test first', body: 'write the test', ...w() }, 'create');
 
     let r = await app.inject({

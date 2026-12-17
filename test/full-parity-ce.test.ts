@@ -6,7 +6,7 @@ import Fastify from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createAgent } from '../src/agents/agent-store.js';
 import { recordCanvasEvent, listCanvasEvents } from '../src/agents/canvas-events.js';
-import { closeConclaveDb, resetConclaveDbForTests } from '../src/agents/conclave-db.js';
+import { closeConclaveHubDb, resetConclaveHubDbForTests } from '../src/agents/conclavehub-db.js';
 import { extractAndRecordEntities, queryMemoryGraph } from '../src/agents/memory-graph.js';
 import { evaluateSkill } from '../src/agents/skill-eval.js';
 import { DEFAULT_SECURITY_POLICY } from '../src/security/policy.js';
@@ -26,7 +26,7 @@ import {
   writePluginConfig,
 } from '../src/agents/plugin-runtime.js';
 import { createMcpServer } from '../src/mcp-server.js';
-import { CONCLAVE_PUBLIC_ROUTES } from '../src/web/middleware/auth.js';
+import { CONCLAVEHUB_PUBLIC_ROUTES } from '../src/web/middleware/auth.js';
 import { addSummary, closeSessionIndex, transcriptText } from '../src/agents/session-index.js';
 import { scanSkillFiles } from '../src/agents/skill-scanner.js';
 import { buildSnapshotWithMetrics } from '../src/agents/snapshot.js';
@@ -49,19 +49,19 @@ let origDataDir: string | undefined;
 let tmpDir: string;
 
 beforeEach(async () => {
-  origDataDir = process.env.CONCLAVE_DATA_DIR;
-  tmpDir = await fs.mkdtemp(join(os.tmpdir(), 'conclave-parity-ce-'));
-  process.env.CONCLAVE_DATA_DIR = tmpDir;
-  closeConclaveDb();
+  origDataDir = process.env.CONCLAVEHUB_DATA_DIR;
+  tmpDir = await fs.mkdtemp(join(os.tmpdir(), 'conclavehub-parity-ce-'));
+  process.env.CONCLAVEHUB_DATA_DIR = tmpDir;
+  closeConclaveHubDb();
   closeSessionIndex();
-  resetConclaveDbForTests();
+  resetConclaveHubDbForTests();
 });
 
 afterEach(async () => {
-  closeConclaveDb();
+  closeConclaveHubDb();
   closeSessionIndex();
-  if (origDataDir === undefined) delete process.env.CONCLAVE_DATA_DIR;
-  else process.env.CONCLAVE_DATA_DIR = origDataDir;
+  if (origDataDir === undefined) delete process.env.CONCLAVEHUB_DATA_DIR;
+  else process.env.CONCLAVEHUB_DATA_DIR = origDataDir;
   await fs.rm(tmpDir, { recursive: true, force: true });
 });
 
@@ -72,7 +72,7 @@ describe('Full parity CE features (Hermes, OpenClaw 2.0, Orca)', () => {
     for (const id of ['pi', 'grok', 'deepseek', 'omp', 'jcode', 'aider', 'goose', 'cline']) {
       const cli = byId.get(id);
       expect(cli, id).toBeDefined();
-      const hasMcpEnv = cli!.env.exports.some((e) => e.name === 'CONCLAVE_MCP_CONFIG');
+      const hasMcpEnv = cli!.env.exports.some((e) => e.name === 'CONCLAVEHUB_MCP_CONFIG');
       expect(hasMcpEnv, id).toBe(true);
     }
   });
@@ -262,7 +262,7 @@ describe('Full parity CE features (Hermes, OpenClaw 2.0, Orca)', () => {
       for (const req of checks) {
         const res = await app.inject(req);
         expect(res.statusCode, `${req.method} ${req.url}`).toBe(403);
-        expect(res.json().error).toMatch(/Conclave Pro/);
+        expect(res.json().error).toMatch(/ConclaveHub Pro/);
       }
     } finally {
       await app.close();
@@ -270,8 +270,8 @@ describe('Full parity CE features (Hermes, OpenClaw 2.0, Orca)', () => {
   });
 
   it('Phase 1: enforces plugins on stdio MCP tools/call, fires onTaskEvent, and exempts WhatsApp webhooks', async () => {
-    expect(CONCLAVE_PUBLIC_ROUTES.has('GET /api/webhooks/whatsapp')).toBe(true);
-    expect(CONCLAVE_PUBLIC_ROUTES.has('POST /api/webhooks/whatsapp')).toBe(true);
+    expect(CONCLAVEHUB_PUBLIC_ROUTES.has('GET /api/webhooks/whatsapp')).toBe(true);
+    expect(CONCLAVEHUB_PUBLIC_ROUTES.has('POST /api/webhooks/whatsapp')).toBe(true);
 
     const dir = pluginsDir();
     await fs.mkdir(dir, { recursive: true });
@@ -334,8 +334,8 @@ describe('Full parity CE features (Hermes, OpenClaw 2.0, Orca)', () => {
   });
 
   it('Phase 4: two-way Slack Events HMAC, Matrix /sync polling, Telegram/WhatsApp voice-note parsing, and TTS route', async () => {
-    expect(CONCLAVE_PUBLIC_ROUTES.has('POST /api/webhooks/slack')).toBe(true);
-    expect(CONCLAVE_PUBLIC_ROUTES.has('POST /api/webhooks/enterprise/:id')).toBe(true);
+    expect(CONCLAVEHUB_PUBLIC_ROUTES.has('POST /api/webhooks/slack')).toBe(true);
+    expect(CONCLAVEHUB_PUBLIC_ROUTES.has('POST /api/webhooks/enterprise/:id')).toBe(true);
 
     // 1. Slack two-way Events API HMAC + url_verification + inbound message
     const slackInbound: string[] = [];
@@ -497,7 +497,7 @@ describe('Full parity CE features (Hermes, OpenClaw 2.0, Orca)', () => {
     );
     const rec2 = extractAndRecordEntities(
       a.id,
-      '`conclave-cloud` uses `sqlite` and connects to `relay-server.mjs`.',
+      '`conclavehub-cloud` uses `sqlite` and connects to `relay-server.mjs`.',
       'memory'
     );
     expect(rec1.entities).toBeGreaterThan(0);

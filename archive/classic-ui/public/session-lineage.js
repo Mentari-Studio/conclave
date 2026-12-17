@@ -1,11 +1,11 @@
 /**
  * @fileoverview Session lineage lines: the tree joining a tab to the tabs it spawned.
  *
- * A session that starts another session (the `conclave` agent skill spawning a worker,
- * which passes its own `$CONCLAVE_SESSION_ID`) gets `parentSessionId` stamped on its
+ * A session that starts another session (the `conclavehub` agent skill spawning a worker,
+ * which passes its own `$CONCLAVEHUB_SESSION_ID`) gets `parentSessionId` stamped on its
  * state server-side. This module turns that field into a quiet orthogonal tree, one per
  * spawning tab, routed through the gaps between tab rows so it never crosses a label or
- * the terminal (geometry: `ConclaveLineage.computeTree` in constants.js).
+ * the terminal (geometry: `ConclaveHubLineage.computeTree` in constants.js).
  *
  * EVERY FAMILY IS ALWAYS DRAWN, AND THE SELECTED TAB'S IS EMPHASIZED: the family the
  * active tab spawned, and the family it belongs to as a child, get the
@@ -33,15 +33,15 @@
  *   `_applyLineEntrances()` queries, so the draw-in animation and its
  *   negative-`animation-delay` resume across `svg.innerHTML = ''` come for free.
  *
- * @mixin Extends ConclaveApp.prototype via Object.assign
+ * @mixin Extends ConclaveHubApp.prototype via Object.assign
  * @dependency subagent-windows.js (_updateConnectionLinesImmediate, #connectionLines)
- * @dependency constants.js (window.ConclaveLineage.computeTree + .COLORS)
+ * @dependency constants.js (window.ConclaveHubLineage.computeTree + .COLORS)
  * @dependency settings-ui.js (loadAppSettingsFromStorage, getDefaultSettings)
  * @loadorder 15.6 (after ultracode-windows.js — appended to the same SVG pass)
  */
-/* global ConclaveApp, MobileDetection */
+/* global ConclaveHubApp, MobileDetection */
 
-Object.assign(ConclaveApp.prototype, {
+Object.assign(ConclaveHubApp.prototype, {
   /**
    * Per-device opt-out (App Settings → Appearance), cached because the draw path runs
    * on every tab render, scroll and resize. `applyLineageLineSettings()` refreshes it.
@@ -151,7 +151,7 @@ Object.assign(ConclaveApp.prototype, {
   },
 
   /**
-   * Colour for one family, from ConclaveLineage.COLORS, keyed on the SPAWNING tab.
+   * Colour for one family, from ConclaveHubLineage.COLORS, keyed on the SPAWNING tab.
    *
    * ⚠ Per PARENT, not per child: every line leaving one tab is the same colour, no
    * matter how many workers it spawns, so the strip reads as "these five came from
@@ -170,7 +170,7 @@ Object.assign(ConclaveApp.prototype, {
    * --session-blue, so the first spawning tab keeps the skin-aware blue.
    */
   _lineageColorFor(parentId) {
-    const palette = (window.ConclaveLineage && window.ConclaveLineage.COLORS) || [];
+    const palette = (window.ConclaveHubLineage && window.ConclaveHubLineage.COLORS) || [];
     if (palette.length === 0) return '';
     if (!this._lineageColorByParent) {
       this._lineageColorByParent = new Map();
@@ -206,7 +206,7 @@ Object.assign(ConclaveApp.prototype, {
     // rail. The sidebar is a vertical list with its own scroller and no reserved
     // channel; parent/child adjacency reads fine there without lines.
     if (this.isSessionSidebarActive?.()) return;
-    const computeTree = window.ConclaveLineage && window.ConclaveLineage.computeTree;
+    const computeTree = window.ConclaveHubLineage && window.ConclaveHubLineage.computeTree;
     if (!computeTree) return;
 
     const edges = this._collectLineageEdges();
@@ -289,7 +289,7 @@ Object.assign(ConclaveApp.prototype, {
     // Lanes follow STRIP order, so a family keeps its lane when the selection moves;
     // only the DRAW order changes (the emphasized families last, on top). A row gap
     // fits a few lanes, so they cycle: families that share one are told apart by colour.
-    const laneLimit = Math.max(1, (window.ConclaveLineage && window.ConclaveLineage.MAX_LANES) || 3);
+    const laneLimit = Math.max(1, (window.ConclaveHubLineage && window.ConclaveHubLineage.MAX_LANES) || 3);
     const laneCount = Math.min(laneLimit, resolvedFamilies.length);
     const drawOrder = resolvedFamilies
       .map((resolved, index) => ({

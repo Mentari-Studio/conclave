@@ -2,15 +2,15 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { resetConclaveDbForTests } from '../src/agents/conclave-db.js';
+import { resetConclaveHubDbForTests } from '../src/agents/conclavehub-db.js';
 import { recordThreadTokens, setThreadTokenLimit, threadTokens } from '../src/agents/thread-tokens.js';
 import { createThreadTokenTracker } from '../src/web/thread-token-tracker.js';
 
 const first = { workspace: 'ws', channel: 'general', thread: 'm-first' };
 const second = { ...first, thread: 'm-second' };
 
-beforeEach(() => resetConclaveDbForTests());
-afterEach(() => resetConclaveDbForTests());
+beforeEach(() => resetConclaveHubDbForTests());
+afterEach(() => resetConclaveHubDbForTests());
 
 it('persists a separate optional limit, counts revised samples once and preserves their original attribution', () => {
   expect(threadTokens(first)).toEqual({ tokens: 0, limit: null, reached: false });
@@ -26,7 +26,7 @@ it('persists a separate optional limit, counts revised samples once and preserve
 });
 
 it('attributes a shared transcript by turn, counts a dedicated worker, and replays safely after restart', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'conclave-thread-token-test-'));
+  const home = await mkdtemp(join(tmpdir(), 'conclavehub-thread-token-test-'));
   const originAt = Date.now();
   const sample = (offset: number, tokens: number) =>
     JSON.stringify({

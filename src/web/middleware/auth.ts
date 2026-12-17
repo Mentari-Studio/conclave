@@ -23,7 +23,7 @@ import {
 import { getHookSecret, HOOK_SECRET_HEADER } from '../../config/hook-secret.js';
 import { isMultiUserMode } from '../../config/multiuser.js';
 import { findUser, readUsers, setPassword, touchLastLogin, verifyPassword } from '../../user-store.js';
-import { AGENT_TOKEN_HEADER, INTERNAL_HEADER, isInternalToken, verifyAgentToken } from '../conclave-auth.js';
+import { AGENT_TOKEN_HEADER, INTERNAL_HEADER, isInternalToken, verifyAgentToken } from '../conclavehub-auth.js';
 
 /** Who owns a live session; undefined when there is no such session. Set by the server. */
 let sessionLookup: (id: string) => { owner?: string } | undefined = () => undefined;
@@ -83,7 +83,7 @@ function rejectBearer(
 }
 
 /** Auth session cookie name. */
-export const AUTH_COOKIE_NAME = 'conclave_session';
+export const AUTH_COOKIE_NAME = 'conclavehub_session';
 
 /** State returned from registerAuthMiddleware for cleanup in server stop() */
 interface AuthState {
@@ -130,7 +130,7 @@ export function meetingCameraAuthorization(req: FastifyRequest, reply: FastifyRe
   const bearer = req.authViaDeviceToken ? bearerToken(req) : null;
   const cookieHeader = String(reply.getHeader('set-cookie') ?? '');
   const session =
-    /(?:^|,\s*)conclave_session=([a-f0-9]{64})(?:;|$)/.exec(cookieHeader)?.[1] ?? req.cookies[AUTH_COOKIE_NAME];
+    /(?:^|,\s*)conclavehub_session=([a-f0-9]{64})(?:;|$)/.exec(cookieHeader)?.[1] ?? req.cookies[AUTH_COOKIE_NAME];
   const username = req.authUser?.username;
   return async () => {
     if (state.authSessions) {
@@ -147,8 +147,9 @@ export function meetingCameraAuthorization(req: FastifyRequest, reply: FastifyRe
 
 /** 401 with a Basic challenge, so a browser shows its login dialog. */
 function challengeBasicAuth(reply: FastifyReply): void {
-  // The Conclave login form sends its own Basic header; a challenge would pop the browser's dialog over it.
-  if (reply.request.headers['x-conclave-login'] !== '1') reply.header('WWW-Authenticate', 'Basic realm="Conclave"');
+  // The ConclaveHub login form sends its own Basic header; a challenge would pop the browser's dialog over it.
+  if (reply.request.headers['x-conclavehub-login'] !== '1')
+    reply.header('WWW-Authenticate', 'Basic realm="ConclaveHub"');
   authRequired(reply);
 }
 
@@ -241,7 +242,7 @@ function isPasswordChangeExempt(req: FastifyRequest): boolean {
  * Requests under `/webview/<cap>/` cannot authenticate the normal way. The iframe
  * rendering a dashboard is sandboxed without `allow-same-origin`, so it runs in an
  * opaque origin: every request it makes is cross-site, meaning the `SameSite=lax`
- * `conclave_session` cookie is never attached, and non-GET requests and WebSocket
+ * `conclavehub_session` cookie is never attached, and non-GET requests and WebSocket
  * upgrades arrive with `Origin: null`. Both the cookie check and the CSRF Origin
  * guard would therefore reject a perfectly legitimate dashboard asset load.
  *
@@ -264,18 +265,18 @@ function hasValidWebviewCapability(req: FastifyRequest, basePath = ''): boolean 
   if (fromPath) return webviewCapabilities.resolve(fromPath) !== undefined;
 
   // Referer form: a dashboard subresource requested with a ROOT-ABSOLUTE URL, which
-  // lands on Conclave's root and is relayed by the 404 fallback. Without this the
+  // lands on ConclaveHub's root and is relayed by the 404 fallback. Without this the
   // asset would be rejected here, before the fallback ever runs.
   //
   // This is the only exemption decided by a header the request itself supplies, so
-  // it is fenced in hard: safe methods only, and never for Conclave's own functional
+  // it is fenced in hard: safe methods only, and never for ConclaveHub's own functional
   // surfaces. Without those fences a page could present a webview Referer and skip
   // auth on /api. It is not a privilege escalation even so, holding a live
   // capability already implies an authenticated `POST /api/webviews/:id/open`, but
   // the exemption should stay no wider than the problem it solves.
   if (req.method !== 'GET' && req.method !== 'HEAD') return false;
   if (url.startsWith('/ws/') || url.startsWith('/q/')) return false;
-  // Anything that resolves to a REAL Conclave route is refused, which is the fence
+  // Anything that resolves to a REAL ConclaveHub route is refused, which is the fence
   // that keeps this from being an auth bypass. `/api/` used to be refused by prefix
   // instead, but dashboards legitimately serve assets from their own `/api/...`
   // namespace (`<img src="/api/hero?slug=x">`), and those requests were the one
@@ -310,17 +311,17 @@ function hasValidHtmlViewCapability(req: FastifyRequest): boolean {
  * the credential checks, so the reload of a proxied dashboard neither shows a
  * login challenge inside the tab nor counts as a failed attempt against the
  * caller's IP — a dev server that full-reloads on every save would otherwise
- * rate-limit its own user out of Conclave. Fenced like the Referer exemption: a
+ * rate-limit its own user out of ConclaveHub. Fenced like the Referer exemption: a
  * path that resolves to a real route (/api, /q, a registered handler) is never
  * answered this way, so a genuine unauthenticated navigation still gets the 401.
  *
  * `/` is the one registered route that IS answered here, and only when the
  * request carries neither the session cookie nor an Authorization header. The
  * shim maps `/webview/<cap>/` to exactly `/`, so a dashboard that reloads on its
- * landing page (a Vite dev server on a config change) asks for Conclave's root
- * as an iframe navigation; answering that with the app shell put Conclave inside
+ * landing page (a Vite dev server on a config change) asks for ConclaveHub's root
+ * as an iframe navigation; answering that with the app shell put ConclaveHub inside
  * its own web tab, and with a password it was a 401 in the frame. Nothing in
- * Conclave frames its own root and the sandboxed frame has no credentials, so the
+ * ConclaveHub frames its own root and the sandboxed frame has no credentials, so the
  * credential-free form can only be that frame; a framed `/` WITH credentials is
  * still the shell. Property worth knowing: a non-browser client can set these
  * headers too, so an unauthenticated caller can tell a registered route (401)
@@ -344,7 +345,7 @@ function serveLostWebviewFrame(req: FastifyRequest, reply: FastifyReply): boolea
 
 /**
  * The landing-page case of serveLostWebviewFrame, for the index route. Without
- * CONCLAVE_PASSWORD no auth hook runs at all, so a lost frame's reload of `/`
+ * CONCLAVEHUB_PASSWORD no auth hook runs at all, so a lost frame's reload of `/`
  * reaches `GET /` directly and the route asks this before rendering the shell.
  * Under a password the hook has already answered a credential-free lost frame,
  * so here it only ever sees the credentialed form, which stays the shell.
@@ -363,7 +364,7 @@ export function sendLostWebviewFramePage(reply: FastifyReply): FastifyReply {
 }
 
 /**
- * Whether `url` resolves to a route Conclave actually registered.
+ * Whether `url` resolves to a route ConclaveHub actually registered.
  *
  * `hasRoute()` is the wrong tool: it matches the registered PATTERN literally, so
  * `/api/sessions/abc` reports false against a registered `/api/sessions/:id` and
@@ -380,11 +381,11 @@ export function sendLostWebviewFramePage(reply: FastifyReply): FastifyReply {
  * exemption and restores the previous behavior.
  */
 /**
- * Routes of the Conclave UI that answer without a login: the static shell (it holds no data,
+ * Routes of the ConclaveHub UI that answer without a login: the static shell (it holds no data,
  * every screen reads the API) and the two first-run endpoints. Keyed on the MATCHED route, never
  * the raw URL, so a `..` or encoded path cannot ride the exemption onto another route.
  */
-export const CONCLAVE_PUBLIC_ROUTES: ReadonlySet<string> = new Set([
+export const CONCLAVEHUB_PUBLIC_ROUTES: ReadonlySet<string> = new Set([
   'GET /',
   'GET /login',
   'GET /setup',
@@ -392,10 +393,10 @@ export const CONCLAVE_PUBLIC_ROUTES: ReadonlySet<string> = new Set([
   'GET /setup/profile',
   'GET /home',
   'GET /w/*',
-  'GET /conclave/*',
+  'GET /conclavehub/*',
   'GET /ui/*',
-  'GET /api/conclave/state',
-  'POST /api/conclave/setup-admin',
+  'GET /api/conclavehub/state',
+  'POST /api/conclavehub/setup-admin',
   'GET /api/crypto/public-key',
   'GET /api/auth/sso/status',
   'GET /api/auth/sso/login',
@@ -416,9 +417,9 @@ export const CONCLAVE_PUBLIC_ROUTES: ReadonlySet<string> = new Set([
   'POST /api/invites/:token/accept',
 ]);
 
-export function isConclavePublic(req: FastifyRequest): boolean {
+export function isConclaveHubPublic(req: FastifyRequest): boolean {
   const method = req.method === 'HEAD' ? 'GET' : req.method;
-  return CONCLAVE_PUBLIC_ROUTES.has(`${method} ${req.routeOptions?.url ?? ''}`);
+  return CONCLAVEHUB_PUBLIC_ROUTES.has(`${method} ${req.routeOptions?.url ?? ''}`);
 }
 
 function matchesRegisteredRoute(req: FastifyRequest, url: string): boolean {
@@ -436,7 +437,7 @@ function matchesRegisteredRoute(req: FastifyRequest, url: string): boolean {
 
 /**
  * Register HTTP Basic Auth middleware with session cookies and rate limiting.
- * Only active when CONCLAVE_PASSWORD is set.
+ * Only active when CONCLAVEHUB_PASSWORD is set.
  *
  * The `/api/hook-event` + `/api/status-telemetry` localhost bypass requires the
  * shared hook secret unconditionally (COD-91) — see the onRequest hook below.
@@ -460,11 +461,11 @@ export function registerAuthMiddleware(app: FastifyInstance, https: boolean, bas
   configureDeviceTokenAuth(undefined);
 
   const multiUser = isMultiUserMode();
-  const authPassword = process.env.CONCLAVE_PASSWORD;
+  const authPassword = process.env.CONCLAVEHUB_PASSWORD;
 
   // No auth at all: single-user with no password (byte-identical to legacy). In
   // multi-user mode auth is ALWAYS active (users authenticate individually), even
-  // without CONCLAVE_PASSWORD.
+  // without CONCLAVEHUB_PASSWORD.
   if (!multiUser && !authPassword) return state;
 
   // Session token store — active sessions extend TTL on access
@@ -532,8 +533,8 @@ export function registerAuthMiddleware(app: FastifyInstance, https: boolean, bas
     return state;
   }
 
-  // ── Single-user Basic Auth (unchanged behavior; CONCLAVE_PASSWORD required) ──
-  const authUsername = process.env.CONCLAVE_USERNAME || 'admin';
+  // ── Single-user Basic Auth (unchanged behavior; CONCLAVEHUB_PASSWORD required) ──
+  const authUsername = process.env.CONCLAVEHUB_USERNAME || 'admin';
   const expectedHeader = 'Basic ' + Buffer.from(`${authUsername}:${authPassword}`).toString('base64');
   configureDeviceTokenAuth(expectedHeader);
 
@@ -544,7 +545,7 @@ export function registerAuthMiddleware(app: FastifyInstance, https: boolean, bas
       return;
     }
     if (bypass === 'rejected') return;
-    if (isConclavePublic(req)) {
+    if (isConclaveHubPublic(req)) {
       done();
       return;
     }
@@ -572,7 +573,7 @@ export function registerAuthMiddleware(app: FastifyInstance, https: boolean, bas
 
     // Device token (native clients). Checked before the cookie: a bearer request never carries one.
     const bearer = bearerToken(req);
-    // Conclave member token: only the member API, never anything else (the route checks the token again).
+    // ConclaveHub member token: only the member API, never anything else (the route checks the token again).
     if (bearer !== null && req.url.startsWith('/api/hub/m/') && verifyMemberToken(bearer)) {
       done();
       return;
@@ -802,7 +803,7 @@ function registerMultiUserAuthHook(
   app.addHook('onRequest', async (req, reply) => {
     const bypass = checkHookSecretBypass(req, reply, hookSecretFailures);
     if (bypass === 'bypass' || bypass === 'rejected') return;
-    if (isConclavePublic(req)) return;
+    if (isConclaveHubPublic(req)) return;
 
     // QR redemption path — handled by the route itself.
     if (req.url?.startsWith('/q/')) return;
@@ -819,7 +820,7 @@ function registerMultiUserAuthHook(
 
     const clientIp = req.ip;
 
-    // 0. Conclave non-browser callers (conclave-auth.ts): this process's own inject calls, and
+    // 0. ConclaveHub non-browser callers (conclavehub-auth.ts): this process's own inject calls, and
     //    agent panes presenting their session's token. A token that fails is a 401, never a
     //    fall-through to the password checks.
     if (isInternalToken(req.headers[INTERNAL_HEADER])) {
@@ -831,7 +832,7 @@ function registerMultiUserAuthHook(
     }
     const agentToken = req.headers[AGENT_TOKEN_HEADER];
     if (agentToken !== undefined) {
-      const sid = req.headers['x-conclave-parent-session'];
+      const sid = req.headers['x-conclavehub-parent-session'];
       const session = typeof sid === 'string' ? sessionLookup(sid) : undefined;
       if (session && verifyAgentToken(sid, agentToken)) {
         const owner = session.owner ? await findUser(session.owner).catch(() => undefined) : undefined;
@@ -854,7 +855,7 @@ function registerMultiUserAuthHook(
     const record = sessionToken ? authSessions.get(sessionToken) : undefined;
     if (record && record.username) {
       // Security: re-validate the cookie identity against the store on every request so
-      // an out-of-band mutation the in-memory map can't see (the `conclave users` CLI,
+      // an out-of-band mutation the in-memory map can't see (the `conclavehub users` CLI,
       // a separate process, deleting/disabling/demoting a user) takes effect promptly
       // instead of riding the 24h cookie. findUser is cached ~1s, so this is cheap.
       let live: Awaited<ReturnType<typeof findUser>>;
@@ -886,7 +887,7 @@ function registerMultiUserAuthHook(
 
     // 1b. Device token, bound to a user: re-read live so a disabled or deleted user fails.
     const bearer = bearerToken(req);
-    // Conclave member token: only the member API, never anything else (the route checks the token again).
+    // ConclaveHub member token: only the member API, never anything else (the route checks the token again).
     if (bearer !== null && req.url.startsWith('/api/hub/m/') && verifyMemberToken(bearer)) return;
     if (bearer !== null) {
       const tokenRecord = verifyDeviceToken(bearer);
@@ -1042,12 +1043,12 @@ export function registerHostGuard(app: FastifyInstance, getPolicy: () => HostPol
  * Register security headers and CORS middleware on every response.
  */
 export function registerSecurityHeaders(app: FastifyInstance, https: boolean, basePath = ''): void {
-  // Gesture-control overlay (opt-in via CONCLAVE_GESTURE=1) runs MediaPipe, which
+  // Gesture-control overlay (opt-in via CONCLAVEHUB_GESTURE=1) runs MediaPipe, which
   // needs WebAssembly eval (script-src) and blob workers (worker-src). Its wasm
   // runtime + model are self-hosted under /gesture/ (same-origin, covered by
   // 'self'), so no CDN connect-src entries are needed. OFF by default so the
   // production CSP is byte-for-byte unchanged.
-  const gesture = process.env.CONCLAVE_GESTURE === '1';
+  const gesture = process.env.CONCLAVEHUB_GESTURE === '1';
   const scriptSrc =
     "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net" + (gesture ? " 'wasm-unsafe-eval'" : '');
   const connectSrc = "connect-src 'self' wss://api.deepgram.com";

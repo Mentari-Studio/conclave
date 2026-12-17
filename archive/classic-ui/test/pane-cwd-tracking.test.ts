@@ -48,48 +48,48 @@ const docker: SessionDocker = { hostId: 'd1', label: 'ctr', containerName: 'ctr'
 
 describe('derivePaneCurrentPaths', () => {
   it("maps each single-pane session to its pane's directory", () => {
-    const rows = parsePaneRows(['conclave-a|100|0||||/work/proj/sub', 'conclave-b|200|0||||/srv/app'].join('\n'));
+    const rows = parsePaneRows(['conclavehub-a|100|0||||/work/proj/sub', 'conclavehub-b|200|0||||/srv/app'].join('\n'));
     const paths = derivePaneCurrentPaths(rows);
-    expect(paths.get('conclave-a')).toBe('/work/proj/sub');
-    expect(paths.get('conclave-b')).toBe('/srv/app');
+    expect(paths.get('conclavehub-a')).toBe('/work/proj/sub');
+    expect(paths.get('conclavehub-b')).toBe('/srv/app');
     expect(paths.size).toBe(2);
   });
 
   it('keeps a separator that belongs to the directory name', () => {
-    const paths = derivePaneCurrentPaths(parsePaneRows('conclave-a|100|0||||/home/u/weird|dir/sub'));
-    expect(paths.get('conclave-a')).toBe('/home/u/weird|dir/sub');
+    const paths = derivePaneCurrentPaths(parsePaneRows('conclavehub-a|100|0||||/home/u/weird|dir/sub'));
+    expect(paths.get('conclavehub-a')).toBe('/home/u/weird|dir/sub');
   });
 
   it('answers nothing for a session split into several panes', () => {
-    // Conclave creates one pane per session; which of a hand-split session's
+    // ConclaveHub creates one pane per session; which of a hand-split session's
     // panes "the" directory belongs to is a guess, so none is made.
-    const rows = parsePaneRows(['conclave-a|100|0||||/one', 'conclave-a|101|0||||/two'].join('\n'));
-    expect(derivePaneCurrentPaths(rows).has('conclave-a')).toBe(false);
+    const rows = parsePaneRows(['conclavehub-a|100|0||||/one', 'conclavehub-a|101|0||||/two'].join('\n'));
+    expect(derivePaneCurrentPaths(rows).has('conclavehub-a')).toBe(false);
   });
 
   it('drops a missing or relative directory', () => {
-    const rows = parsePaneRows(['conclave-a|100|0||||', 'conclave-b|200|0||||rel/ative'].join('\n'));
+    const rows = parsePaneRows(['conclavehub-a|100|0||||', 'conclavehub-b|200|0||||rel/ative'].join('\n'));
     expect(derivePaneCurrentPaths(rows).size).toBe(0);
   });
 
   it('carries the previous directory forward for a blank field on a single-pane session', () => {
     // A blank `#{pane_current_path}` is a tmux that could not read the process
     // cwd that tick, not a pane that has no directory.
-    const previous = new Map([['conclave-a', '/work/proj/sub']]);
-    const paths = derivePaneCurrentPaths(parsePaneRows('conclave-a|100|0||||'), previous);
-    expect(paths.get('conclave-a')).toBe('/work/proj/sub');
+    const previous = new Map([['conclavehub-a', '/work/proj/sub']]);
+    const paths = derivePaneCurrentPaths(parsePaneRows('conclavehub-a|100|0||||'), previous);
+    expect(paths.get('conclavehub-a')).toBe('/work/proj/sub');
   });
 
   it('carries nothing forward for a split session, an unlisted one or a relative field', () => {
     // Those are authoritative absences: the read answered, and its answer is
     // "no single directory".
     const previous = new Map([
-      ['conclave-split', '/one'],
-      ['conclave-gone', '/two'],
-      ['conclave-rel', '/three'],
+      ['conclavehub-split', '/one'],
+      ['conclavehub-gone', '/two'],
+      ['conclavehub-rel', '/three'],
     ]);
     const rows = parsePaneRows(
-      ['conclave-split|100|0||||', 'conclave-split|101|0||||', 'conclave-rel|300|0||||rel/ative'].join('\n')
+      ['conclavehub-split|100|0||||', 'conclavehub-split|101|0||||', 'conclavehub-rel|300|0||||rel/ative'].join('\n')
     );
     expect(derivePaneCurrentPaths(rows, previous).size).toBe(0);
   });
@@ -106,7 +106,7 @@ describe('TmuxManager pane directory bookkeeping', () => {
   const localSession = (sessionId: string): MuxSession =>
     ({
       sessionId,
-      muxName: `conclave-${sessionId}`,
+      muxName: `conclavehub-${sessionId}`,
       pid: 100,
       createdAt: 0,
       workingDir: '/work/proj',
@@ -117,39 +117,41 @@ describe('TmuxManager pane directory bookkeeping', () => {
   it('records the directory from the same read the pane-exit watcher makes', async () => {
     const manager = new TestManager();
     manager.registerSession(localSession('s1'));
-    manager.rows = parsePaneRows('conclave-s1|100|0||||/work/proj/sub');
+    manager.rows = parsePaneRows('conclavehub-s1|100|0||||/work/proj/sub');
     await manager.refreshPaneExits();
-    expect(manager.getPaneCurrentPath('conclave-s1')).toBe('/work/proj/sub');
+    expect(manager.getPaneCurrentPath('conclavehub-s1')).toBe('/work/proj/sub');
   });
 
   it('keeps the last known directory when a read comes back empty', async () => {
     const manager = new TestManager();
     manager.registerSession(localSession('s1'));
-    manager.rows = parsePaneRows('conclave-s1|100|0||||/work/proj/sub');
+    manager.rows = parsePaneRows('conclavehub-s1|100|0||||/work/proj/sub');
     await manager.refreshPaneExits();
     manager.rows = [];
     await manager.refreshPaneExits();
-    expect(manager.getPaneCurrentPath('conclave-s1')).toBe('/work/proj/sub');
+    expect(manager.getPaneCurrentPath('conclavehub-s1')).toBe('/work/proj/sub');
   });
 
   it('keeps the last directory across a blank field on a single-pane read', async () => {
     const manager = new TestManager();
     manager.registerSession(localSession('s1'));
-    manager.rows = parsePaneRows('conclave-s1|100|0||||/work/proj/sub');
+    manager.rows = parsePaneRows('conclavehub-s1|100|0||||/work/proj/sub');
     await manager.refreshPaneExits();
-    manager.rows = parsePaneRows('conclave-s1|100|0||||');
+    manager.rows = parsePaneRows('conclavehub-s1|100|0||||');
     await manager.refreshPaneExits();
-    expect(manager.getPaneCurrentPath('conclave-s1')).toBe('/work/proj/sub');
+    expect(manager.getPaneCurrentPath('conclavehub-s1')).toBe('/work/proj/sub');
   });
 
   it('forgets the directory once the session is split into several panes', async () => {
     const manager = new TestManager();
     manager.registerSession(localSession('s1'));
-    manager.rows = parsePaneRows('conclave-s1|100|0||||/work/proj/sub');
+    manager.rows = parsePaneRows('conclavehub-s1|100|0||||/work/proj/sub');
     await manager.refreshPaneExits();
-    manager.rows = parsePaneRows(['conclave-s1|100|0||||/work/proj/sub', 'conclave-s1|101|0||||/work/proj'].join('\n'));
+    manager.rows = parsePaneRows(
+      ['conclavehub-s1|100|0||||/work/proj/sub', 'conclavehub-s1|101|0||||/work/proj'].join('\n')
+    );
     await manager.refreshPaneExits();
-    expect(manager.getPaneCurrentPath('conclave-s1')).toBeUndefined();
+    expect(manager.getPaneCurrentPath('conclavehub-s1')).toBeUndefined();
   });
 
   it('records the directory even when a respawn races the read', async () => {
@@ -157,16 +159,16 @@ describe('TmuxManager pane directory bookkeeping', () => {
     // the directory the pane was in at read time is still the best answer.
     class RacingManager extends TestManager {
       protected override async readPaneRows(): Promise<PaneRow[]> {
-        this.clearPaneExit('conclave-s1');
+        this.clearPaneExit('conclavehub-s1');
         return this.rows;
       }
     }
     const manager = new RacingManager();
     manager.registerSession(localSession('s1'));
-    manager.rows = parsePaneRows('conclave-s1|100|1|0|||/work/proj/sub');
+    manager.rows = parsePaneRows('conclavehub-s1|100|1|0|||/work/proj/sub');
     await manager.refreshPaneExits();
-    expect(manager.getPaneCurrentPath('conclave-s1')).toBe('/work/proj/sub');
-    expect(manager.getPaneExit('conclave-s1')).toBeUndefined();
+    expect(manager.getPaneCurrentPath('conclavehub-s1')).toBe('/work/proj/sub');
+    expect(manager.getPaneExit('conclavehub-s1')).toBeUndefined();
   });
 
   it('makes no read, and keeps no directory, when only remote or docker sessions exist', async () => {
@@ -174,25 +176,25 @@ describe('TmuxManager pane directory bookkeeping', () => {
     const read = vi.spyOn(manager as unknown as { readPaneRows: () => Promise<PaneRow[]> }, 'readPaneRows');
     manager.registerSession({ ...localSession('s1'), remote } as MuxSession);
     manager.registerSession({ ...localSession('s2'), docker } as MuxSession);
-    manager.rows = parsePaneRows('conclave-s1|100|0||||/tmp');
+    manager.rows = parsePaneRows('conclavehub-s1|100|0||||/tmp');
     await manager.refreshPaneExits();
     expect(read).not.toHaveBeenCalled();
-    expect(manager.getPaneCurrentPath('conclave-s1')).toBeUndefined();
+    expect(manager.getPaneCurrentPath('conclavehub-s1')).toBeUndefined();
   });
 
   it('forgets a session that an authoritative read no longer lists', async () => {
     const manager = new TestManager();
     manager.registerSession(localSession('s1'));
-    manager.rows = parsePaneRows('conclave-s1|100|0||||/work/proj/sub');
+    manager.rows = parsePaneRows('conclavehub-s1|100|0||||/work/proj/sub');
     await manager.refreshPaneExits();
-    manager.rows = parsePaneRows('conclave-other|300|0||||/elsewhere');
+    manager.rows = parsePaneRows('conclavehub-other|300|0||||/elsewhere');
     await manager.refreshPaneExits();
-    expect(manager.getPaneCurrentPath('conclave-s1')).toBeUndefined();
+    expect(manager.getPaneCurrentPath('conclavehub-s1')).toBeUndefined();
   });
 });
 
 const stubMux = () => ({ isAvailable: () => true }) as unknown as TerminalMultiplexer;
-const stubMuxSession = (muxName = 'conclave-aaaa') => ({ muxName, sessionId: 'aaaa' }) as unknown as MuxSession;
+const stubMuxSession = (muxName = 'conclavehub-aaaa') => ({ muxName, sessionId: 'aaaa' }) as unknown as MuxSession;
 
 function localMuxSession(extra: Record<string, unknown> = {}) {
   return new Session({
@@ -268,7 +270,7 @@ describe('a pane read reaching the session record', () => {
     const session = localMuxSession();
     sessions.set(session.id, session);
     mux.getPaneExit = () => undefined;
-    mux.getPaneCurrentPath = (muxName: string) => (muxName === 'conclave-aaaa' ? '/work/proj/sub' : undefined);
+    mux.getPaneCurrentPath = (muxName: string) => (muxName === 'conclavehub-aaaa' ? '/work/proj/sub' : undefined);
     mux.emit('paneExitsUpdated');
 
     expect(session.toState().paneCwd).toBe('/work/proj/sub');
@@ -445,7 +447,7 @@ describe('a pane read reaching the session record', () => {
     };
 
     it('follows nothing while attachment workspace confinement is on', async () => {
-      await withEnv({ CONCLAVE_ATTACHMENT_CONFINE: '1' }, async () => {
+      await withEnv({ CONCLAVEHUB_ATTACHMENT_CONFINE: '1' }, async () => {
         expect(await paneInSibling()).toBeUndefined();
       });
       expect(await paneInSibling()).toEqual({ name: 'myapp-feature', path: sibling, outside: true });
@@ -462,16 +464,16 @@ describe('a pane read reaching the session record', () => {
 
     it('follows nothing at, inside or around an attachment blocked tree', async () => {
       // Around the worktree: its parent folder is blocked.
-      await withEnv({ CONCLAVE_ATTACHMENT_BLOCKED_PATHS: base }, async () => {
+      await withEnv({ CONCLAVEHUB_ATTACHMENT_BLOCKED_PATHS: base }, async () => {
         expect(await paneInSibling()).toBeUndefined();
       });
       // Inside the worktree: a blocked tree below its root.
       mkdirSync(join(sibling, 'private'));
-      await withEnv({ CONCLAVE_ATTACHMENT_BLOCKED_PATHS: join(sibling, 'private') }, async () => {
+      await withEnv({ CONCLAVEHUB_ATTACHMENT_BLOCKED_PATHS: join(sibling, 'private') }, async () => {
         expect(await paneInSibling()).toBeUndefined();
       });
       // A blocked tree elsewhere changes nothing.
-      await withEnv({ CONCLAVE_ATTACHMENT_BLOCKED_PATHS: join(base, 'elsewhere') }, async () => {
+      await withEnv({ CONCLAVEHUB_ATTACHMENT_BLOCKED_PATHS: join(base, 'elsewhere') }, async () => {
         expect(await paneInSibling()).toEqual({ name: 'myapp-feature', path: sibling, outside: true });
       });
     });
@@ -545,7 +547,7 @@ describe('a pane read reaching the session record', () => {
     (mux as unknown as { readPaneRows: () => Promise<PaneRow[]> }).readPaneRows = async () => parsePaneRows(output);
     mux.registerSession({
       sessionId: 'aaaa',
-      muxName: 'conclave-aaaa',
+      muxName: 'conclavehub-aaaa',
       pid: 100,
       createdAt: 0,
       workingDir: '/work/proj',
@@ -567,37 +569,37 @@ describe('a pane read reaching the session record', () => {
 
   it('clears the directory once the session is split into several panes', async () => {
     const { session, broadcast, tick } = buildWithRealManager();
-    await tick('conclave-aaaa|100|0||||/work/proj/sub');
+    await tick('conclavehub-aaaa|100|0||||/work/proj/sub');
     expect(session.toState().paneCwd).toBe('/work/proj/sub');
     expect(broadcast).toHaveBeenCalledTimes(1);
 
-    await tick(['conclave-aaaa|100|0||||/work/proj/sub', 'conclave-aaaa|101|0||||/work/proj'].join('\n'));
+    await tick(['conclavehub-aaaa|100|0||||/work/proj/sub', 'conclavehub-aaaa|101|0||||/work/proj'].join('\n'));
     // An absent cwd is what makes the browser fall back to workingDir.
     expect(session.toState().paneCwd).toBeUndefined();
     expect(broadcast).toHaveBeenCalledTimes(2);
 
     // The clear is announced once, not on every later tick that agrees.
-    await tick(['conclave-aaaa|100|0||||/work/proj/sub', 'conclave-aaaa|101|0||||/work/proj'].join('\n'));
+    await tick(['conclavehub-aaaa|100|0||||/work/proj/sub', 'conclavehub-aaaa|101|0||||/work/proj'].join('\n'));
     expect(broadcast).toHaveBeenCalledTimes(2);
   });
 
   it('clears the directory once a read no longer lists the session', async () => {
     const { session, broadcast, tick } = buildWithRealManager();
-    await tick('conclave-aaaa|100|0||||/work/proj/sub');
+    await tick('conclavehub-aaaa|100|0||||/work/proj/sub');
     expect(session.toState().paneCwd).toBe('/work/proj/sub');
 
-    await tick('conclave-other|300|0||||/elsewhere');
+    await tick('conclavehub-other|300|0||||/elsewhere');
     expect(session.toState().paneCwd).toBeUndefined();
     expect(broadcast).toHaveBeenCalledTimes(2);
-    await tick('conclave-other|300|0||||/elsewhere');
+    await tick('conclavehub-other|300|0||||/elsewhere');
     expect(broadcast).toHaveBeenCalledTimes(2);
   });
 
   it('keeps the directory across a blank field and across a failed read', async () => {
     const { session, broadcast, tick } = buildWithRealManager();
-    await tick('conclave-aaaa|100|0||||/work/proj/sub');
+    await tick('conclavehub-aaaa|100|0||||/work/proj/sub');
     // tmux could not read the process cwd for one tick.
-    await tick('conclave-aaaa|100|0||||');
+    await tick('conclavehub-aaaa|100|0||||');
     expect(session.toState().paneCwd).toBe('/work/proj/sub');
     // A failed read arrives as no rows at all.
     await tick('');
@@ -634,12 +636,12 @@ describe('browser resolution order: live cwd, then workingDir', () => {
   const loadProto = () => {
     const context = vm.createContext({
       console,
-      ConclaveApp: class ConclaveApp {},
+      ConclaveHubApp: class ConclaveHubApp {},
       document: { addEventListener: vi.fn() },
       window: { addEventListener: vi.fn(), removeEventListener: vi.fn() },
     });
     vm.runInContext(
-      `${read('constants.js')}\n${read('terminal-ui.js')}\nglobalThis.__proto = ConclaveApp.prototype;`,
+      `${read('constants.js')}\n${read('terminal-ui.js')}\nglobalThis.__proto = ConclaveHubApp.prototype;`,
       context
     );
     return (context as unknown as { __proto: { _resolveLinkedFilePath: (p: string, id: string) => string } }).__proto;
@@ -695,13 +697,13 @@ describe('confinement is unchanged by the live cwd', () => {
   const loadApp = (session: Record<string, unknown>) => {
     const context = vm.createContext({
       console,
-      ConclaveApp: class ConclaveApp {},
+      ConclaveHubApp: class ConclaveHubApp {},
       document: { addEventListener: vi.fn(), getElementById: () => null },
       window: { addEventListener: vi.fn(), removeEventListener: vi.fn() },
       localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
     });
     vm.runInContext(
-      `${read('constants.js')}\n${read('terminal-ui.js')}\n${read('panels-ui.js')}\nglobalThis.__proto = ConclaveApp.prototype;`,
+      `${read('constants.js')}\n${read('terminal-ui.js')}\n${read('panels-ui.js')}\nglobalThis.__proto = ConclaveHubApp.prototype;`,
       context
     );
     const proto = (
@@ -747,13 +749,13 @@ describe('a workspace reached through a symlink', () => {
   const routingFor = (session: Record<string, unknown>) => {
     const context = vm.createContext({
       console,
-      ConclaveApp: class ConclaveApp {},
+      ConclaveHubApp: class ConclaveHubApp {},
       document: { addEventListener: vi.fn(), getElementById: () => null },
       window: { addEventListener: vi.fn(), removeEventListener: vi.fn() },
       localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
     });
     vm.runInContext(
-      `${read('constants.js')}\n${read('terminal-ui.js')}\n${read('panels-ui.js')}\nglobalThis.__proto = ConclaveApp.prototype;`,
+      `${read('constants.js')}\n${read('terminal-ui.js')}\n${read('panels-ui.js')}\nglobalThis.__proto = ConclaveHubApp.prototype;`,
       context
     );
     const proto = (

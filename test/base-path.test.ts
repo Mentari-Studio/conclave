@@ -23,23 +23,23 @@ describe('normalizeBasePath', () => {
   });
 
   it('adds a leading slash and drops trailing slashes', () => {
-    expect(normalizeBasePath('conclave')).toBe('/conclave');
-    expect(normalizeBasePath('/conclave')).toBe('/conclave');
-    expect(normalizeBasePath('/conclave/')).toBe('/conclave');
-    expect(normalizeBasePath('conclave///')).toBe('/conclave');
+    expect(normalizeBasePath('conclavehub')).toBe('/conclavehub');
+    expect(normalizeBasePath('/conclavehub')).toBe('/conclavehub');
+    expect(normalizeBasePath('/conclavehub/')).toBe('/conclavehub');
+    expect(normalizeBasePath('conclavehub///')).toBe('/conclavehub');
   });
 
   it('collapses duplicate slashes and keeps nested segments', () => {
     expect(normalizeBasePath('//a//b//')).toBe('/a/b');
-    expect(normalizeBasePath('/tools/conclave')).toBe('/tools/conclave');
+    expect(normalizeBasePath('/tools/conclavehub')).toBe('/tools/conclavehub');
   });
 });
 
 describe('isValidBasePath / assertValidBasePath', () => {
   it('accepts root and well-formed segments', () => {
     expect(isValidBasePath('')).toBe(true);
-    expect(isValidBasePath('/conclave')).toBe(true);
-    expect(isValidBasePath('/tools/conclave-2')).toBe(true);
+    expect(isValidBasePath('/conclavehub')).toBe(true);
+    expect(isValidBasePath('/tools/conclavehub-2')).toBe(true);
     expect(isValidBasePath('/a_b.c~d')).toBe(true);
   });
 
@@ -51,7 +51,7 @@ describe('isValidBasePath / assertValidBasePath', () => {
   });
 
   it('assertValidBasePath normalizes valid input and throws on bad', () => {
-    expect(assertValidBasePath('/conclave/')).toBe('/conclave');
+    expect(assertValidBasePath('/conclavehub/')).toBe('/conclavehub');
     expect(assertValidBasePath('/')).toBe('');
     expect(() => assertValidBasePath('/a b')).toThrow(/Invalid --base-url/);
     expect(() => assertValidBasePath('?x')).toThrow(/Invalid --base-url/);
@@ -65,29 +65,29 @@ describe('joinBasePath (frontend/egress route builder)', () => {
   });
 
   it('prefixes root-absolute app paths', () => {
-    expect(joinBasePath('/conclave', '/api/x')).toBe('/conclave/api/x');
-    expect(joinBasePath('/conclave', '/')).toBe('/conclave/');
-    expect(joinBasePath('/conclave', '/ws/sessions/1/terminal')).toBe('/conclave/ws/sessions/1/terminal');
+    expect(joinBasePath('/conclavehub', '/api/x')).toBe('/conclavehub/api/x');
+    expect(joinBasePath('/conclavehub', '/')).toBe('/conclavehub/');
+    expect(joinBasePath('/conclavehub', '/ws/sessions/1/terminal')).toBe('/conclavehub/ws/sessions/1/terminal');
   });
 
   it('leaves absolute, protocol-relative, and relative URLs alone', () => {
-    expect(joinBasePath('/conclave', 'https://x/y')).toBe('https://x/y');
-    expect(joinBasePath('/conclave', 'ws://x/y')).toBe('ws://x/y');
-    expect(joinBasePath('/conclave', '//host/y')).toBe('//host/y');
-    expect(joinBasePath('/conclave', 'app.js')).toBe('app.js');
-    expect(joinBasePath('/conclave', '#frag')).toBe('#frag');
-    expect(joinBasePath('/conclave', 'data:image/png;base64,AAAA')).toBe('data:image/png;base64,AAAA');
+    expect(joinBasePath('/conclavehub', 'https://x/y')).toBe('https://x/y');
+    expect(joinBasePath('/conclavehub', 'ws://x/y')).toBe('ws://x/y');
+    expect(joinBasePath('/conclavehub', '//host/y')).toBe('//host/y');
+    expect(joinBasePath('/conclavehub', 'app.js')).toBe('app.js');
+    expect(joinBasePath('/conclavehub', '#frag')).toBe('#frag');
+    expect(joinBasePath('/conclavehub', 'data:image/png;base64,AAAA')).toBe('data:image/png;base64,AAAA');
   });
 
   it('is idempotent — never double-prefixes', () => {
-    expect(joinBasePath('/conclave', '/conclave/api/x')).toBe('/conclave/api/x');
-    expect(joinBasePath('/conclave', '/conclave')).toBe('/conclave');
-    expect(joinBasePath('/conclave', '/conclave?y=1')).toBe('/conclave?y=1');
+    expect(joinBasePath('/conclavehub', '/conclavehub/api/x')).toBe('/conclavehub/api/x');
+    expect(joinBasePath('/conclavehub', '/conclavehub')).toBe('/conclavehub');
+    expect(joinBasePath('/conclavehub', '/conclavehub?y=1')).toBe('/conclavehub?y=1');
   });
 
   it('does not treat a same-named sibling path as already-prefixed', () => {
-    // /conclave-docs must NOT be mistaken for the /conclave mount.
-    expect(joinBasePath('/conclave', '/conclave-docs/x')).toBe('/conclave/conclave-docs/x');
+    // /conclavehub-docs must NOT be mistaken for the /conclavehub mount.
+    expect(joinBasePath('/conclavehub', '/conclavehub-docs/x')).toBe('/conclavehub/conclavehub-docs/x');
   });
 });
 
@@ -97,21 +97,21 @@ describe('stripBasePath (server ingress)', () => {
   });
 
   it('strips the prefix from proxied requests', () => {
-    expect(stripBasePath('/conclave', '/conclave/api/x')).toBe('/api/x');
-    expect(stripBasePath('/conclave', '/conclave')).toBe('/');
-    expect(stripBasePath('/conclave', '/conclave/')).toBe('/');
-    expect(stripBasePath('/conclave', '/conclave?y=1')).toBe('/?y=1');
+    expect(stripBasePath('/conclavehub', '/conclavehub/api/x')).toBe('/api/x');
+    expect(stripBasePath('/conclavehub', '/conclavehub')).toBe('/');
+    expect(stripBasePath('/conclavehub', '/conclavehub/')).toBe('/');
+    expect(stripBasePath('/conclavehub', '/conclavehub?y=1')).toBe('/?y=1');
   });
 
   it('leaves un-prefixed requests unchanged (direct-to-port: hooks, health, docker bridge)', () => {
-    expect(stripBasePath('/conclave', '/api/x')).toBe('/api/x');
-    expect(stripBasePath('/conclave', '/api/hook-event')).toBe('/api/hook-event');
+    expect(stripBasePath('/conclavehub', '/api/x')).toBe('/api/x');
+    expect(stripBasePath('/conclavehub', '/api/hook-event')).toBe('/api/hook-event');
     // A same-named sibling is not the mount.
-    expect(stripBasePath('/conclave', '/conclave-docs/x')).toBe('/conclave-docs/x');
+    expect(stripBasePath('/conclavehub', '/conclavehub-docs/x')).toBe('/conclavehub-docs/x');
   });
 
   it('round-trips with joinBasePath', () => {
-    const base = '/tools/conclave';
+    const base = '/tools/conclavehub';
     for (const p of ['/', '/api/x', '/ws/y', '/session/abc']) {
       expect(stripBasePath(base, joinBasePath(base, p))).toBe(p);
     }

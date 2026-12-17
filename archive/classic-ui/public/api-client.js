@@ -1,19 +1,19 @@
 /**
- * @fileoverview Centralized API fetch helpers mixed into ConclaveApp.prototype.
+ * @fileoverview Centralized API fetch helpers mixed into ConclaveHubApp.prototype.
  *
  * Provides _api(), _apiJson(), _apiPost(), _apiPut(), _apiDelete() methods that handle
  * JSON serialization, Content-Type headers, and error swallowing. All API calls in the
  * frontend route through these helpers.
  *
- * @mixin Extends ConclaveApp.prototype via Object.assign
- * @dependency app.js (ConclaveApp class must be defined)
+ * @mixin Extends ConclaveHubApp.prototype via Object.assign
+ * @dependency app.js (ConclaveHubApp class must be defined)
  * @loadorder 14 of 15 — loaded after session-ui.js
  */
 
-// Conclave — Centralized API fetch helpers for ConclaveApp
-// Loaded after app.js (needs ConclaveApp class defined)
+// ConclaveHub — Centralized API fetch helpers for ConclaveHubApp
+// Loaded after app.js (needs ConclaveHubApp class defined)
 
-Object.assign(ConclaveApp.prototype, {
+Object.assign(ConclaveHubApp.prototype, {
   /**
    * Send a JSON API request. Handles Content-Type, JSON serialization, and error swallowing.
    * @param {string} path - API path (e.g., '/api/sessions/123/input')

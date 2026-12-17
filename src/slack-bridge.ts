@@ -198,7 +198,7 @@ export class SlackBridge implements ChannelAdapter {
     if (!this.config.token || !this.config.channelId) {
       return { ok: false, error: 'Configure Slack Bot Token and Channel ID first.' };
     }
-    return this.postSlack(':white_check_mark: *Conclave* Slack gateway test message succeeded.');
+    return this.postSlack(':white_check_mark: *ConclaveHub* Slack gateway test message succeeded.');
   }
 
   async verifySignature(

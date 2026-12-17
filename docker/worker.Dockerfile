@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
-# Conclave Cloud Worker / Member Node image (`conclave-worker:latest`).
-# Lightweight runtime that joins a Conclave Hub (or Managed Cloud Hub) as a compute member.
+# ConclaveHub Cloud Worker / Member Node image (`conclavehub-worker:latest`).
+# Lightweight runtime that joins a self-hosted or Managed Cloud ConclaveHub server as a compute member.
 
 FROM node:22-bookworm-slim AS build
 
@@ -8,7 +8,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends python3 make g++ \
  && rm -rf /var/lib/apt/lists/*
 
-WORKDIR /opt/conclave
+WORKDIR /opt/conclavehub
 COPY . .
 
 RUN npm ci \
@@ -29,24 +29,24 @@ RUN apt-get update \
       tmux \
  && rm -rf /var/lib/apt/lists/*
 
-ARG CONCLAVE_RUNTIME_USER=conclave
+ARG CONCLAVEHUB_RUNTIME_USER=conclavehub
 ARG PUID=1000
 ARG PGID=1000
-RUN groupadd -g "${PGID}" "${CONCLAVE_RUNTIME_USER}" \
- && useradd -m -u "${PUID}" -g "${PGID}" -s /bin/bash "${CONCLAVE_RUNTIME_USER}"
+RUN groupadd -g "${PGID}" "${CONCLAVEHUB_RUNTIME_USER}" \
+ && useradd -m -u "${PUID}" -g "${PGID}" -s /bin/bash "${CONCLAVEHUB_RUNTIME_USER}"
 
-WORKDIR /opt/conclave
-COPY --from=build --chown=${PUID}:${PGID} /opt/conclave/package.json /opt/conclave/package-lock.json ./
-COPY --from=build --chown=${PUID}:${PGID} /opt/conclave/node_modules ./node_modules
-COPY --from=build --chown=${PUID}:${PGID} /opt/conclave/dist ./dist
-COPY --from=build --chown=${PUID}:${PGID} /opt/conclave/config ./config
+WORKDIR /opt/conclavehub
+COPY --from=build --chown=${PUID}:${PGID} /opt/conclavehub/package.json /opt/conclavehub/package-lock.json ./
+COPY --from=build --chown=${PUID}:${PGID} /opt/conclavehub/node_modules ./node_modules
+COPY --from=build --chown=${PUID}:${PGID} /opt/conclavehub/dist ./dist
+COPY --from=build --chown=${PUID}:${PGID} /opt/conclavehub/config ./config
 
-USER ${CONCLAVE_RUNTIME_USER}
+USER ${CONCLAVEHUB_RUNTIME_USER}
 
 ENV NODE_ENV=production \
-    CONCLAVE_HOST=0.0.0.0 \
-    CONCLAVE_PORT=3155 \
-    CONCLAVE_MEMBER_MODE=1
+    CONCLAVEHUB_HOST=0.0.0.0 \
+    CONCLAVEHUB_PORT=3155 \
+    CONCLAVEHUB_MEMBER_MODE=1
 
 EXPOSE 3155
 

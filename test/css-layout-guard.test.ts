@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const PUBLIC_ROOT = resolve(process.cwd(), 'src/web/public');
-const SHEETS = ['ui/components.css', 'conclave/page-layout.css', 'conclave/style.css'];
+const SHEETS = ['ui/components.css', 'conclavehub/page-layout.css', 'conclavehub/style.css'];
 
 const BROAD_LIST_LI_RE =
   /(^|\s)(?:(?:ul|ol)(?:\.(?:plain|list|stack|pg-grid-\d))?|\.(?:plain|list|stack|pg-grid-\d))\s+(?:>\s*)?li(?:\s|$)/;
@@ -45,8 +45,8 @@ describe('CSS layout & card padding regression guard', () => {
   });
 
   it('keeps ul.plain zero-specificity and preserves equal-height li.panel card rules', () => {
-    const styleCss = readFileSync(join(PUBLIC_ROOT, 'conclave/style.css'), 'utf8');
-    const layoutCss = readFileSync(join(PUBLIC_ROOT, 'conclave/page-layout.css'), 'utf8');
+    const styleCss = readFileSync(join(PUBLIC_ROOT, 'conclavehub/style.css'), 'utf8');
+    const layoutCss = readFileSync(join(PUBLIC_ROOT, 'conclavehub/page-layout.css'), 'utf8');
 
     expect(styleCss).toMatch(/:where\(ul\.plain\)\s*\{[^}]*margin:\s*0;/);
     expect(styleCss).toMatch(/:where\(ul\.plain li\)\s*\{/);

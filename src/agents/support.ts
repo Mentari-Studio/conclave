@@ -1,6 +1,6 @@
 /**
  * @fileoverview Support agent (BRAINSTORM W): the user asks for a fix or a feature in plain words, an
- * agent changes Conclave's own source in a git worktree, Conclave runs the checks, and the change goes
+ * agent changes ConclaveHub's own source in a git worktree, ConclaveHub runs the checks, and the change goes
  * live only when the user clicks Apply.
  *
  * - A ticket = one request = one worktree `<data>/support/wt/<id>` on branch `support/<id>`, cut from
@@ -28,7 +28,7 @@ import { dataPath } from '../config/instance.js';
 import { gitNonInteractiveEnv } from '../git-clone.js';
 import { gitSpawnAllowed } from '../utils/git-availability.js';
 import { AgentStoreError, readJsonFile, writeFileAtomic } from './agent-store.js';
-import { listDocs, putDoc } from './conclave-db.js';
+import { listDocs, putDoc } from './conclavehub-db.js';
 
 const run = promisify(execFile);
 
@@ -104,7 +104,7 @@ export function findRepoRoot(from = dirname(fileURLToPath(import.meta.url))): st
     const pkg = join(dir, 'package.json');
     if (existsSync(pkg) && existsSync(join(dir, '.git'))) {
       try {
-        if (JSON.parse(readFileSync(pkg, 'utf-8')).name === 'conclave') return dir;
+        if (JSON.parse(readFileSync(pkg, 'utf-8')).name === 'conclavehub') return dir;
       } catch {
         return null;
       }
@@ -150,14 +150,14 @@ export function defaultChecks(_dir: string, files: string[]): Array<[string, str
 
 export function supportPrompt(request: string, dir: string, branch: string): string {
   return [
-    `You are Conclave's support engineer. The user asked:`,
+    `You are ConclaveHub's support engineer. The user asked:`,
     '',
     request,
     '',
-    `You are in a git worktree of Conclave's own source code at ${dir} (branch ${branch}).`,
-    'Read CLAUDE.md and CONCLAVE.md first; their rules apply.',
+    `You are in a git worktree of ConclaveHub's own source code at ${dir} (branch ${branch}).`,
+    'Read CLAUDE.md and CONCLAVEHUB.md first; their rules apply.',
     'Make the smallest change that does what the user asked. Add or update a test when you change logic.',
-    'Do NOT commit, push, start the server, or touch anything outside this folder: Conclave commits,',
+    'Do NOT commit, push, start the server, or touch anything outside this folder: ConclaveHub commits,',
     'checks and applies your change when the user clicks Apply.',
     'When you are done, say in two or three lines what you changed and how the user will see it, then stop.',
   ].join('\n');
@@ -232,9 +232,9 @@ export function createSupportService(deps: SupportDeps) {
     if (files.length === 0) return null;
     await git(dir, [
       '-c',
-      'user.name=Conclave Support',
+      'user.name=ConclaveHub Support',
       '-c',
-      'user.email=support@conclave.invalid',
+      'user.email=support@conclavehub.invalid',
       'commit',
       '--no-verify',
       '-q',
@@ -268,7 +268,7 @@ export function createSupportService(deps: SupportDeps) {
       if (!text) throw new AgentStoreError('Say what you need', 'invalid');
       if (text.length > 8000) throw new AgentStoreError('Request too long (8000 characters max)', 'invalid');
       const liveBranch = await git(deps.repo, ['symbolic-ref', '--short', 'HEAD']).catch(() => '');
-      if (!liveBranch) throw new AgentStoreError('The Conclave checkout is not on a branch', 'refused');
+      if (!liveBranch) throw new AgentStoreError('The ConclaveHub checkout is not on a branch', 'refused');
       const base = await git(deps.repo, ['rev-parse', 'HEAD']);
       const id = `sp-${now().toString(36)}`;
       const mode = opts?.mode?.trim() || 'claude';
@@ -361,7 +361,7 @@ export function createSupportService(deps: SupportDeps) {
         const branch = await git(deps.repo, ['symbolic-ref', '--short', 'HEAD']).catch(() => '');
         if (branch !== t.liveBranch)
           throw new AgentStoreError(
-            `Conclave's checkout is on "${branch || 'no branch'}", not "${t.liveBranch}"; switch back first`,
+            `ConclaveHub's checkout is on "${branch || 'no branch'}", not "${t.liveBranch}"; switch back first`,
             'conflict'
           );
         t = await update(id, { state: 'applying' });
@@ -374,7 +374,7 @@ export function createSupportService(deps: SupportDeps) {
             await git(worktreeDir(id), ['rebase', '--abort']).catch(() => {});
             return update(id, {
               state: 'failed',
-              log: `Conflicts with newer changes to Conclave; ask Support to redo it.\n${errText(err)}`,
+              log: `Conflicts with newer changes to ConclaveHub; ask Support to redo it.\n${errText(err)}`,
             });
           }
           const commit = await git(worktreeDir(id), ['rev-parse', 'HEAD']);
@@ -411,9 +411,9 @@ export function createSupportService(deps: SupportDeps) {
           throw new AgentStoreError('Only an applied change can be undone', 'conflict');
         await git(deps.repo, [
           '-c',
-          'user.name=Conclave Support',
+          'user.name=ConclaveHub Support',
           '-c',
-          'user.email=support@conclave.invalid',
+          'user.email=support@conclavehub.invalid',
           'revert',
           '--no-edit',
           t.commit,
@@ -461,11 +461,11 @@ export function createSupportService(deps: SupportDeps) {
       // A server that died in the middle of a check or an apply: say so instead of spinning forever.
       for (const t of await readAll()) {
         if (t.state === 'checking')
-          await update(t.id, { state: 'failed', log: 'Conclave restarted during the checks; run them again.' });
+          await update(t.id, { state: 'failed', log: 'ConclaveHub restarted during the checks; run them again.' });
         if (t.state === 'applying')
           await update(t.id, {
             state: 'failed',
-            log: 'Conclave restarted while applying; check the log and try again.',
+            log: 'ConclaveHub restarted while applying; check the log and try again.',
           });
       }
     },

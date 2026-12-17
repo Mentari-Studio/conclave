@@ -1,5 +1,5 @@
 /**
- * @fileoverview Single provider table for Conclave's free cloud tiers (OpenRouter, Groq, Google Gemini,
+ * @fileoverview Single provider table for ConclaveHub's free cloud tiers (OpenRouter, Groq, Google Gemini,
  * NVIDIA Build, and OpenCode Zen). One source of truth for id, label, base URL, key prefix hint,
  * free-model predicate, training policy, and rate-limit notes.
  *
@@ -66,9 +66,9 @@ export const FREE_CLOUD_PROVIDERS: readonly FreeCloudProvider[] = [
     freeModelRule: 'all',
     isFreeModel: (id) => id.length > 0,
     tierBadge: 'free tier',
-    rateLimitNote: '8,000 tokens/minute limit; Conclave rotates away on 429.',
+    rateLimitNote: '8,000 tokens/minute limit; ConclaveHub rotates away on 429.',
     intro:
-      'The key is sent only to api.groq.com. Does not train (ZDR on). 8,000 tokens/minute limit; Conclave rotates away on 429.',
+      'The key is sent only to api.groq.com. Does not train (ZDR on). 8,000 tokens/minute limit; ConclaveHub rotates away on 429.',
   },
   {
     id: 'gemini',

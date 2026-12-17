@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Upload the built Android release APK to a Conclave server's OTA endpoint.
+ * Upload the built Android release APK to a ConclaveHub server's OTA endpoint.
  *
  * Reads versionCode, versionName, and APK filename from Gradle's
  * `deploy/android/app/build/outputs/apk/release/output-metadata.json`.
@@ -21,10 +21,10 @@ const RELEASE_DIR = join(ANDROID_DIR, 'app', 'build', 'outputs', 'apk', 'release
 
 const { values } = parseArgs({
   options: {
-    url: { type: 'string', short: 'u', default: process.env.CONCLAVE_URL || 'http://localhost:3155' },
-    token: { type: 'string', short: 't', default: process.env.CONCLAVE_TOKEN || '' },
-    user: { type: 'string', default: process.env.CONCLAVE_USER || '' },
-    password: { type: 'string', default: process.env.CONCLAVE_PASSWORD || '' },
+    url: { type: 'string', short: 'u', default: process.env.CONCLAVEHUB_URL || 'http://localhost:3155' },
+    token: { type: 'string', short: 't', default: process.env.CONCLAVEHUB_TOKEN || '' },
+    user: { type: 'string', default: process.env.CONCLAVEHUB_USER || '' },
+    password: { type: 'string', default: process.env.CONCLAVEHUB_PASSWORD || '' },
     notes: { type: 'string', short: 'n', default: '' },
     apk: { type: 'string', default: '' },
     'version-code': { type: 'string', default: '' },
@@ -38,8 +38,8 @@ if (values.help) {
   console.log(`Usage: node scripts/publish-android-ota.mjs [options]
 
 Options:
-  -u, --url <url>           Conclave server URL (default: CONCLAVE_URL or http://localhost:3155)
-  -t, --token <token>       Admin device token (default: CONCLAVE_TOKEN)
+  -u, --url <url>           ConclaveHub server URL (default: CONCLAVEHUB_URL or http://localhost:3155)
+  -t, --token <token>       Admin device token (default: CONCLAVEHUB_TOKEN)
       --user <user>         Admin username (alternative to --token, with --password)
       --password <pass>     Admin password
   -n, --notes <text>        Release notes shown on the tablet
@@ -94,7 +94,7 @@ if (values.token) {
 } else if (values.user && values.password) {
   headers.Authorization = `Basic ${Buffer.from(`${values.user}:${values.password}`).toString('base64')}`;
 } else {
-  console.error('Provide --token (or CONCLAVE_TOKEN) or --user/--password.');
+  console.error('Provide --token (or CONCLAVEHUB_TOKEN) or --user/--password.');
   process.exit(1);
 }
 
@@ -104,7 +104,7 @@ form.append('versionCode', versionCode);
 form.append('versionName', versionName);
 if (values.notes) form.append('releaseNotes', values.notes);
 const apkBytes = readFileSync(apkPath);
-form.append('file', new Blob([apkBytes], { type: 'application/vnd.android.package-archive' }), `conclave-${versionName}.apk`);
+form.append('file', new Blob([apkBytes], { type: 'application/vnd.android.package-archive' }), `conclavehub-${versionName}.apk`);
 
 const endpoint = `${values.url.replace(/\/+$/, '')}/api/android/apk`;
 console.log(`Uploading ${apkPath} (${versionName} / build ${versionCode}, ${(apkBytes.length / (1024 * 1024)).toFixed(2)} MB) to ${endpoint}...`);

@@ -39,7 +39,7 @@ describe('PreToolUse destructive command guard', () => {
   ])('blocks %s', (cmd) => {
     const res = runGuard(cmd);
     expect(res?.permissionDecision).toBe('deny');
-    expect(res?.permissionDecisionReason).toContain('Blocked by Conclave safety net');
+    expect(res?.permissionDecisionReason).toContain('Blocked by ConclaveHub safety net');
   });
 
   it.each(['ls -la', 'rm -f tmp/build.log', 'rm -rf dist/old-build', 'git status', 'npm test'])(
@@ -52,9 +52,9 @@ describe('PreToolUse destructive command guard', () => {
 
 describe('safe-bin PATH wrapper for all CLI agents', () => {
   it('blocks catastrophic rm and shred while passing through safe rm', () => {
-    const dataDir = fs.mkdtempSync(join(tmpdir(), 'conclave-safebin-'));
-    const prev = process.env.CONCLAVE_DATA_DIR;
-    process.env.CONCLAVE_DATA_DIR = dataDir;
+    const dataDir = fs.mkdtempSync(join(tmpdir(), 'conclavehub-safebin-'));
+    const prev = process.env.CONCLAVEHUB_DATA_DIR;
+    process.env.CONCLAVEHUB_DATA_DIR = dataDir;
     try {
       const binDir = ensureSafeBinDir();
       const env = { ...process.env, PATH: `${binDir}:${process.env.PATH}` };
@@ -68,8 +68,8 @@ describe('safe-bin PATH wrapper for all CLI agents', () => {
       execFileSync('rm', ['-f', target], { env, stdio: 'pipe' });
       expect(fs.existsSync(target)).toBe(false);
     } finally {
-      if (prev === undefined) delete process.env.CONCLAVE_DATA_DIR;
-      else process.env.CONCLAVE_DATA_DIR = prev;
+      if (prev === undefined) delete process.env.CONCLAVEHUB_DATA_DIR;
+      else process.env.CONCLAVEHUB_DATA_DIR = prev;
       fs.rmSync(dataDir, { recursive: true, force: true });
     }
   });

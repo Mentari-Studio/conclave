@@ -1,6 +1,6 @@
 /**
  * Unit tests covering P1 Tracks 1-4:
- * - Track 1: declarative `conclave.yaml` repo config & worktree sharedPath symlinking
+ * - Track 1: declarative `conclavehub.yaml` repo config & worktree sharedPath symlinking
  * - Track 2: daily memory logs (`memory/YYYY-MM-DD.md`) & hybrid cosine similarity reranker
  * - Track 3: Gemini per-session MCP export & expanded MCP tool definitions
  * - Track 4: intent/complexity auto-routing, Skill Hub search, SlackBridge, Heartbeat, and Lifecycle Hooks
@@ -30,7 +30,7 @@ afterEach(async () => {
   }
 });
 
-describe('Track 1: conclave.yaml repo config & shared worktree paths', () => {
+describe('Track 1: conclavehub.yaml repo config & shared worktree paths', () => {
   it('parses verify, sharedPaths, setup, teardown, and rejects unsafe paths', () => {
     const cfg = parseRepoConfigYaml(`
 verify: npm run lint && npm test
@@ -51,20 +51,20 @@ worktree:
     expect(cfg.worktree.autoCleanupOnDone).toBe(true);
   });
 
-  it('reads conclave.yaml from disk and symlinks/unlinks sharedPaths safely', async () => {
-    const repoRoot = await fs.mkdtemp(join(tmpdir(), 'conclave-repo-cfg-'));
-    const wtDir = await fs.mkdtemp(join(tmpdir(), 'conclave-wt-'));
+  it('reads conclavehub.yaml from disk and symlinks/unlinks sharedPaths safely', async () => {
+    const repoRoot = await fs.mkdtemp(join(tmpdir(), 'conclavehub-repo-cfg-'));
+    const wtDir = await fs.mkdtemp(join(tmpdir(), 'conclavehub-wt-'));
     temps.push(repoRoot, wtDir);
 
     await fs.writeFile(
-      join(repoRoot, 'conclave.yaml'),
+      join(repoRoot, 'conclavehub.yaml'),
       'verify: npm test\nworktree:\n  sharedPaths: [node_modules]\n',
       'utf8'
     );
     await fs.mkdir(join(repoRoot, 'node_modules'));
 
     const cfg = await readRepoConfig(repoRoot);
-    expect(cfg?.sourceFile).toBe('conclave.yaml');
+    expect(cfg?.sourceFile).toBe('conclavehub.yaml');
     expect(cfg?.verify).toBe('npm test');
 
     const res = await linkSharedWorktreePaths(repoRoot, wtDir, cfg!.worktree.sharedPaths);
@@ -144,7 +144,7 @@ describe('Track 4: Intent routing, Skill Hub & SlackBridge', () => {
   });
 
   it('saves SlackBridge config encrypted at rest and posts notifications', async () => {
-    const dir = await fs.mkdtemp(join(tmpdir(), 'conclave-slack-'));
+    const dir = await fs.mkdtemp(join(tmpdir(), 'conclavehub-slack-'));
     temps.push(dir);
     const posted: Array<{ url: string; body: string }> = [];
     const fakeFetch = async (url: URL, init?: RequestInit) => {

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 const appSource = readFileSync('src/web/public/app.js', 'utf8');
 const terminalUiSource = readFileSync('src/web/public/terminal-ui.js', 'utf8');
 const helpHtml = readFileSync('src/web/public/index.html', 'utf8');
-const guide = readFileSync('docs/conclave/GUIDE.md', 'utf8');
+const guide = readFileSync('docs/conclavehub/GUIDE.md', 'utf8');
 
 describe('keyboard shortcuts', () => {
   it('uses physical Option+number keys so macOS special characters do not break tab switching', () => {

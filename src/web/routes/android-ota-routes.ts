@@ -6,8 +6,8 @@
  * - POST   /api/android/apk      admin-only multipart upload (`file`, `versionCode`, `versionName`, `releaseNotes?`)
  * - DELETE /api/android/apk      admin-only remove published APK
  *
- * Storage lives under `dataPath('android-ota')` (`manifest.json` + `conclave.apk`)
- * so `CONCLAVE_DATA_DIR` / `CONCLAVE_INSTANCE` isolation applies automatically.
+ * Storage lives under `dataPath('android-ota')` (`manifest.json` + `conclavehub.apk`)
+ * so `CONCLAVEHUB_DATA_DIR` / `CONCLAVEHUB_INSTANCE` isolation applies automatically.
  */
 
 import type { FastifyInstance } from 'fastify';
@@ -57,7 +57,7 @@ function manifestPath(): string {
 }
 
 function apkPath(): string {
-  return join(otaDir(), 'conclave.apk');
+  return join(otaDir(), 'conclavehub.apk');
 }
 
 async function readManifest(): Promise<AndroidOtaManifest | null> {
@@ -123,7 +123,7 @@ export function registerAndroidOtaRoutes(app: FastifyInstance, ctx: EventPort): 
     }
 
     reply.header('Content-Type', 'application/vnd.android.package-archive');
-    reply.header('Content-Disposition', `attachment; filename="conclave-${manifest.versionName}.apk"`);
+    reply.header('Content-Disposition', `attachment; filename="conclavehub-${manifest.versionName}.apk"`);
     reply.header('Content-Length', String(size));
     reply.header('ETag', etag);
     reply.header('Cache-Control', 'no-cache');
@@ -132,7 +132,7 @@ export function registerAndroidOtaRoutes(app: FastifyInstance, ctx: EventPort): 
 
   app.post('/api/android/apk', async (req, reply) => {
     if (!requireAdmin(req, reply)) return;
-    if (req.headers['x-conclave-parent-session']) {
+    if (req.headers['x-conclavehub-parent-session']) {
       reply.code(403);
       return createErrorResponse(ApiErrorCode.FORBIDDEN, 'Agents cannot publish Android OTA builds');
     }
@@ -156,7 +156,7 @@ export function registerAndroidOtaRoutes(app: FastifyInstance, ctx: EventPort): 
 
     const dir = otaDir();
     await fs.mkdir(dir, { recursive: true });
-    const tmpApk = join(dir, `conclave.apk.tmp-${process.pid}-${Date.now()}`);
+    const tmpApk = join(dir, `conclavehub.apk.tmp-${process.pid}-${Date.now()}`);
     const hash = createHash('sha256');
     let sizeBytes = 0;
     const headerChunks: Buffer[] = [];
@@ -228,7 +228,7 @@ export function registerAndroidOtaRoutes(app: FastifyInstance, ctx: EventPort): 
 
   app.delete('/api/android/apk', async (req, reply) => {
     if (!requireAdmin(req, reply)) return;
-    if (req.headers['x-conclave-parent-session']) {
+    if (req.headers['x-conclavehub-parent-session']) {
       reply.code(403);
       return createErrorResponse(ApiErrorCode.FORBIDDEN, 'Agents cannot delete Android OTA builds');
     }

@@ -1,12 +1,12 @@
 /**
  * @fileoverview Bi-directional A2UI Live Canvas event store.
  *
- * Sandboxed `/html-view/:cap/*` pages emit structured user actions through the host Conclave
+ * Sandboxed `/html-view/:cap/*` pages emit structured user actions through the host ConclaveHub
  * frame (`postMessage` -> `POST /api/html-view/:cap/action`), persisted here so agents can
  * inspect interactive user inputs via `canvas_read_events` (or receive wake notifications).
  */
 import { randomUUID } from 'node:crypto';
-import { getDoc, putDoc } from './conclave-db.js';
+import { getDoc, putDoc } from './conclavehub-db.js';
 
 export interface CanvasEvent {
   id: string;

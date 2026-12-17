@@ -8,7 +8,7 @@
  * errored sessions), then SPACES (cases, expandable to their sessions), then
  * WORKING and IDLE / DONE.
  *
- * Rows inside a section are ordered by `ConclaveSessionOrder` (constants.js),
+ * Rows inside a section are ordered by `ConclaveHubSessionOrder` (constants.js),
  * the SAME comparator the desktop rail uses: blocked longest-first, then
  * running longest-first, then quiet most-recently-quiet first.
  *
@@ -28,8 +28,8 @@
  * `this.cases`, `this.pendingHooks`) — no endpoint, no SSE event, no schema.
  * `buildMobileOverviewModel()` is pure and unit-tested (test/mobile-overview.test.ts).
  *
- * @mixin Extends ConclaveApp.prototype via Object.assign
- * @dependency constants.js (ConclaveSessionOrder, the shared row comparator)
+ * @mixin Extends ConclaveHubApp.prototype via Object.assign
+ * @dependency constants.js (ConclaveHubSessionOrder, the shared row comparator)
  * @dependency app.js (this.sessions, this.cases, this.pendingHooks, selectSession, run)
  * @dependency ralph-panel.js (formatRelativeTime, the app's one relative-time formatter)
  * @dependency mobile-handlers.js (MobileDetection)
@@ -73,7 +73,7 @@ const watchingBadgeTitle = (label) => 'Still running in the background: ' + labe
 
 function mobileOverviewRunModes() {
   const catalog =
-    typeof window !== 'undefined' && Array.isArray(window.__conclaveCliCatalog) ? window.__conclaveCliCatalog : [];
+    typeof window !== 'undefined' && Array.isArray(window.__conclavehubCliCatalog) ? window.__conclavehubCliCatalog : [];
   if (catalog.length === 0) return MOBILE_OVERVIEW_RUN_MODES;
   return catalog
     .filter((entry) => entry.enabled)
@@ -115,7 +115,7 @@ const MOBILE_OVERVIEW_SINCE_LABEL = {
 /** How often the age stamps are rewritten in place while the home screen is up. */
 const MOBILE_OVERVIEW_CLOCK_MS = 20000;
 
-Object.assign(ConclaveApp.prototype, {
+Object.assign(ConclaveHubApp.prototype, {
   // ═══════════════════════════════════════════════════════════════
   // Model (pure)
   // ═══════════════════════════════════════════════════════════════
@@ -149,7 +149,7 @@ Object.assign(ConclaveApp.prototype, {
    * A WORKING pane is the opposite: it repaints about once a second, so its
    * last-activity stamp is always "now" and would report every running turn as
    * 0m. The turn's own start is the pane's last Enter (`lastSubmitAt`), which is
-   * persisted server-side and therefore survives a Conclave restart. A working
+   * persisted server-side and therefore survives a ConclaveHub restart. A working
    * session with NO submit stamp falls back to `lastActivityAt`, because that is
    * exactly what `sessionActivityAnchor` (constants.js) sorts it by: a row must
    * never be ranked by a number it does not show.
@@ -164,7 +164,7 @@ Object.assign(ConclaveApp.prototype, {
   },
 
   /**
-   * The exited-agent override for one row (arkiven4/conclave#446), or null when
+   * The exited-agent override for one row (Mentari-Studio/conclavehub#446), or null when
    * the row shows its state as usual.
    *
    * The server publishes `session.paneExit` once the agent inside a local tmux
@@ -263,14 +263,14 @@ Object.assign(ConclaveApp.prototype, {
       };
     });
 
-    // Order is `ConclaveSessionOrder` (constants.js), shared with the desktop
+    // Order is `ConclaveHubSessionOrder` (constants.js), shared with the desktop
     // rail: blocked first (longest-blocked at the top), then running
     // longest-first, then quiet most-recent-first.
     // Guarded: a stale cached constants.js (iOS Safari after a deploy) must
     // degrade to tab order, not TypeError the overview away.
     const inSection = (states) => {
       const filtered = rows.filter((r) => states.includes(r.state));
-      return window.ConclaveSessionOrder ? window.ConclaveSessionOrder.sort(filtered) : filtered;
+      return window.ConclaveHubSessionOrder ? window.ConclaveHubSessionOrder.sort(filtered) : filtered;
     };
 
     // Past = conversations from the unified list that are not currently live.
@@ -525,7 +525,7 @@ Object.assign(ConclaveApp.prototype, {
       )
     );
 
-    // Sessions a human opened outside Conclave. Its own container, rebuilt by the
+    // Sessions a human opened outside ConclaveHub. Its own container, rebuilt by the
     // ONE renderer in foreign-sessions.js: the phone must not grow a second row
     // builder that could describe the same session differently from the desktop.
     const foreign = document.createElement('div');
@@ -585,7 +585,7 @@ Object.assign(ConclaveApp.prototype, {
 
     const brand = document.createElement('span');
     brand.className = 'mobile-overview-brand';
-    brand.textContent = (window.ConclaveI18n && window.ConclaveI18n.displayName) || 'Conclave';
+    brand.textContent = (window.ConclaveHubI18n && window.ConclaveHubI18n.displayName) || 'ConclaveHub';
     brand.setAttribute('data-i18n-skip', '');
     top.appendChild(brand);
 
@@ -685,7 +685,7 @@ Object.assign(ConclaveApp.prototype, {
     menu.appendChild(header);
 
     for (const webview of this.webviews ? this.webviews.values() : []) {
-      // Managed records are Conclave-owned shortcut state (the DeepSeek web UI
+      // Managed records are ConclaveHub-owned shortcut state (the DeepSeek web UI
       // writes one), not saved dashboards: same filter as the desktop run menu,
       // or the phone picker lists a stale 127.0.0.1:<port> row that dies on the
       // next server restart with no affordance here to restart it.

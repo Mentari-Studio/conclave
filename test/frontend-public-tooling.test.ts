@@ -14,13 +14,13 @@ describe('frontend public asset tooling', () => {
     expect(pkg.scripts?.['check:public-assets']).toContain('scripts/check-public-assets.mjs');
   });
 
-  it('keeps unified Conclave shells and scripts free of literal NUL bytes', () => {
+  it('keeps unified ConclaveHub shells and scripts free of literal NUL bytes', () => {
     for (const rel of [
-      'src/web/public/conclave/index.html',
-      'src/web/public/conclave/terminal.html',
-      'src/web/public/conclave/terminal.js',
-      'src/web/public/conclave/app.js',
-      'src/web/public/conclave/v2-panels.js',
+      'src/web/public/conclavehub/index.html',
+      'src/web/public/conclavehub/terminal.html',
+      'src/web/public/conclavehub/terminal.js',
+      'src/web/public/conclavehub/app.js',
+      'src/web/public/conclavehub/v2-panels.js',
     ]) {
       const buf = readFileSync(resolve(repoRoot, rel));
       expect(buf.includes(0), rel).toBe(false);

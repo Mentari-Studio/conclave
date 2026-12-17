@@ -508,7 +508,7 @@ describe('API Response Structures', () => {
     it('should validate case info', () => {
       const caseInfo: CaseInfo = {
         name: 'my-project',
-        path: '/home/user/conclave-cases/my-project',
+        path: '/home/user/conclavehub-cases/my-project',
         hasClaudeMd: true,
       };
 
@@ -520,7 +520,7 @@ describe('API Response Structures', () => {
     it('should handle optional hasClaudeMd', () => {
       const caseInfo: CaseInfo = {
         name: 'new-project',
-        path: '/home/user/conclave-cases/new-project',
+        path: '/home/user/conclavehub-cases/new-project',
       };
 
       expect(caseInfo.hasClaudeMd).toBeUndefined();

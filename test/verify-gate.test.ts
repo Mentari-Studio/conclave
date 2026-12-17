@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { agentsRoot, createAgent } from '../src/agents/agent-store.js';
-import { resetConclaveDbForTests } from '../src/agents/conclave-db.js';
+import { resetConclaveHubDbForTests } from '../src/agents/conclavehub-db.js';
 import { setEstop } from '../src/agents/estop.js';
 import { writeOrg, ORG_ROOT } from '../src/agents/org-store.js';
 import { delegate, reportResult, workerPrompt, type DelegationDeps } from '../src/agents/delegation.js';
@@ -13,14 +13,14 @@ describe('verify-gate harness', () => {
   let dir: string;
 
   beforeEach(async () => {
-    dir = await fs.mkdtemp(join(tmpdir(), 'conclave-verify-gate-'));
+    dir = await fs.mkdtemp(join(tmpdir(), 'conclavehub-verify-gate-'));
     await fs.rm(join(agentsRoot()), { recursive: true, force: true });
-    resetConclaveDbForTests();
+    resetConclaveHubDbForTests();
     await setEstop(false).catch(() => {});
   });
 
   afterEach(async () => {
-    resetConclaveDbForTests();
+    resetConclaveHubDbForTests();
     await fs.rm(dir, { recursive: true, force: true });
   });
 

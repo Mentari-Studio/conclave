@@ -54,7 +54,7 @@
  * replay, a window and a line, and replays the tile grid in place, so styles
  * can be compared without spawning real sessions or agents.
  *
- * @mixin Extends ConclaveApp.prototype via Object.assign
+ * @mixin Extends ConclaveHubApp.prototype via Object.assign
  * @dependency app.js (tab render pipeline), subagent-windows.js (window + line hooks),
  *   tile-grid.js (tile mount, reveal and still-copy hooks)
  * @dependency constants.js (escapeHtml)
@@ -178,7 +178,7 @@ const ANIM_SURFACES = ['tab', 'win', 'line', 'term'];
 
 /**
  * Defaults are the `legacy` theme: every entrance OFF, and agent windows on the
- * `fly` behaviour Conclave already had before this module existed. So a user who
+ * `fly` behaviour ConclaveHub already had before this module existed. So a user who
  * never opens the picker sees exactly the pre-existing UI, and each mark/apply
  * hook short-circuits on its first line. Opt in via App Settings → Animations,
  * which persists to the localStorage keys below.
@@ -195,18 +195,18 @@ const TAB_ANIM_STAGGER_DEFAULT = 90;
 const TAB_ANIM_BATCH_WINDOW_MS = 600;
 
 const ANIM_KEYS = {
-  tab: 'conclave:tabAnim',
-  win: 'conclave:winAnim',
-  line: 'conclave:lineAnim',
-  term: 'conclave:termAnim',
-  tile: 'conclave:tileAnim',
-  tileOrder: 'conclave:tileAnimOrder',
-  termSwitch: 'conclave:termAnimOnSwitch',
-  stagger: 'conclave:tabAnimStagger',
-  speed: 'conclave:tabAnimSpeed',
+  tab: 'conclavehub:tabAnim',
+  win: 'conclavehub:winAnim',
+  line: 'conclavehub:lineAnim',
+  term: 'conclavehub:termAnim',
+  tile: 'conclavehub:tileAnim',
+  tileOrder: 'conclavehub:tileAnimOrder',
+  termSwitch: 'conclavehub:termAnimOnSwitch',
+  stagger: 'conclavehub:tabAnimStagger',
+  speed: 'conclavehub:tabAnimSpeed',
 };
 
-Object.assign(ConclaveApp.prototype, {
+Object.assign(ConclaveHubApp.prototype, {
   // ── Setup ─────────────────────────────────────────────────────────────────
 
   /** Resolve every style/timing and stamp them on <html>. Called once at startup. */
@@ -830,7 +830,7 @@ Object.assign(ConclaveApp.prototype, {
   playTileScreenEntrance(body) {
     if (!body || (this._termAnimStyle || TERM_ANIM_DEFAULT) === 'off') return;
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
-    body._conclaveScreenDone?.();
+    body._conclavehubScreenDone?.();
     // Content that lands while the frame is still flying in waits (held at
     // its first keyframe, so hidden) until the frame has nearly landed: two
     // beats, frame then screen, rather than both at once.
@@ -849,9 +849,9 @@ Object.assign(ConclaveApp.prototype, {
       body.removeEventListener('animationcancel', done);
       body.classList.remove('term-enter');
       body.style.removeProperty('--tile-screen-delay');
-      if (body._conclaveScreenDone === done) body._conclaveScreenDone = null;
+      if (body._conclavehubScreenDone === done) body._conclavehubScreenDone = null;
     };
-    body._conclaveScreenDone = done;
+    body._conclavehubScreenDone = done;
     body.addEventListener('animationend', done);
     body.addEventListener('animationcancel', done);
     // Backstop, as the main pane's: a backgrounded tab never fires animationend.

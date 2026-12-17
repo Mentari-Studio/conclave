@@ -11,7 +11,7 @@ export const cameraRenderPath = (mid: string) => `/api/meetings/${mid}/camera-re
 export function cameraRenderDocument(base: string): string {
   return `<!doctype html><meta charset="utf-8"><base href="${isValidBasePath(base) ? base : ''}/">
 <title>Meeting cameras</title><div id="cameras"></div>
-<script type="module" src="conclave/meeting-camera-render.js"></script>`;
+<script type="module" src="conclavehub/meeting-camera-render.js"></script>`;
 }
 
 export interface CameraCharacter {
@@ -83,7 +83,7 @@ async function openPage(browser: Browser, publicDir: string, mid: string, lost: 
             body: cameraRenderDocument(''),
           });
         }
-        if (/^\/conclave\/(?:[\w-]+\/)*[\w.-]+\.js$/.test(url.pathname)) {
+        if (/^\/conclavehub\/(?:[\w-]+\/)*[\w.-]+\.js$/.test(url.pathname)) {
           return await route.fulfill({
             contentType: 'text/javascript',
             body: await readFile(join(publicDir, url.pathname)),

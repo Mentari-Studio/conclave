@@ -2,7 +2,7 @@
  * @fileoverview Centralized buffer size limits for memory management.
  *
  * These constants define the maximum sizes for various buffers throughout
- * Conclave. Consolidating them here ensures consistent limits and makes
+ * ConclaveHub. Consolidating them here ensures consistent limits and makes
  * it easy to tune memory usage.
  *
  * Memory Budget Rationale (for 20 concurrent sessions):
@@ -23,14 +23,14 @@ import { DEFAULT_TERMINAL_BUFFER_MAX_BYTES, DEFAULT_TERMINAL_BUFFER_TRIM_BYTES }
  * Maximum terminal buffer size in characters.
  * Contains raw terminal output with ANSI escape sequences.
  * Sourced from terminal-history config (env/settings overridable).
- * Override: CONCLAVE_MAX_TERMINAL_BUFFER (bytes)
+ * Override: CONCLAVEHUB_MAX_TERMINAL_BUFFER (bytes)
  */
 export const MAX_TERMINAL_BUFFER_SIZE = DEFAULT_TERMINAL_BUFFER_MAX_BYTES;
 
 /**
  * Size to trim terminal buffer to when max is exceeded.
  * Keeps the most recent portion to preserve context.
- * Override: CONCLAVE_TRIM_TERMINAL_TO (bytes)
+ * Override: CONCLAVEHUB_TRIM_TERMINAL_TO (bytes)
  */
 export const TRIM_TERMINAL_TO = DEFAULT_TERMINAL_BUFFER_TRIM_BYTES;
 
@@ -41,15 +41,15 @@ export const TRIM_TERMINAL_TO = DEFAULT_TERMINAL_BUFFER_TRIM_BYTES;
 /**
  * Maximum text output buffer size in characters.
  * Contains ANSI-stripped text for search and analysis.
- * Override: CONCLAVE_MAX_TEXT_OUTPUT (bytes)
+ * Override: CONCLAVEHUB_MAX_TEXT_OUTPUT (bytes)
  */
-export const MAX_TEXT_OUTPUT_SIZE = parseInt(process.env.CONCLAVE_MAX_TEXT_OUTPUT || '') || 1 * 1024 * 1024;
+export const MAX_TEXT_OUTPUT_SIZE = parseInt(process.env.CONCLAVEHUB_MAX_TEXT_OUTPUT || '') || 1 * 1024 * 1024;
 
 /**
  * Size to trim text output buffer to when max is exceeded.
- * Override: CONCLAVE_TRIM_TEXT_TO (bytes)
+ * Override: CONCLAVEHUB_TRIM_TEXT_TO (bytes)
  */
-export const TRIM_TEXT_TO = parseInt(process.env.CONCLAVE_TRIM_TEXT_TO || '') || 768 * 1024;
+export const TRIM_TEXT_TO = parseInt(process.env.CONCLAVEHUB_TRIM_TEXT_TO || '') || 768 * 1024;
 
 // ============================================================================
 // Message Buffer Limits
@@ -58,9 +58,9 @@ export const TRIM_TEXT_TO = parseInt(process.env.CONCLAVE_TRIM_TEXT_TO || '') ||
 /**
  * Maximum number of Claude JSON messages to keep in memory per session.
  * Older messages are discarded when limit is exceeded.
- * Override: CONCLAVE_MAX_MESSAGES (count)
+ * Override: CONCLAVEHUB_MAX_MESSAGES (count)
  */
-export const MAX_MESSAGES = parseInt(process.env.CONCLAVE_MAX_MESSAGES || '') || 1000;
+export const MAX_MESSAGES = parseInt(process.env.CONCLAVEHUB_MAX_MESSAGES || '') || 1000;
 
 // ============================================================================
 // Line Buffer Limits
@@ -109,9 +109,9 @@ export const FILE_PEEK_BYTES = 8 * 1024 - 1; // 8KB (inclusive end offset)
  * per batch), so this caps each individual file, not the batch. Generous enough
  * for full-resolution phone photos and large screenshots; the client downscales
  * very large images before upload, so legitimate uploads land well under this.
- * Override: CONCLAVE_MAX_PASTE_IMAGE_BYTES (bytes)
+ * Override: CONCLAVEHUB_MAX_PASTE_IMAGE_BYTES (bytes)
  */
-export const MAX_PASTE_IMAGE_BYTES = parseInt(process.env.CONCLAVE_MAX_PASTE_IMAGE_BYTES || '') || 50 * 1024 * 1024; // 50MB
+export const MAX_PASTE_IMAGE_BYTES = parseInt(process.env.CONCLAVEHUB_MAX_PASTE_IMAGE_BYTES || '') || 50 * 1024 * 1024; // 50MB
 
 /**
  * Maximum size (bytes) of a single video uploaded via POST
@@ -119,9 +119,10 @@ export const MAX_PASTE_IMAGE_BYTES = parseInt(process.env.CONCLAVE_MAX_PASTE_IMA
  * offers the camera roll's videos beside its photos). Videos stream to disk
  * rather than through memory, so this is a disk-fill sanity bound, not a memory
  * bound: a minute of 4K60 from an iPhone is about 400MB, so the image cap would
- * refuse most clips. Override: CONCLAVE_MAX_PASTE_VIDEO_BYTES (bytes)
+ * refuse most clips. Override: CONCLAVEHUB_MAX_PASTE_VIDEO_BYTES (bytes)
  */
-export const MAX_PASTE_VIDEO_BYTES = parseInt(process.env.CONCLAVE_MAX_PASTE_VIDEO_BYTES || '') || 1024 * 1024 * 1024; // 1GB
+export const MAX_PASTE_VIDEO_BYTES =
+  parseInt(process.env.CONCLAVEHUB_MAX_PASTE_VIDEO_BYTES || '') || 1024 * 1024 * 1024; // 1GB
 
 // ============================================================================
 // File Download Limits
@@ -152,11 +153,11 @@ function parseByteLimitEnv(raw: string | undefined, fallback: number): number {
  * comment described a `readFile()` that no longer exists — all it did was
  * refuse legitimate downloads of build artifacts, videos and archives.
  *
- * Set `CONCLAVE_MAX_DOWNLOAD_BYTES=0` to remove the cap entirely.
- * Override: CONCLAVE_MAX_DOWNLOAD_BYTES (bytes)
+ * Set `CONCLAVEHUB_MAX_DOWNLOAD_BYTES=0` to remove the cap entirely.
+ * Override: CONCLAVEHUB_MAX_DOWNLOAD_BYTES (bytes)
  */
 export const MAX_FILE_DOWNLOAD_BYTES = parseByteLimitEnv(
-  process.env.CONCLAVE_MAX_DOWNLOAD_BYTES,
+  process.env.CONCLAVEHUB_MAX_DOWNLOAD_BYTES,
   2 * 1024 * 1024 * 1024 // 2GB
 );
 
@@ -167,5 +168,5 @@ export function exceedsDownloadLimit(size: number): boolean {
 
 /** Human-readable "File too large (…)" message for a refused download. */
 export function downloadTooLargeMessage(size: number): string {
-  return `File too large (${Math.round(size / 1024 / 1024)}MB > ${Math.round(MAX_FILE_DOWNLOAD_BYTES / 1024 / 1024)}MB limit). Raise or remove it with CONCLAVE_MAX_DOWNLOAD_BYTES (0 = unlimited).`;
+  return `File too large (${Math.round(size / 1024 / 1024)}MB > ${Math.round(MAX_FILE_DOWNLOAD_BYTES / 1024 / 1024)}MB limit). Raise or remove it with CONCLAVEHUB_MAX_DOWNLOAD_BYTES (0 = unlimited).`;
 }

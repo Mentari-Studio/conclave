@@ -1,7 +1,7 @@
 /**
  * @fileoverview Validation rules for a `CliEntry`.
  *
- * `~/.conclave/clis.json` is hand-editable and selects the binaries Conclave spawns, so this
+ * `~/.conclavehub/clis.json` is hand-editable and selects the binaries ConclaveHub spawns, so this
  * schema is a security boundary, not a typo-catcher. Two properties carry that weight:
  *
  *  - **Everything is `.strict()`.** An unknown key is a hard error. On a permissive schema a

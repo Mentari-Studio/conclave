@@ -145,8 +145,8 @@ describe('install.sh trust boundary', () => {
     for (const needle of [
       'cli_catalog_refresh',
       'cli_catalog_default_url',
-      'CONCLAVE_CLI_CATALOGUE_URL',
-      'CONCLAVE_REFRESH_CLI_CATALOGUE',
+      'CONCLAVEHUB_CLI_CATALOGUE_URL',
+      'CONCLAVEHUB_REFRESH_CLI_CATALOGUE',
       'CLI_INSTALL_CMD_DISPLAY',
     ]) {
       expect(SOURCE.includes(needle), `${needle} should not exist — the catalogue refresh was dropped`).toBe(false);
@@ -180,9 +180,9 @@ describe('install.sh runtime safety', () => {
     // The bash 3.2 CI step sources this file to exercise detect_all_clis. Without the guard
     // the dispatch `case` at the tail would run a real install inside the container.
     expect(SOURCE).toMatch(
-      /if \[\[ -n "\$\{CONCLAVE_INSTALL_SH_LIB:-\}" \]\]; then return 0 2>\/dev\/null \|\| exit 0; fi/
+      /if \[\[ -n "\$\{CONCLAVEHUB_INSTALL_SH_LIB:-\}" \]\]; then return 0 2>\/dev\/null \|\| exit 0; fi/
     );
-    const guardAt = SOURCE.indexOf('CONCLAVE_INSTALL_SH_LIB');
+    const guardAt = SOURCE.indexOf('CONCLAVEHUB_INSTALL_SH_LIB');
     const dispatchAt = SOURCE.indexOf('case "$SUBCOMMAND" in');
     expect(dispatchAt, 'the dispatch case must exist').toBeGreaterThan(-1);
     expect(guardAt, 'the sourcing guard must precede the dispatch case').toBeLessThan(dispatchAt);
@@ -215,8 +215,8 @@ describe('install.sh DeepSeek identity probe', () => {
 });
 
 describe('install.sh owns the build and the start', () => {
-  it('runs npm install with CONCLAVE_NO_AUTOSTART=1', () => {
-    // scripts/postinstall.js builds dist/ and starts a detached `conclave web` on its
+  it('runs npm install with CONCLAVEHUB_NO_AUTOSTART=1', () => {
+    // scripts/postinstall.js builds dist/ and starts a detached `conclavehub web` on its
     // own unless told not to. Under the installer that orphan made the service
     // crash-loop on EADDRINUSE while the done screen reported "running" off the
     // orphan (fresh Ubuntu 24 sandbox, 2026-09-20). Every npm install here must
@@ -228,7 +228,9 @@ describe('install.sh owns the build and the start', () => {
     );
     expect(installs.length, 'expected the one npm install call').toBeGreaterThan(0);
     for (const line of installs) {
-      expect(line, `npm install without CONCLAVE_NO_AUTOSTART=1:\n  ${line}`).toContain('CONCLAVE_NO_AUTOSTART=1');
+      expect(line, `npm install without CONCLAVEHUB_NO_AUTOSTART=1:\n  ${line}`).toContain(
+        'CONCLAVEHUB_NO_AUTOSTART=1'
+      );
     }
   });
 });
@@ -281,7 +283,7 @@ describe('install.sh Tailscale safety rules', () => {
       'choose_launch_mode',
       'install_or_update_repo',
       'npm_install_deps',
-      'run_step "Building Conclave"',
+      'run_step "Building ConclaveHub"',
       'tailscale_apply',
       'print_done_screen',
     ];
@@ -320,10 +322,10 @@ describe('install.sh AI CLI install menu', () => {
   // nothing so the menu appears, and read_reply scripted.
   const DRIVER = `
     set -euo pipefail
-    export CONCLAVE_INSTALL_SH_LIB=1
+    export CONCLAVEHUB_INSTALL_SH_LIB=1
     . "$1"
-    k=0; while [[ $k -lt \${#CLI_ALL_BINS[@]} ]]; do CLI_ALL_BINS[$k]="conclave-test-no-such-bin-$k"; k=$((k + 1)); done
-    k=0; while [[ $k -lt \${#CLI_ALL_PATHS[@]} ]]; do CLI_ALL_PATHS[$k]="/nonexistent/conclave-test/$k"; k=$((k + 1)); done
+    k=0; while [[ $k -lt \${#CLI_ALL_BINS[@]} ]]; do CLI_ALL_BINS[$k]="conclavehub-test-no-such-bin-$k"; k=$((k + 1)); done
+    k=0; while [[ $k -lt \${#CLI_ALL_PATHS[@]} ]]; do CLI_ALL_PATHS[$k]="/nonexistent/conclavehub-test/$k"; k=$((k + 1)); done
     if [[ -n "\${MENU_INSTALL_CMD:-}" ]]; then
       k=0; while [[ $k -lt \${#CLI_INSTALL_CMD_TRUSTED[@]} ]]; do CLI_INSTALL_CMD_TRUSTED[$k]="$MENU_INSTALL_CMD"; k=$((k + 1)); done
     fi
@@ -380,13 +382,13 @@ describe('install.sh --ai-cli answers the menu up front', () => {
   // ran, and no tty, which is what the app's child process has.
   const DRIVER = `
     set -euo pipefail
-    export CONCLAVE_INSTALL_SH_LIB=1
+    export CONCLAVEHUB_INSTALL_SH_LIB=1
     . "$1"
     set +e
     parse_flags "\${@:2}" || exit 9
     set -e
-    k=0; while [[ $k -lt \${#CLI_ALL_BINS[@]} ]]; do CLI_ALL_BINS[$k]="conclave-test-no-such-bin-$k"; k=$((k + 1)); done
-    k=0; while [[ $k -lt \${#CLI_ALL_PATHS[@]} ]]; do CLI_ALL_PATHS[$k]="/nonexistent/conclave-test/$k"; k=$((k + 1)); done
+    k=0; while [[ $k -lt \${#CLI_ALL_BINS[@]} ]]; do CLI_ALL_BINS[$k]="conclavehub-test-no-such-bin-$k"; k=$((k + 1)); done
+    k=0; while [[ $k -lt \${#CLI_ALL_PATHS[@]} ]]; do CLI_ALL_PATHS[$k]="/nonexistent/conclavehub-test/$k"; k=$((k + 1)); done
     k=0; while [[ $k -lt \${#CLI_INSTALL_CMD_TRUSTED[@]} ]]; do
       if [[ -n "\${CLI_INSTALL_CMD_TRUSTED[$k]}" ]]; then
         if [[ "\${KEEP_BREW:-}" == "1" && "\${CLI_INSTALL_CMD_TRUSTED[$k]}" == brew\\ * ]]; then :; else
@@ -416,7 +418,7 @@ describe('install.sh --ai-cli answers the menu up front', () => {
     return { status: result.status, stdout, stderr: result.stderr ?? '', ran };
   }
 
-  it('none installs nothing and carries on, even with CONCLAVE_NONINTERACTIVE', () => {
+  it('none installs nothing and carries on, even with CONCLAVEHUB_NONINTERACTIVE', () => {
     const run = drive(['--ai-cli', 'none'], { FORCE_NONINTERACTIVE: '1' });
     expect(run.stdout, run.stderr).toContain('REACHED THE STEP AFTER THE MENU');
     expect(run.ran).toEqual([]);
@@ -431,8 +433,8 @@ describe('install.sh --ai-cli answers the menu up front', () => {
     expect(run.stderr).toContain('The selected AI CLI failed to install');
   });
 
-  it('takes the same answer from CONCLAVE_AI_CLI', () => {
-    expect(drive([], { CONCLAVE_AI_CLI: 'gemini' }).ran).toEqual(['gemini']);
+  it('takes the same answer from CONCLAVEHUB_AI_CLI', () => {
+    expect(drive([], { CONCLAVEHUB_AI_CLI: 'gemini' }).ran).toEqual(['gemini']);
   });
 
   it('a CLI this host cannot install warns and carries on, never installing another', () => {
@@ -470,7 +472,7 @@ describe('install.sh --ai-cli answers the menu up front', () => {
 
 describe('install.sh preflight', () => {
   function preflight(args: string[], env: Record<string, string> = {}) {
-    const home = mkdtempSync(join(tmpdir(), 'conclave-preflight-'));
+    const home = mkdtempSync(join(tmpdir(), 'conclavehub-preflight-'));
     try {
       const result = spawnSync('bash', [INSTALL_SH, 'preflight', ...args], {
         encoding: 'utf-8',
@@ -515,7 +517,7 @@ describe('install.sh preflight', () => {
   });
 
   it('writes nothing into the home folder', () => {
-    const home = mkdtempSync(join(tmpdir(), 'conclave-preflight-'));
+    const home = mkdtempSync(join(tmpdir(), 'conclavehub-preflight-'));
     try {
       const result = spawnSync('bash', [INSTALL_SH, 'preflight', '--no-admin'], {
         encoding: 'utf-8',
@@ -531,7 +533,7 @@ describe('install.sh preflight', () => {
 
   it('json_string survives what a path or a message can hold', () => {
     const driver = `
-      export CONCLAVE_INSTALL_SH_LIB=1
+      export CONCLAVEHUB_INSTALL_SH_LIB=1
       . "$1"
       set +e
       json_string "$2"
@@ -548,24 +550,24 @@ describe('install.sh agent, one AI CLI and nothing else', () => {
   // behind (on PATH, in the run's own folder), FOUND is a CLI already here.
   const DRIVER = `
     set -euo pipefail
-    export CONCLAVE_INSTALL_SH_LIB=1
+    export CONCLAVEHUB_INSTALL_SH_LIB=1
     . "$1"
     set +e
     parse_flags "\${@:2}" || exit 9
     set -e
     bin=$(mktemp -d); trap 'rm -rf "$bin"' EXIT; export PATH="$bin:$PATH"
-    k=0; while [[ $k -lt \${#CLI_ALL_BINS[@]} ]]; do CLI_ALL_BINS[$k]="conclave-test-no-such-bin-$k"; k=$((k + 1)); done
-    k=0; while [[ $k -lt \${#CLI_ALL_PATHS[@]} ]]; do CLI_ALL_PATHS[$k]="/nonexistent/conclave-test/$k"; k=$((k + 1)); done
+    k=0; while [[ $k -lt \${#CLI_ALL_BINS[@]} ]]; do CLI_ALL_BINS[$k]="conclavehub-test-no-such-bin-$k"; k=$((k + 1)); done
+    k=0; while [[ $k -lt \${#CLI_ALL_PATHS[@]} ]]; do CLI_ALL_PATHS[$k]="/nonexistent/conclavehub-test/$k"; k=$((k + 1)); done
     k=0; while [[ $k -lt \${#CLI_INSTALL_CMD_TRUSTED[@]} ]]; do
       if [[ "\${KEEP_COMMANDS:-}" != "1" && -n "\${CLI_INSTALL_CMD_TRUSTED[$k]}" ]]; then
-        CLI_INSTALL_CMD_TRUSTED[$k]="echo RAN=\${CLI_IDS[$k]}; if [[ \${CLI_IDS[$k]} == \\"\${LEAVES:-}\\" ]]; then printf '#!/bin/sh\\n' > $bin/conclave-test-left-$k; chmod +x $bin/conclave-test-left-$k; fi"
+        CLI_INSTALL_CMD_TRUSTED[$k]="echo RAN=\${CLI_IDS[$k]}; if [[ \${CLI_IDS[$k]} == \\"\${LEAVES:-}\\" ]]; then printf '#!/bin/sh\\n' > $bin/conclavehub-test-left-$k; chmod +x $bin/conclavehub-test-left-$k; fi"
       fi
       if [[ "\${CLI_IDS[$k]}" == "\${FOUND:-}" ]]; then
-        printf '#!/bin/sh\n' > "$bin/conclave-test-found"; chmod +x "$bin/conclave-test-found"
-        off=\${CLI_BIN_OFF[$k]}; CLI_ALL_BINS[$off]=conclave-test-found
+        printf '#!/bin/sh\n' > "$bin/conclavehub-test-found"; chmod +x "$bin/conclavehub-test-found"
+        off=\${CLI_BIN_OFF[$k]}; CLI_ALL_BINS[$off]=conclavehub-test-found
       fi
       if [[ "\${CLI_IDS[$k]}" == "\${LEAVES:-}" ]]; then
-        off=\${CLI_BIN_OFF[$k]}; CLI_ALL_BINS[$off]=conclave-test-left-$k
+        off=\${CLI_BIN_OFF[$k]}; CLI_ALL_BINS[$off]=conclavehub-test-left-$k
       fi
       k=$((k + 1))
     done
@@ -579,7 +581,7 @@ describe('install.sh agent, one AI CLI and nothing else', () => {
     const result = spawnSync('bash', ['-c', DRIVER, 'bash', INSTALL_SH, ...args], {
       encoding: 'utf-8',
       timeout: 30_000,
-      env: { ...process.env, CONCLAVE_PROGRESS: '', ...env },
+      env: { ...process.env, CONCLAVEHUB_PROGRESS: '', ...env },
     });
     const stdout = result.stdout ?? '';
     const stderr = result.stderr ?? '';
@@ -588,11 +590,11 @@ describe('install.sh agent, one AI CLI and nothing else', () => {
 
   /** The same, in a home folder of its own, reporting whether the marker was written. */
   function agentInHome(args: string[], env: Record<string, string> = {}) {
-    const home = mkdtempSync(join(tmpdir(), 'conclave-agent-marker-'));
+    const home = mkdtempSync(join(tmpdir(), 'conclavehub-agent-marker-'));
     try {
-      mkdirSync(join(home, '.conclave'));
+      mkdirSync(join(home, '.conclavehub'));
       const run = agent(args, { HOME: home, ...env });
-      return { ...run, marked: existsSync(join(home, '.conclave', CLI_INSTALLED_MARKER)) };
+      return { ...run, marked: existsSync(join(home, '.conclavehub', CLI_INSTALLED_MARKER)) };
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
@@ -605,8 +607,8 @@ describe('install.sh agent, one AI CLI and nothing else', () => {
     expect(agentInHome(['--ai-cli', 'codex', '--no-admin'], { FOUND: 'codex' }).marked).toBe(true);
   });
 
-  it('a home folder with no Conclave in it is no failure', () => {
-    const home = mkdtempSync(join(tmpdir(), 'conclave-agent-marker-'));
+  it('a home folder with no ConclaveHub in it is no failure', () => {
+    const home = mkdtempSync(join(tmpdir(), 'conclavehub-agent-marker-'));
     try {
       const run = agent(['--ai-cli', 'codex', '--no-admin'], { HOME: home, LEAVES: 'codex' });
       expect(run.status, run.stderr).toBe(0);
@@ -617,23 +619,23 @@ describe('install.sh agent, one AI CLI and nothing else', () => {
   });
 
   it('writes the file the server reads', () => {
-    expect(SOURCE).toContain(`"$HOME/.conclave/${CLI_INSTALLED_MARKER}"`);
+    expect(SOURCE).toContain(`"$HOME/.conclavehub/${CLI_INSTALLED_MARKER}"`);
   });
 
   it('installs the one it was told to, and says done', () => {
     const run = agent(['--no-admin', '--progress', '--ai-cli', 'codex'], { LEAVES: 'codex' });
     expect(run.status, run.stderr).toBe(0);
     expect(run.ran).toEqual(['codex']);
-    expect(run.stderr).toContain('@@conclave phase agent');
-    expect(run.stderr).toContain('@@conclave phase done');
+    expect(run.stderr).toContain('@@conclavehub phase agent');
+    expect(run.stderr).toContain('@@conclavehub phase done');
   });
 
   it('never says done when that agent did not land, even with another one here', () => {
     const run = agent(['--no-admin', '--progress', '--ai-cli', 'codex'], { FOUND: 'copilot' });
     expect(run.ran).toEqual(['codex']);
     expect(run.status).toBe(1);
-    expect(run.stderr).toContain('@@conclave error Codex did not install.');
-    expect(run.stderr).not.toContain('@@conclave phase done');
+    expect(run.stderr).toContain('@@conclavehub error Codex did not install.');
+    expect(run.stderr).not.toContain('@@conclavehub phase done');
     expect(run.stdout).not.toContain('REACHED THE END');
   });
 
@@ -641,16 +643,16 @@ describe('install.sh agent, one AI CLI and nothing else', () => {
     const run = agent(['--no-admin', '--progress', '--ai-cli', 'codex']);
     expect(run.ran).toEqual(['codex']);
     expect(run.status).toBe(1);
-    expect(run.stderr).toContain('@@conclave error Codex did not install.');
+    expect(run.stderr).toContain('@@conclavehub error Codex did not install.');
     expect(run.stderr).not.toContain('re-run the installer');
-    expect(run.stderr).not.toContain('@@conclave phase done');
+    expect(run.stderr).not.toContain('@@conclavehub phase done');
   });
 
   it('installs nothing for an agent that is here already, and that is a success', () => {
     const run = agent(['--no-admin', '--progress', '--ai-cli', 'codex'], { FOUND: 'codex' });
     expect(run.status, run.stderr).toBe(0);
     expect(run.ran).toEqual([]);
-    expect(run.stderr).toContain('@@conclave phase done');
+    expect(run.stderr).toContain('@@conclavehub phase done');
   });
 
   it('names what is wrong when npm cannot be found, before running anything', () => {
@@ -658,19 +660,19 @@ describe('install.sh agent, one AI CLI and nothing else', () => {
     expect(run.status).toBe(1);
     expect(run.stderr).toContain('Codex installs with npm, and this run cannot find it');
     expect(run.stderr).toContain('npm install -g @openai/codex');
-    expect(run.stderr).not.toContain('@@conclave phase done');
+    expect(run.stderr).not.toContain('@@conclavehub phase done');
   });
 
   it('refuses an agent it cannot install, and installs no other in its place', () => {
     const run = agent(['--no-admin', '--progress', '--ai-cli', 'deepseek'], { KEEP_COMMANDS: '1' });
     expect(run.status).toBe(1);
     expect(run.stderr).toContain('DeepSeek cannot be installed automatically here');
-    expect(run.stderr).not.toContain('@@conclave phase done');
+    expect(run.stderr).not.toContain('@@conclavehub phase done');
   });
 
   it('it takes the name as a plain word, as a person would type it', () => {
     const driver = `
-      export CONCLAVE_INSTALL_SH_LIB=1
+      export CONCLAVEHUB_INSTALL_SH_LIB=1
       . "$1"
       set +e
       parse_flags "\${@:2}" || exit 9
@@ -691,7 +693,7 @@ describe('install.sh agent, one AI CLI and nothing else', () => {
     expect(agent(['--ai-cli', 'none']).stderr).toContain('Name the AI CLI to install');
   });
 
-  it('leaves Conclave alone: nothing in it touches the service, the source or the build', () => {
+  it('leaves ConclaveHub alone: nothing in it touches the service, the source or the build', () => {
     const body = SOURCE.slice(
       SOURCE.indexOf('\nagent_subcommand() {'),
       SOURCE.indexOf('\n# Offer to install one AI CLI')
@@ -729,7 +731,7 @@ describe('install.sh --progress, the protocol the desktop app reads', () => {
 
   function driveProtocol(env: Record<string, string>) {
     const driver = `
-      export CONCLAVE_INSTALL_SH_LIB=1
+      export CONCLAVEHUB_INSTALL_SH_LIB=1
       . "$1"
       set +e
       progress_phase build
@@ -744,14 +746,14 @@ second"
   }
 
   it('prints protocol lines on stderr, one line each, so a $( ) capture stays clean', () => {
-    const run = driveProtocol({ CONCLAVE_PROGRESS: '1' });
+    const run = driveProtocol({ CONCLAVEHUB_PROGRESS: '1' });
     expect(run.stdout).toBe('');
-    expect(run.stderr).toContain('@@conclave phase build\n');
-    expect(run.stderr).toContain('@@conclave error first second\n');
+    expect(run.stderr).toContain('@@conclavehub phase build\n');
+    expect(run.stderr).toContain('@@conclavehub error first second\n');
   });
 
   it('says nothing of it to a person at a terminal', () => {
-    expect(driveProtocol({ CONCLAVE_PROGRESS: '0' }).stderr).not.toContain('@@conclave');
+    expect(driveProtocol({ CONCLAVEHUB_PROGRESS: '0' }).stderr).not.toContain('@@conclavehub');
   });
 
   it('never prints the password', () => {
@@ -774,10 +776,10 @@ describe('install.sh detect_all_clis and a disabled entry', () => {
   function driveDetect(disableEntry0: boolean) {
     const driver = `
       set -euo pipefail
-      export CONCLAVE_INSTALL_SH_LIB=1
+      export CONCLAVEHUB_INSTALL_SH_LIB=1
       . "$1"
-      k=0; while [[ $k -lt \${#CLI_ALL_BINS[@]} ]]; do CLI_ALL_BINS[$k]="conclave-test-no-such-bin-$k"; k=$((k + 1)); done
-      k=0; while [[ $k -lt \${#CLI_ALL_PATHS[@]} ]]; do CLI_ALL_PATHS[$k]="/nonexistent/conclave-test/$k"; k=$((k + 1)); done
+      k=0; while [[ $k -lt \${#CLI_ALL_BINS[@]} ]]; do CLI_ALL_BINS[$k]="conclavehub-test-no-such-bin-$k"; k=$((k + 1)); done
+      k=0; while [[ $k -lt \${#CLI_ALL_PATHS[@]} ]]; do CLI_ALL_PATHS[$k]="/nonexistent/conclavehub-test/$k"; k=$((k + 1)); done
       # Point entry 0's first declared binary at something that WILL resolve, so a probe that
       # runs at all finds it.
       CLI_ALL_BINS[\${CLI_BIN_OFF[0]}]="bash"
@@ -819,23 +821,23 @@ describe('install.sh review fixes for #460', () => {
     // `--lan --service` on a unit that carried a password used to rewrite it without the
     // password and with the unauthenticated ack; `--tailscale` dropped it the same way.
     const body = fn('choose_network_binding', 'get_tailscale_path() {');
-    expect(body.match(/BIND_PASSWORD="\$\{CONCLAVE_PASSWORD:-\$EXISTING_PASSWORD\}"/g)?.length).toBe(2);
-    expect(body).not.toMatch(/BIND_PASSWORD="\$\{CONCLAVE_PASSWORD:-\}"/);
+    expect(body.match(/BIND_PASSWORD="\$\{CONCLAVEHUB_PASSWORD:-\$EXISTING_PASSWORD\}"/g)?.length).toBe(2);
+    expect(body).not.toMatch(/BIND_PASSWORD="\$\{CONCLAVEHUB_PASSWORD:-\}"/);
     // The presets can only keep what was read, so the read comes first.
-    expect(body.indexOf('read_existing_binding')).toBeLessThan(body.indexOf('CONCLAVE_HOST:-'));
+    expect(body.indexOf('read_existing_binding')).toBeLessThan(body.indexOf('CONCLAVEHUB_HOST:-'));
   });
 
   it('composes the hand-start environment in one place', () => {
-    // "Do not start" under a sub-path or a custom port used to print a bare `conclave web`
+    // "Do not start" under a sub-path or a custom port used to print a bare `conclavehub web`
     // under URLs that carried both.
     const hint = fn('start_command_hint', 'export_bind_env() {');
     const exported = fn('export_bind_env', '# A QR code of the URL');
     for (const key of [
-      'CONCLAVE_HOST',
-      'CONCLAVE_PASSWORD',
-      'CONCLAVE_ALLOW_UNAUTHENTICATED_NETWORK',
-      'CONCLAVE_BASE_URL',
-      'CONCLAVE_PORT',
+      'CONCLAVEHUB_HOST',
+      'CONCLAVEHUB_PASSWORD',
+      'CONCLAVEHUB_ALLOW_UNAUTHENTICATED_NETWORK',
+      'CONCLAVEHUB_BASE_URL',
+      'CONCLAVEHUB_PORT',
     ]) {
       expect(hint, `${key} missing from start_command_hint`).toContain(key);
       expect(exported, `${key} missing from export_bind_env`).toContain(key);
@@ -843,7 +845,7 @@ describe('install.sh review fixes for #460', () => {
     const done = fn('print_done_screen', '\nupdate() {');
     expect(done).toContain('$(start_command_hint)');
     expect(done).toContain('$(start_command_hint) --multiuser');
-    expect(done).not.toMatch(/CONCLAVE_HOST=0\.0\.0\.0 conclave web/);
+    expect(done).not.toMatch(/CONCLAVEHUB_HOST=0\.0\.0\.0 conclavehub web/);
   });
 
   it('flips RECONFIGURE for --password and --port', () => {
@@ -900,21 +902,21 @@ describe('install.sh review fixes for #460', () => {
   it('drives the kept password and the start line in a real bash', () => {
     const DRIVER = `
       set -euo pipefail
-      export CONCLAVE_INSTALL_SH_LIB=1
+      export CONCLAVEHUB_INSTALL_SH_LIB=1
       . "$1"
       read_existing_binding() { EXISTING_FOUND=1; EXISTING_HOST=0.0.0.0; EXISTING_PASSWORD=s3cret; EXISTING_ACK=0; EXISTING_BASE_URL=""; }
       tailscale_prepare() { return 0; }
       parse_flags $DRIVE_FLAGS
       choose_network_binding >/dev/null 2>&1
       echo "host=$BIND_HOST pw=$BIND_PASSWORD ack=$BIND_ACK"
-      BIND_HOST=0.0.0.0; BIND_PASSWORD=x; BIND_ACK=0; BIND_BASE_URL=/conclave; CONCLAVE_PORT=4000
+      BIND_HOST=0.0.0.0; BIND_PASSWORD=x; BIND_ACK=0; BIND_BASE_URL=/conclavehub; CONCLAVEHUB_PORT=4000
       echo "hint=$(start_command_hint)"
-      BIND_HOST=127.0.0.1; BIND_PASSWORD=""; BIND_BASE_URL=""; CONCLAVE_PORT=""
+      BIND_HOST=127.0.0.1; BIND_PASSWORD=""; BIND_BASE_URL=""; CONCLAVEHUB_PORT=""
       echo "bare=$(start_command_hint)"
     `;
     const drive = (flags: string) => {
       const env = { ...process.env, DRIVE_FLAGS: flags };
-      delete env.CONCLAVE_PASSWORD;
+      delete env.CONCLAVEHUB_PASSWORD;
       const result = spawnSync('bash', ['-c', DRIVER, 'bash', INSTALL_SH], { encoding: 'utf-8', timeout: 30_000, env });
       expect(result.status, result.stderr).toBe(0);
       return result.stdout;
@@ -922,19 +924,19 @@ describe('install.sh review fixes for #460', () => {
     const lan = drive('--lan');
     expect(lan).toContain('host=0.0.0.0 pw=s3cret ack=0');
     expect(lan).toContain(
-      "hint=CONCLAVE_HOST=0.0.0.0 CONCLAVE_PASSWORD='<your-password>' CONCLAVE_BASE_URL=/conclave CONCLAVE_PORT=4000 conclave web"
+      "hint=CONCLAVEHUB_HOST=0.0.0.0 CONCLAVEHUB_PASSWORD='<your-password>' CONCLAVEHUB_BASE_URL=/conclavehub CONCLAVEHUB_PORT=4000 conclavehub web"
     );
-    expect(lan).toContain('bare=conclave web');
+    expect(lan).toContain('bare=conclavehub web');
     expect(drive('--tailscale')).toContain('host=127.0.0.1 pw=s3cret ack=0');
   });
 });
 
 describe('install.sh multi-user guidance and reconfiguration', () => {
-  const unit = '.config/systemd/user/conclave-web.service';
-  const agent = 'Library/LaunchAgents/com.conclave.web.plist';
+  const unit = '.config/systemd/user/conclavehub-web.service';
+  const agent = 'Library/LaunchAgents/com.conclavehub.web.plist';
 
   function drive(script: string, existing?: { path: string; content: string }) {
-    const home = mkdtempSync(join(tmpdir(), 'conclave-multiuser-service-'));
+    const home = mkdtempSync(join(tmpdir(), 'conclavehub-multiuser-service-'));
     try {
       if (existing) {
         const path = join(home, existing.path);
@@ -944,19 +946,19 @@ describe('install.sh multi-user guidance and reconfiguration', () => {
       const env = {
         ...process.env,
         HOME: home,
-        CONCLAVE_INSTALL_DIR: join(home, 'app'),
-        CONCLAVE_NONINTERACTIVE: '1',
-        CONCLAVE_INSTALL_SH_LIB: '1',
+        CONCLAVEHUB_INSTALL_DIR: join(home, 'app'),
+        CONCLAVEHUB_NONINTERACTIVE: '1',
+        CONCLAVEHUB_INSTALL_SH_LIB: '1',
       };
       const driver = `
         . "$1"
-        unset CONCLAVE_HOST CONCLAVE_PORT CONCLAVE_PASSWORD CONCLAVE_TAILSCALE
+        unset CONCLAVEHUB_HOST CONCLAVEHUB_PORT CONCLAVEHUB_PASSWORD CONCLAVEHUB_TAILSCALE
         systemctl() { return 0; }
         loginctl() { return 0; }
         launchctl() { return 0; }
         sleep() { :; }
         verify_systemd_active() { return 0; }
-        conclave_answers_locally() { return 1; }
+        conclavehub_answers_locally() { return 1; }
         detect_tailscale_serve_url() { return 1; }
         detect_lan_ip() { echo 192.0.2.1; }
         print_qr() { :; }
@@ -978,27 +980,27 @@ describe('install.sh multi-user guidance and reconfiguration', () => {
 
   it('prints a binding-aware manual command after the aligned first-admin step', () => {
     const output = drive(`
-      BIND_HOST=0.0.0.0; BIND_PASSWORD=x; BIND_BASE_URL=/conclave; CONCLAVE_PORT=4000
+      BIND_HOST=0.0.0.0; BIND_PASSWORD=x; BIND_BASE_URL=/conclavehub; CONCLAVEHUB_PORT=4000
       print_done_screen 3 true
     `);
-    expect(output).toMatch(/    Users     .*conclave users add <name> --admin/);
+    expect(output).toMatch(/    Users     .*conclavehub users add <name> --admin/);
     expect(output).toContain(
-      "CONCLAVE_HOST=0.0.0.0 CONCLAVE_PASSWORD='<your-password>' CONCLAVE_BASE_URL=/conclave CONCLAVE_PORT=4000 conclave web --multiuser"
+      "CONCLAVEHUB_HOST=0.0.0.0 CONCLAVEHUB_PASSWORD='<your-password>' CONCLAVEHUB_BASE_URL=/conclavehub CONCLAVEHUB_PORT=4000 conclavehub web --multiuser"
     );
-    expect(output.indexOf('conclave users add')).toBeLessThan(output.indexOf('conclave web --multiuser'));
+    expect(output.indexOf('conclavehub users add')).toBeLessThan(output.indexOf('conclavehub web --multiuser'));
     expect(output).not.toMatch(/stop the running server|daemon-reload|launchctl (load|unload)/i);
   });
 
   it('prints the exact systemd edit and daemon reload', () => {
     const output = drive('read_existing_binding; print_done_screen "" ""', { path: unit, content: '[Service]\n' });
-    expect(output).toContain('~/.config/systemd/user/conclave-web.service');
-    expect(output).toContain('Environment=CONCLAVE_MULTIUSER=1');
+    expect(output).toContain('~/.config/systemd/user/conclavehub-web.service');
+    expect(output).toContain('Environment=CONCLAVEHUB_MULTIUSER=1');
     expect(output).toContain('[Service]');
-    expect(output).toContain('systemctl --user daemon-reload && systemctl --user restart conclave-web');
+    expect(output).toContain('systemctl --user daemon-reload && systemctl --user restart conclavehub-web');
     expect(output).not.toContain('EnvironmentVariables');
     // Next to a working service the manual start line would start a second server on the
     // same data dir and tmux socket, so it is not printed there.
-    expect(output).not.toContain('conclave web --multiuser');
+    expect(output).not.toContain('conclavehub web --multiuser');
   });
 
   it('keeps the manual start line when the service setup failed', () => {
@@ -1007,45 +1009,45 @@ describe('install.sh multi-user guidance and reconfiguration', () => {
       content: '[Service]\n',
     });
     expect(output).toContain('The service was set up but is not running yet');
-    expect(output).toContain('conclave web --multiuser');
-    expect(output).toContain('Environment=CONCLAVE_MULTIUSER=1');
+    expect(output).toContain('conclavehub web --multiuser');
+    expect(output).toContain('Environment=CONCLAVEHUB_MULTIUSER=1');
   });
 
   it('prints the exact LaunchAgent edit and unload/load sequence', () => {
     const output = drive('read_existing_binding; print_done_screen "" ""', { path: agent, content: '<plist/>\n' });
     const guidance = output.split('    Users     ')[1] ?? '';
     expect(guidance).toContain('EnvironmentVariables');
-    expect(guidance).toContain('<key>CONCLAVE_MULTIUSER</key><string>1</string>');
-    const unload = 'launchctl unload ~/Library/LaunchAgents/com.conclave.web.plist';
-    const load = 'launchctl load ~/Library/LaunchAgents/com.conclave.web.plist';
+    expect(guidance).toContain('<key>CONCLAVEHUB_MULTIUSER</key><string>1</string>');
+    const unload = 'launchctl unload ~/Library/LaunchAgents/com.conclavehub.web.plist';
+    const load = 'launchctl load ~/Library/LaunchAgents/com.conclavehub.web.plist';
     expect(guidance.indexOf(unload)).toBeGreaterThan(-1);
     expect(guidance.indexOf(load)).toBeGreaterThan(guidance.indexOf(unload));
     expect(guidance).not.toContain('daemon-reload');
-    expect(output).not.toContain('conclave web --multiuser');
+    expect(output).not.toContain('conclavehub web --multiuser');
   });
 
   it.each([
-    ['systemd', unit, 'Environment=CONCLAVE_MULTIUSER=1', true],
-    ['systemd', unit, 'Environment="CONCLAVE_MULTIUSER=true"', true],
-    ['systemd', unit, '  Environment = CONCLAVE_MULTIUSER=1   ', true],
-    ['systemd', unit, 'Environment="NOTE=two words" CONCLAVE_MULTIUSER=1 NODE_ENV=production', true],
-    ['systemd', unit, "Environment='CONCLAVE_MULTIUSER=1' NODE_ENV=production", true],
+    ['systemd', unit, 'Environment=CONCLAVEHUB_MULTIUSER=1', true],
+    ['systemd', unit, 'Environment="CONCLAVEHUB_MULTIUSER=true"', true],
+    ['systemd', unit, '  Environment = CONCLAVEHUB_MULTIUSER=1   ', true],
+    ['systemd', unit, 'Environment="NOTE=two words" CONCLAVEHUB_MULTIUSER=1 NODE_ENV=production', true],
+    ['systemd', unit, "Environment='CONCLAVEHUB_MULTIUSER=1' NODE_ENV=production", true],
     // systemd unquotes anywhere in a word, so a hand-quoted VALUE is the same setting.
-    ['systemd', unit, 'Environment=CONCLAVE_MULTIUSER="1"', true],
-    ['systemd', unit, "Environment=CONCLAVE_MULTIUSER='true'", true],
-    ['systemd', unit, 'Environment=CONCLAVE_MULTIUSER=1 CONCLAVE_MULTIUSER=0', false],
-    ['systemd', unit, 'Environment=CONCLAVE_MULTIUSER=1\nEnvironment=CONCLAVE_MULTIUSER=false', false],
-    ['systemd', unit, 'Environment=CONCLAVE_MULTIUSER=1\nEnvironment=', false],
-    ['systemd', unit, 'Environment="NOTE=some text CONCLAVE_MULTIUSER=1 more text"', false],
-    ['systemd', unit, 'Environment=CONCLAVE_MULTIUSER=0', false],
+    ['systemd', unit, 'Environment=CONCLAVEHUB_MULTIUSER="1"', true],
+    ['systemd', unit, "Environment=CONCLAVEHUB_MULTIUSER='true'", true],
+    ['systemd', unit, 'Environment=CONCLAVEHUB_MULTIUSER=1 CONCLAVEHUB_MULTIUSER=0', false],
+    ['systemd', unit, 'Environment=CONCLAVEHUB_MULTIUSER=1\nEnvironment=CONCLAVEHUB_MULTIUSER=false', false],
+    ['systemd', unit, 'Environment=CONCLAVEHUB_MULTIUSER=1\nEnvironment=', false],
+    ['systemd', unit, 'Environment="NOTE=some text CONCLAVEHUB_MULTIUSER=1 more text"', false],
+    ['systemd', unit, 'Environment=CONCLAVEHUB_MULTIUSER=0', false],
     ['systemd', unit, '', false],
-    ['launchd', agent, '<key>CONCLAVE_MULTIUSER</key><string>1</string>', true],
-    ['launchd', agent, '<key>CONCLAVE_MULTIUSER</key>\n<string>true</string>', true],
-    ['launchd', agent, '<key>CONCLAVE_MULTIUSER</key>\n  \n<string>1</string>', true],
-    ['launchd', agent, '<key>CONCLAVE_MULTIUSER</key>\n<string>0</string>', false],
+    ['launchd', agent, '<key>CONCLAVEHUB_MULTIUSER</key><string>1</string>', true],
+    ['launchd', agent, '<key>CONCLAVEHUB_MULTIUSER</key>\n<string>true</string>', true],
+    ['launchd', agent, '<key>CONCLAVEHUB_MULTIUSER</key>\n  \n<string>1</string>', true],
+    ['launchd', agent, '<key>CONCLAVEHUB_MULTIUSER</key>\n<string>0</string>', false],
     ['launchd', agent, '', false],
   ])('reconfigures %s with existing setting %s %s (enabled %s)', (supervisor, path, setting, enabled) => {
-    if (supervisor === 'launchd' && existsSync('/Library/LaunchDaemons/com.conclave.web.plist')) return;
+    if (supervisor === 'launchd' && existsSync('/Library/LaunchDaemons/com.conclavehub.web.plist')) return;
     const setup = supervisor === 'systemd' ? 'setup_systemd_service' : 'setup_launchd_service';
     const output = drive(
       `
@@ -1055,17 +1057,19 @@ describe('install.sh multi-user guidance and reconfiguration', () => {
         read_existing_binding
         print_done_screen "" ""
         echo 'SERVICE FILE'
-        sed -n '/CONCLAVE_MULTIUSER/{p;n;p;}' "$HOME/${path}"
+        sed -n '/CONCLAVEHUB_MULTIUSER/{p;n;p;}' "$HOME/${path}"
       `,
       { path, content: setting + '\n' }
     );
     expect(output).toContain('http://localhost:4000');
     const service = output.split('SERVICE FILE\n')[1];
     if (enabled) {
-      expect(output).not.toContain('conclave users add');
-      expect(service).toMatch(/Environment=CONCLAVE_MULTIUSER=1|<key>CONCLAVE_MULTIUSER<\/key>\s*<string>1<\/string>/);
+      expect(output).not.toContain('conclavehub users add');
+      expect(service).toMatch(
+        /Environment=CONCLAVEHUB_MULTIUSER=1|<key>CONCLAVEHUB_MULTIUSER<\/key>\s*<string>1<\/string>/
+      );
     } else {
-      expect(output).toContain('conclave users add');
+      expect(output).toContain('conclavehub users add');
       expect(service).toBe('');
     }
   });
@@ -1082,20 +1086,20 @@ describe('install.sh multi-user guidance and reconfiguration', () => {
         path: unit,
         content: [
           '[Service]',
-          'Environment=CONCLAVE_HOST=0.0.0.0 CONCLAVE_MULTIUSER=1 "CONCLAVE_PASSWORD=test password"',
-          'Environment=CONCLAVE_MULTIUSER=0',
+          'Environment=CONCLAVEHUB_HOST=0.0.0.0 CONCLAVEHUB_MULTIUSER=1 "CONCLAVEHUB_PASSWORD=test password"',
+          'Environment=CONCLAVEHUB_MULTIUSER=0',
         ].join('\n'),
       }
     );
-    expect(output).toMatch(/^Environment=CONCLAVE_HOST=0\.0\.0\.0$/m);
-    expect(output).toContain('Environment="CONCLAVE_PASSWORD=test password"');
-    expect(output).not.toContain('CONCLAVE_MULTIUSER');
+    expect(output).toMatch(/^Environment=CONCLAVEHUB_HOST=0\.0\.0\.0$/m);
+    expect(output).toContain('Environment="CONCLAVEHUB_PASSWORD=test password"');
+    expect(output).not.toContain('CONCLAVEHUB_MULTIUSER');
   });
 
   it.each([
-    ['Environment=CONCLAVE_PASSWORD="my pass"', 'Environment="CONCLAVE_PASSWORD=my pass"'],
-    ['Environment=CONCLAVE_PASSWORD="hunter2"', 'Environment="CONCLAVE_PASSWORD=hunter2"'],
-    ['Environment="CONCLAVE_PASSWORD=a\\"b\\\\c"', 'Environment="CONCLAVE_PASSWORD=a\\"b\\\\c"'],
+    ['Environment=CONCLAVEHUB_PASSWORD="my pass"', 'Environment="CONCLAVEHUB_PASSWORD=my pass"'],
+    ['Environment=CONCLAVEHUB_PASSWORD="hunter2"', 'Environment="CONCLAVEHUB_PASSWORD=hunter2"'],
+    ['Environment="CONCLAVEHUB_PASSWORD=a\\"b\\\\c"', 'Environment="CONCLAVEHUB_PASSWORD=a\\"b\\\\c"'],
   ])('keeps a hand-written password across a re-run: %s', (written, kept) => {
     const output = drive(
       `
@@ -1104,7 +1108,7 @@ describe('install.sh multi-user guidance and reconfiguration', () => {
         setup_systemd_service >/dev/null
         cat "$HOME/${unit}"
       `,
-      { path: unit, content: ['[Service]', 'Environment=CONCLAVE_HOST=0.0.0.0', written].join('\n') }
+      { path: unit, content: ['[Service]', 'Environment=CONCLAVEHUB_HOST=0.0.0.0', written].join('\n') }
     );
     expect(output.split('\n')).toContain(kept);
   });
@@ -1112,14 +1116,14 @@ describe('install.sh multi-user guidance and reconfiguration', () => {
   it('assigns nothing from a line whose quote never closes', () => {
     const output = drive('read_existing_binding; echo "multi=$EXISTING_MULTIUSER"', {
       path: unit,
-      content: '[Service]\nEnvironment="CONCLAVE_MULTIUSER=1\n',
+      content: '[Service]\nEnvironment="CONCLAVEHUB_MULTIUSER=1\n',
     });
     expect(output).toContain('multi=0');
   });
 });
 
 it('install.sh never contains the unauthenticated tunnel opt-in', () => {
-  expect(SOURCE).not.toContain('CONCLAVE_ALLOW_UNAUTHENTICATED_TUNNEL');
+  expect(SOURCE).not.toContain('CONCLAVEHUB_ALLOW_UNAUTHENTICATED_TUNNEL');
   expect(SOURCE).not.toContain('--allow-unauthenticated-tunnel');
 });
 
@@ -1143,10 +1147,15 @@ describe('install.sh no-admin route', () => {
   /** Run a snippet with install.sh sourced as a library, in a real bash. */
   const drive = (script: string, env: NodeJS.ProcessEnv = {}) => {
     const clean = { ...process.env, ...env };
-    for (const key of ['CONCLAVE_NO_ADMIN', 'CONCLAVE_TARBALL_URL', 'CONCLAVE_REPO_URL', 'CONCLAVE_BRANCH']) {
+    for (const key of [
+      'CONCLAVEHUB_NO_ADMIN',
+      'CONCLAVEHUB_TARBALL_URL',
+      'CONCLAVEHUB_REPO_URL',
+      'CONCLAVEHUB_BRANCH',
+    ]) {
       if (!(key in env)) delete clean[key];
     }
-    const full = `set -euo pipefail\nexport CONCLAVE_INSTALL_SH_LIB=1\n. "$1"\n${script}`;
+    const full = `set -euo pipefail\nexport CONCLAVEHUB_INSTALL_SH_LIB=1\n. "$1"\n${script}`;
     return spawnSync('bash', ['-c', full, 'bash', INSTALL_SH], { encoding: 'utf-8', timeout: 30_000, env: clean });
   };
 
@@ -1324,7 +1333,7 @@ describe('install.sh no-admin route', () => {
   it('refuses a download whose checksum does not match', () => {
     const result = drive(`
       f=$(mktemp); trap 'rm -f "$f"' EXIT
-      printf 'conclave' > "$f"
+      printf 'conclavehub' > "$f"
       good=$(sha256_file "$f")
       echo "len=\${#good}"
       verify_sha256 "$f" "$good" && echo "match=ok"
@@ -1340,15 +1349,21 @@ describe('install.sh no-admin route', () => {
   });
 
   it('installs from an archive without git, then replaces that install beside itself', () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'conclave-archive-install-'));
+    const scratch = mkdtempSync(join(tmpdir(), 'conclavehub-archive-install-'));
     try {
       const make = (version: string) => {
-        const tree = join(scratch, `src-${version}`, `Conclave-${version}`);
+        const tree = join(scratch, `src-${version}`, `ConclaveHub-${version}`);
         mkdirSync(join(tree, 'src'), { recursive: true });
         writeFileSync(join(tree, 'package.json'), `{ "version": "${version}" }\n`);
         writeFileSync(join(tree, 'src', `only-in-${version}.ts`), '');
         const tarball = join(scratch, `${version}.tar.gz`);
-        const tar = spawnSync('tar', ['-czf', tarball, '-C', join(scratch, `src-${version}`), `Conclave-${version}`]);
+        const tar = spawnSync('tar', [
+          '-czf',
+          tarball,
+          '-C',
+          join(scratch, `src-${version}`),
+          `ConclaveHub-${version}`,
+        ]);
         expect(tar.status, String(tar.stderr)).toBe(0);
         return tarball;
       };
@@ -1366,7 +1381,7 @@ describe('install.sh no-admin route', () => {
         echo "after=$(pwd)"
       `;
       const run = (tarball: string) =>
-        drive(script, { CONCLAVE_INSTALL_DIR: app, CONCLAVE_TARBALL_URL: `file://${tarball}`, HOME: scratch });
+        drive(script, { CONCLAVEHUB_INSTALL_DIR: app, CONCLAVEHUB_TARBALL_URL: `file://${tarball}`, HOME: scratch });
 
       // First install: straight into the install directory, marked as an archive install.
       const fresh = run(first);
@@ -1391,8 +1406,8 @@ describe('install.sh no-admin route', () => {
 
       // A trailing slash on the setting must not put the staging folder inside the install.
       const slashed = drive(script, {
-        CONCLAVE_INSTALL_DIR: `${app}/`,
-        CONCLAVE_TARBALL_URL: `file://${first}`,
+        CONCLAVEHUB_INSTALL_DIR: `${app}/`,
+        CONCLAVEHUB_TARBALL_URL: `file://${first}`,
         HOME: scratch,
       });
       expect(slashed.status, slashed.stderr).toBe(0);
@@ -1406,12 +1421,12 @@ describe('install.sh no-admin route', () => {
       mkdirSync(foreign);
       writeFileSync(join(foreign, 'notes.txt'), 'mine');
       const refused = drive(script, {
-        CONCLAVE_INSTALL_DIR: foreign,
-        CONCLAVE_TARBALL_URL: `file://${first}`,
+        CONCLAVEHUB_INSTALL_DIR: foreign,
+        CONCLAVEHUB_TARBALL_URL: `file://${first}`,
         HOME: scratch,
       });
       expect(refused.status).toBe(1);
-      expect(refused.stderr).toContain('is not a Conclave install');
+      expect(refused.stderr).toContain('is not a ConclaveHub install');
       expect(readFileSync(join(foreign, 'notes.txt'), 'utf-8')).toBe('mine');
     } finally {
       rmSync(scratch, { recursive: true, force: true });
@@ -1436,14 +1451,14 @@ describe('install.sh no-admin route', () => {
 
   it('builds the archive URL from the repository and branch, on GitHub only', () => {
     const url = (env: NodeJS.ProcessEnv) => drive('source_tarball_url || echo REFUSED', env).stdout.trim();
-    expect(url({})).toBe('https://github.com/arkiven4/conclave/archive/master.tar.gz');
-    expect(url({ CONCLAVE_REPO_URL: 'https://github.com/someone/fork.git', CONCLAVE_BRANCH: 'feat/x' })).toBe(
+    expect(url({})).toBe('https://github.com/Mentari-Studio/conclavehub/archive/master.tar.gz');
+    expect(url({ CONCLAVEHUB_REPO_URL: 'https://github.com/someone/fork.git', CONCLAVEHUB_BRANCH: 'feat/x' })).toBe(
       'https://github.com/someone/fork/archive/feat/x.tar.gz'
     );
-    expect(url({ CONCLAVE_REPO_URL: 'https://gitlab.com/someone/fork.git' })).toBe('REFUSED');
-    expect(url({ CONCLAVE_REPO_URL: 'git@github.com:someone/fork.git' })).toBe('REFUSED');
-    expect(url({ CONCLAVE_TARBALL_URL: 'https://mirror.example/conclave.tar.gz' })).toBe(
-      'https://mirror.example/conclave.tar.gz'
+    expect(url({ CONCLAVEHUB_REPO_URL: 'https://gitlab.com/someone/fork.git' })).toBe('REFUSED');
+    expect(url({ CONCLAVEHUB_REPO_URL: 'git@github.com:someone/fork.git' })).toBe('REFUSED');
+    expect(url({ CONCLAVEHUB_TARBALL_URL: 'https://mirror.example/conclavehub.tar.gz' })).toBe(
+      'https://mirror.example/conclavehub.tar.gz'
     );
   });
 
@@ -1483,8 +1498,8 @@ describe('install.sh no-admin route', () => {
     // Node.js in the home folder is outside it, and so is everything `npm install -g` puts
     // beside that Node.js: the AI CLIs, whose launchers start with `#!/usr/bin/env node`.
     // A machine with a real LaunchDaemon makes the function stand down, so skip there.
-    if (existsSync('/Library/LaunchDaemons/com.conclave.web.plist')) return;
-    const home = mkdtempSync(join(tmpdir(), 'conclave-agent-path-'));
+    if (existsSync('/Library/LaunchDaemons/com.conclavehub.web.plist')) return;
+    const home = mkdtempSync(join(tmpdir(), 'conclavehub-agent-path-'));
     const result = drive(
       `
       mkdir -p "$RUNTIME_DIR/node/bin" "$RUNTIME_DIR/bin" "$HOME/.local/bin"
@@ -1496,7 +1511,7 @@ describe('install.sh no-admin route', () => {
       sleep() { :; }
       BIND_HOST=127.0.0.1
       setup_launchd_service >/dev/null 2>&1
-      cat "$HOME/Library/LaunchAgents/com.conclave.web.plist"
+      cat "$HOME/Library/LaunchAgents/com.conclavehub.web.plist"
     `,
       { HOME: home }
     );
@@ -1504,8 +1519,8 @@ describe('install.sh no-admin route', () => {
     expect(result.status, result.stderr).toBe(0);
     const path = /<key>PATH<\/key>\s*<string>([^<]*)<\/string>/.exec(result.stdout)?.[1] ?? '';
     const dirs = path.split(':');
-    expect(dirs).toContain(`${home}/.conclave/runtime/node/bin`);
-    expect(dirs).toContain(`${home}/.conclave/runtime/bin`);
+    expect(dirs).toContain(`${home}/.conclavehub/runtime/node/bin`);
+    expect(dirs).toContain(`${home}/.conclavehub/runtime/bin`);
     expect(dirs).toContain(`${home}/.local/bin`);
     expect(dirs).toContain('/usr/bin');
     expect(new Set(dirs).size, `duplicate PATH entries: ${path}`).toBe(dirs.length);
@@ -1515,7 +1530,7 @@ describe('install.sh no-admin route', () => {
   it('links only into its own runtime, and removes only its own links', () => {
     // ~/.local/bin is the user's folder: a tmux or node they put there is never replaced on
     // install and never deleted on uninstall.
-    const home = mkdtempSync(join(tmpdir(), 'conclave-links-'));
+    const home = mkdtempSync(join(tmpdir(), 'conclavehub-links-'));
     const result = drive(
       `
       mkdir -p "$HOME/.local/bin" "$RUNTIME_DIR/bin"
@@ -1533,7 +1548,7 @@ describe('install.sh no-admin route', () => {
     expect(result.stdout).toContain('foreign=kept');
     expect(result.stdout).toContain('fresh=linked');
     expect(result.stdout).toContain('ours=relinked');
-    expect(result.stdout).toMatch(/tmux=mine node=.*\/\.conclave\/runtime\/bin\/node/);
+    expect(result.stdout).toMatch(/tmux=mine node=.*\/\.conclavehub\/runtime\/bin\/node/);
 
     const body = fn('uninstall', '\nusage() {');
     const rm = body.indexOf('rm -f "$symlink_dir/$runtime_tool"');
@@ -1586,7 +1601,7 @@ describe('install.sh no-admin route', () => {
     expect(detected.stdout).not.toContain('may not use sudo');
     const parts = sections(detected.stdout);
     for (const name of ['blocker', 'declined', 'ensure_sudo', 'operator', 'summary', 'tailscale']) {
-      expect(parts[name], `${name}: ${detected.stdout}`).toContain('CONCLAVE_NO_ADMIN=0');
+      expect(parts[name], `${name}: ${detected.stdout}`).toContain('CONCLAVEHUB_NO_ADMIN=0');
     }
 
     // Asked for, or sudo really tried: there is no way back to name.
@@ -1597,14 +1612,14 @@ describe('install.sh no-admin route', () => {
         ${stops}
       `);
       expect(other.status, other.stderr).toBe(0);
-      expect(other.stdout, reason).not.toContain('CONCLAVE_NO_ADMIN=0');
+      expect(other.stdout, reason).not.toContain('CONCLAVEHUB_NO_ADMIN=0');
     }
   });
 
   it('proves a downloaded tmux and cloudflared in the home folder, not in the temp folder', () => {
     // /tmp is commonly mounted noexec on the shared hosts this route is for. The stand-in
     // below refuses to run from TMPDIR the way such a mount does (126, not a shell error).
-    const home = mkdtempSync(join(tmpdir(), 'conclave-noexec-'));
+    const home = mkdtempSync(join(tmpdir(), 'conclavehub-noexec-'));
     try {
       const noexec = join(home, 'noexec-tmp');
       const fake = join(home, 'fake');
@@ -1636,7 +1651,7 @@ describe('install.sh no-admin route', () => {
       expect(result.status, result.stderr).toBe(0);
       expect(result.stdout).toContain('tmux=installed');
       expect(result.stdout).toContain('cloudflared=installed');
-      expect(existsSync(join(home, '.conclave/runtime/bin/tmux'))).toBe(true);
+      expect(existsSync(join(home, '.conclavehub/runtime/bin/tmux'))).toBe(true);
       expect(existsSync(join(home, '.local/bin/cloudflared'))).toBe(true);
       // Nothing left beside them: the listings hold the final names and nothing else.
       const [runtime, local, bin] = result.stdout.trim().split('\n').slice(-3);
@@ -1668,9 +1683,9 @@ describe('install.sh no-admin route', () => {
     expect(result.stdout.match(/--operator=\S/g)?.length).toBe(2);
   });
 
-  it('drops a trailing slash from CONCLAVE_INSTALL_DIR', () => {
+  it('drops a trailing slash from CONCLAVEHUB_INSTALL_DIR', () => {
     // "$INSTALL_DIR.new" must sit beside the install, and app/.new sits inside it.
-    const dir = (value: string) => drive('echo "$INSTALL_DIR"', { CONCLAVE_INSTALL_DIR: value }).stdout.trim();
+    const dir = (value: string) => drive('echo "$INSTALL_DIR"', { CONCLAVEHUB_INSTALL_DIR: value }).stdout.trim();
     expect(dir('/x/app/')).toBe('/x/app');
     expect(dir('/x/app//')).toBe('/x/app');
     expect(dir('/x/app')).toBe('/x/app');
@@ -1678,10 +1693,10 @@ describe('install.sh no-admin route', () => {
   });
 
   it('warns that removing the data directory takes a kept runtime with it', () => {
-    // The runtime lives inside ~/.conclave, so the yes to the data directory removes what the
+    // The runtime lives inside ~/.conclavehub, so the yes to the data directory removes what the
     // user chose to keep one prompt earlier. Read from the source, never driven: uninstall()
     // calls `systemctl --user`, which HOME does not redirect, so a drive stops and disables
-    // the real conclave-web of whoever runs this test.
+    // the real conclavehub-web of whoever runs this test.
     const body = fn('uninstall', '\nusage() {');
     const prompt = body.indexOf('Remove data directory ($data_dir)?');
     expect(prompt).toBeGreaterThan(-1);

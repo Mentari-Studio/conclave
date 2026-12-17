@@ -27,9 +27,9 @@ function load(fetchImpl: (url: string, init?: { method?: string; body?: string }
     tabCount: { value: '3' },
   };
   const requests: Array<{ url: string; method?: string; body?: any }> = [];
-  const ConclaveApp = function ConclaveApp(this: any) {};
+  const ConclaveHubApp = function ConclaveHubApp(this: any) {};
   const context = vm.createContext({
-    ConclaveApp,
+    ConclaveHubApp,
     localStorage: { getItem: () => null, setItem: () => {} },
     document: { getElementById: (id: string) => elements[id] ?? null },
     fetch: async (url: string, init?: { method?: string; body?: string }) => {
@@ -40,7 +40,7 @@ function load(fetchImpl: (url: string, init?: { method?: string; body?: string }
     setTimeout,
   });
   vm.runInContext(SESSION_UI, context, { filename: 'session-ui.js' });
-  const app = new (ConclaveApp as any)();
+  const app = new (ConclaveHubApp as any)();
   app.terminal = { clear: () => {}, writeln: () => {}, focus: () => {} };
   app.sessions = new Map();
   app.cases = [
@@ -152,16 +152,16 @@ describe('launching in a worktree', () => {
 
   it('a worktree whose folder is gone offers Remove but not Open, with a note saying what Remove does', () => {
     const dom = new JSDOM('<!doctype html><body></body>');
-    const ConclaveApp = function ConclaveApp(this: any) {};
+    const ConclaveHubApp = function ConclaveHubApp(this: any) {};
     const context = vm.createContext({
-      ConclaveApp,
+      ConclaveHubApp,
       localStorage: { getItem: () => null, setItem: () => {} },
       document: dom.window.document,
       console,
       setTimeout,
     });
     vm.runInContext(SESSION_UI, context, { filename: 'session-ui.js' });
-    const app = new (ConclaveApp as any)();
+    const app = new (ConclaveHubApp as any)();
     app._shortenHomePath = (p: string) => p;
     const row = (wt: Record<string, unknown>) =>
       app._buildWorktreeRow({ branch: 'worktree-x', path: '/r/.claude/worktrees/x', name: 'x', ...wt });

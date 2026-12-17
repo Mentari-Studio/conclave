@@ -4,7 +4,7 @@
  * (omp-transcript.ts) does for omp and `scanProjectDir()` (session-routes.ts)
  * does for Claude's own `~/.claude/projects` transcripts.
  *
- * Without this a codex conversation is invisible to Conclave the moment its
+ * Without this a codex conversation is invisible to ConclaveHub the moment its
  * session record goes away, even though codex itself never forgot it: the
  * unified list is built from `~/.claude/projects` plus omp's own store, and
  * codex writes to neither. A user who wanted to pick a codex thread back up had
@@ -87,8 +87,8 @@ export interface CodexHistorySession {
   sessionId: string;
   /**
    * `session_meta.originator`, which codex stamps from
-   * CODEX_INTERNAL_ORIGINATOR_OVERRIDE — `conclave_<sessionId>` for every pane
-   * Conclave spawns. The only link between a FRESH codex pane and the rollout it
+   * CODEX_INTERNAL_ORIGINATOR_OVERRIDE — `conclavehub_<sessionId>` for every pane
+   * ConclaveHub spawns. The only link between a FRESH codex pane and the rollout it
    * is writing, since such a pane knows no thread id of its own.
    */
   originator?: string;
@@ -106,7 +106,7 @@ interface RolloutIdentity {
   cwd?: string;
   /** `'subagent'` marks a thread codex spawned for itself. */
   threadSource?: string;
-  /** `conclave_<sessionId>` for a pane Conclave spawned; codex's own default otherwise. */
+  /** `conclavehub_<sessionId>` for a pane ConclaveHub spawned; codex's own default otherwise. */
   originator?: string;
   firstPrompt?: string;
 }
@@ -304,7 +304,11 @@ export async function findLiveCodexRollout(root: string, sessionId: string, cwd:
   for (const file of files.slice(0, MAX_ROLLOUTS)) {
     const identity = identityCache.get(file.path) ?? parseIdentity(await readHead(file.path, HEAD_BYTES));
     if (shouldCacheIdentity(identity, file.size)) identityCache.set(file.path, identity);
-    if (identity.originator === `conclave_${sessionId}` && identity.cwd === cwd && identity.threadSource !== 'subagent')
+    if (
+      identity.originator === `conclavehub_${sessionId}` &&
+      identity.cwd === cwd &&
+      identity.threadSource !== 'subagent'
+    )
       return file.path;
   }
   return null;
@@ -352,11 +356,11 @@ export async function scanCodexSessionsHistory(): Promise<CodexHistorySession[]>
 }
 
 /**
- * Which codex thread each Conclave-spawned pane is writing, keyed by Conclave
+ * Which codex thread each ConclaveHub-spawned pane is writing, keyed by ConclaveHub
  * session id.
  *
- * Conclave spawns every codex pane with
- * CODEX_INTERNAL_ORIGINATOR_OVERRIDE=conclave_<sessionId>, and codex stamps that
+ * ConclaveHub spawns every codex pane with
+ * CODEX_INTERNAL_ORIGINATOR_OVERRIDE=conclavehub_<sessionId>, and codex stamps that
  * into `session_meta.originator`. That is the ONLY link between a fresh codex
  * pane and the rollout it is writing: such a pane knows no thread id of its own,
  * so it cannot be folded into its own Past-Sessions row from its own side.
@@ -368,7 +372,7 @@ export async function scanCodexSessionsHistory(): Promise<CodexHistorySession[]>
 export function codexThreadBySessionId(rows: CodexHistorySession[]): Map<string, string> {
   const out = new Map<string, string>();
   for (const row of rows) {
-    const owner = /^conclave_(.+)$/.exec(row.originator ?? '')?.[1];
+    const owner = /^conclavehub_(.+)$/.exec(row.originator ?? '')?.[1];
     if (owner && !out.has(owner)) out.set(owner, row.sessionId);
   }
   return out;

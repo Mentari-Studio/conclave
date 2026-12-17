@@ -6,7 +6,7 @@ import { extractHighlights, versionSection, buildWhatsNew } from '../scripts/lib
 
 const root = resolve(import.meta.dirname, '..');
 
-const CHANGELOG = `# conclave
+const CHANGELOG = `# conclavehub
 
 ## 1.2.0
 

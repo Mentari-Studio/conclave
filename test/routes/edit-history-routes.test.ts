@@ -88,7 +88,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'edit-routes-'));
 });
 afterEach(async () => {
-  delete process.env.CONCLAVE_MULTIUSER;
+  delete process.env.CONCLAVEHUB_MULTIUSER;
   await Promise.all(opened.splice(0).map((s) => s.remove()));
   rmSync(dir, { recursive: true, force: true });
 });

@@ -30,7 +30,7 @@ async function harness(authUser?: { username: string; role: 'admin' | 'user' }) 
     socketFactory: () => ({ send() {}, close() {}, on() {} }),
   });
   const h = await createRouteTestHarness(
-    (app, ctx) => registerDiscordRoutes(app, { bridge, configDir: dir, ctx, hostTitle: () => 'conclave:test' }),
+    (app, ctx) => registerDiscordRoutes(app, { bridge, configDir: dir, ctx, hostTitle: () => 'conclavehub:test' }),
     authUser ? { authUser } : undefined
   );
   return { ...h, bridge };
@@ -44,7 +44,7 @@ beforeEach(() => {
   );
 });
 afterEach(() => {
-  delete process.env.CONCLAVE_MULTIUSER;
+  delete process.env.CONCLAVEHUB_MULTIUSER;
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -267,7 +267,7 @@ describe('discord-notify with a file', () => {
   it.each([
     ['a .env file', () => ['.env', 'TOKEN=x']],
     ['a private key under .ssh', () => ['.ssh/id_ed25519', 'key']],
-    ['Conclave state with the bot token', () => ['.conclave/discord.json', '{}']],
+    ['ConclaveHub state with the bot token', () => ['.conclavehub/discord.json', '{}']],
   ])('refuses %s even inside the session folder, as with a home directory', async (_n, entry) => {
     const [rel, body] = entry();
     mkdirSync(dirname(join(work, rel)), { recursive: true });

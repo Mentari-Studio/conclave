@@ -108,7 +108,7 @@ beforeEach(() => {
   setEnabled(true);
 });
 afterEach(() => {
-  delete process.env.CONCLAVE_MULTIUSER;
+  delete process.env.CONCLAVEHUB_MULTIUSER;
   rmSync(registryFilePath(), { force: true });
   rmSync(SETTINGS_PATH, { force: true });
   reloadCliRegistry();
@@ -252,7 +252,7 @@ describe('/api/mcp-sync', () => {
   });
 
   it('multi-user: an admin is allowed', async () => {
-    process.env.CONCLAVE_MULTIUSER = '1';
+    process.env.CONCLAVEHUB_MULTIUSER = '1';
     const { app } = await createRouteTestHarness(registerMcpSyncRoutes, {
       authUser: { username: 'root', role: 'admin' },
     });

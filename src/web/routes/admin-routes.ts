@@ -2,7 +2,7 @@
  * @fileoverview Admin user-management routes (multi-user mode only).
  *
  * All handlers: 404 unless multi-user mode is active, requireAdmin, and audit-logged
- * to ~/.conclave/admin-audit.jsonl. Endpoints (docs/multi-user-plan.md section 8):
+ * to ~/.conclavehub/admin-audit.jsonl. Endpoints (docs/multi-user-plan.md section 8):
  *   GET    /api/admin/users
  *   POST   /api/admin/users
  *   PATCH  /api/admin/users/:username
@@ -129,7 +129,7 @@ export function registerAdminRoutes(
     if (q.format === 'jsonl') {
       return reply
         .header('Content-Type', 'application/x-ndjson; charset=utf-8')
-        .header('Content-Disposition', 'attachment; filename="conclave-admin-audit.jsonl"')
+        .header('Content-Disposition', 'attachment; filename="conclavehub-admin-audit.jsonl"')
         .send(entries.map((e) => JSON.stringify(e)).join('\n') + (entries.length ? '\n' : ''));
     }
     return { success: true, data: entries };

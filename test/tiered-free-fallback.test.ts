@@ -46,14 +46,14 @@ describe('Lead vs Worker tiered routing and $0 free fallback', () => {
   let prevDataDir: string | undefined;
 
   beforeEach(() => {
-    prevDataDir = process.env.CONCLAVE_DATA_DIR;
-    tmpDir = mkdtempSync(join(tmpdir(), 'conclave-tiered-free-'));
-    process.env.CONCLAVE_DATA_DIR = tmpDir;
+    prevDataDir = process.env.CONCLAVEHUB_DATA_DIR;
+    tmpDir = mkdtempSync(join(tmpdir(), 'conclavehub-tiered-free-'));
+    process.env.CONCLAVEHUB_DATA_DIR = tmpDir;
   });
 
   afterEach(() => {
-    if (prevDataDir === undefined) delete process.env.CONCLAVE_DATA_DIR;
-    else process.env.CONCLAVE_DATA_DIR = prevDataDir;
+    if (prevDataDir === undefined) delete process.env.CONCLAVEHUB_DATA_DIR;
+    else process.env.CONCLAVEHUB_DATA_DIR = prevDataDir;
     rmSync(tmpDir, { recursive: true, force: true });
   });
 

@@ -1,9 +1,9 @@
 /**
- * @fileoverview Conclave backup/export (REFERENCE_COVERAGE audit 3): the whole agents store (profiles,
+ * @fileoverview ConclaveHub backup/export (REFERENCE_COVERAGE audit 3): the whole agents store (profiles,
  * SOUL, memory, USER.md, project memory, skills with their versions and references, session map,
  * learned feed) as one JSON bundle of text files, and a restore that only ADDS: an existing file or record
  * is never overwritten, so a restore can never destroy current state. Profiles, the session map and the
- * learned feed live in conclave.db; the bundle carries them under their old file names
+ * learned feed live in conclavehub.db; the bundle carries them under their old file names
  * (`<id>/profile.json`, `_sessions.json`, `_learned.jsonl`) so bundles made before the move still restore. Session snapshots are left out (they are
  * rebuilt at every launch). Human only (the routes check it): a bundle holds every memory entry.
  */
@@ -22,13 +22,13 @@ import {
   writeFileAtomic,
 } from './agent-store.js';
 import { CHARACTER_FILE, CharacterSchema } from './character-store.js';
-import { db, tx } from './conclave-db.js';
+import { db, tx } from './conclavehub-db.js';
 
 const PROFILE_PATH = /^([a-z0-9][a-z0-9-]{0,39})\/profile\.json$/;
 const SESSIONS_PATH = '_sessions.json';
 const LEARNED_PATH = '_learned.jsonl';
 
-/** The records kept in conclave.db, as bundle files. */
+/** The records kept in conclavehub.db, as bundle files. */
 async function databaseFiles(): Promise<Record<string, string>> {
   const files: Record<string, string> = {};
   for (const a of await listAgents()) files[`${a.id}/profile.json`] = JSON.stringify(a, null, 2);

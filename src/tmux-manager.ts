@@ -10,7 +10,7 @@
  * - **Reliable input**: a submitted prompt goes in as one bracketed paste, then a separate Enter
  * - **Teammate support**: Immutable pane IDs enable targeting individual teammates
  *
- * tmux sessions are named `conclave-{sessionId}` and stored in ~/.conclave/mux-sessions.json.
+ * tmux sessions are named `conclavehub-{sessionId}` and stored in ~/.conclavehub/mux-sessions.json.
  *
  * Key features:
  * - `paste-buffer -p` + a separate `send-keys Enter` submits a prompt (see sendInput)
@@ -45,7 +45,7 @@ import { homedir } from 'node:os';
 import {
   dataPath,
   defaultTmuxSocket,
-  CONCLAVE_INSTANCE,
+  CONCLAVEHUB_INSTANCE,
   SAFE_TMUX_SOCKET_PATTERN,
   resolveTmuxSocketName,
 } from './config/instance.js';
@@ -155,7 +155,7 @@ const PROC_SNAPSHOT_TTL_MS = 2000;
  */
 const PROC_SNAPSHOT_WAIT_MS = 1500;
 import { DEFAULT_TMUX_HISTORY_LIMIT, DEFAULT_TERMINAL_BUFFER_MAX_BYTES } from './config/terminal-history.js';
-import { agentTokenFile } from './web/conclave-auth.js';
+import { agentTokenFile } from './web/conclavehub-auth.js';
 
 /**
  * Extra stdout headroom for the full-history `capture-pane` child process on
@@ -233,7 +233,7 @@ export const CLAUDE_CODE_NOFILE_LIMIT = 2147483646;
  * - Create a tmux session
  * - Send input to a tmux session
  * - Discover/reconcile real tmux sessions
- * - Read/write ~/.conclave/mux-sessions.json
+ * - Read/write ~/.conclavehub/mux-sessions.json
  */
 const IS_TEST_MODE = !!process.env.VITEST;
 
@@ -255,7 +255,7 @@ function isRemoteAutoReconnectEnabled(): boolean {
 }
 
 /** Regex to validate tmux session names (only allow safe characters) */
-const SAFE_MUX_NAME_PATTERN = /^conclave-[a-f0-9-]+$/;
+const SAFE_MUX_NAME_PATTERN = /^conclavehub-[a-f0-9-]+$/;
 
 /** Legacy pattern for pre-rename sessions (claudeman- prefix) */
 const LEGACY_MUX_NAME_PATTERN = /^claudeman-[a-f0-9-]+$/;
@@ -279,7 +279,7 @@ const PANE_LIST_SEP = '|';
 /**
  * Format string for `tmux list-panes -F`. Keep in sync with {@link parsePaneRows}.
  *
- * The four `pane_dead*` fields carry the agent-exit signal of arkiven4/conclave#446.
+ * The four `pane_dead*` fields carry the agent-exit signal of Mentari-Studio/conclavehub#446.
  * Appending them is backward compatible in both directions. A tmux that does not
  * know a variable substitutes the empty string rather than failing, which is how
  * tmux 3.2a answers `#{pane_dead_signal}` (added in 3.4), and the parser reads a
@@ -344,7 +344,7 @@ export interface PaneRow {
  * pane, and a tmux that does not know `#{pane_dead_time}` prints it empty.
  * {@link PaneExit} itself stays free of both: the pid on the session record is
  * the attach client's, and a second pid there would invite exactly the
- * confusion arkiven4/conclave#446 is about.
+ * confusion Mentari-Studio/conclavehub#446 is about.
  */
 export interface PaneExitObservation {
   /** `#{pane_pid}` of the pane this reading came from, when tmux reported one. */
@@ -455,7 +455,7 @@ export function parsePaneKillRead(output: string): PaneKillRead {
  *
  * Two rules make a positive answer trustworthy:
  *
- * A session answers only when tmux listed EXACTLY ONE pane for it. Conclave
+ * A session answers only when tmux listed EXACTLY ONE pane for it. ConclaveHub
  * creates one pane per session and `isPaneDead()` reads one pane, so a session
  * the user has split by hand has no single "the agent" to report on, and
  * guessing which of its panes speaks for the session could report a live
@@ -647,7 +647,7 @@ export function submitsAsKeys(text: string): boolean {
  * A final `;` is escaped (escapeTmuxTrailingSemicolon).
  */
 export function buildPasteTextCommands(tmux: string, target: string, text: string): PasteTextCommands {
-  const buffer = `conclave-submit-${process.pid}-${++submitBufferSeq}`;
+  const buffer = `conclavehub-submit-${process.pid}-${++submitBufferSeq}`;
   return {
     set: `${tmux} set-buffer -b ${buffer} -- ${shellescape(escapeTmuxTrailingSemicolon(text))}`,
     paste: `${tmux} paste-buffer -p -d -b ${buffer} -t ${shellescape(target)}`,
@@ -1174,20 +1174,20 @@ function isValidPath(path: string): boolean {
 }
 
 // ===========================================================================
-// Single-socket architecture: ALL Conclave sessions live on one dedicated tmux
-// socket (`tmux -L conclave`), isolated from the user's default tmux server.
+// Single-socket architecture: ALL ConclaveHub sessions live on one dedicated tmux
+// socket (`tmux -L conclavehub`), isolated from the user's default tmux server.
 // The socket name is a process-wide constant (env-overridable for test/multi-
 // instance isolation) — it is never stored per-session, so it cannot drift.
 // ===========================================================================
 
 /**
- * Resolve the process-wide Conclave tmux socket name. Always returns a valid
- * name: `CONCLAVE_TMUX_SOCKET` env override if safe, else the built-in default.
+ * Resolve the process-wide ConclaveHub tmux socket name. Always returns a valid
+ * name: `CONCLAVEHUB_TMUX_SOCKET` env override if safe, else the built-in default.
  */
 function resolveConfiguredTmuxSocket(): string {
-  const raw = process.env.CONCLAVE_TMUX_SOCKET ?? defaultTmuxSocket();
+  const raw = process.env.CONCLAVEHUB_TMUX_SOCKET ?? defaultTmuxSocket();
   if (!SAFE_TMUX_SOCKET_PATTERN.test(raw)) {
-    console.warn(`[TmuxManager] Ignoring invalid CONCLAVE_TMUX_SOCKET: ${JSON.stringify(raw)}`);
+    console.warn(`[TmuxManager] Ignoring invalid CONCLAVEHUB_TMUX_SOCKET: ${JSON.stringify(raw)}`);
   }
   return resolveTmuxSocketName();
 }
@@ -1313,7 +1313,7 @@ export function buildSpawnCommand(options: {
   // the pane command ending in a dangling `&&` ("syntax error: unexpected end of
   // file", pane dead on arrival). Resolve it in Node and quote the result.
   // #209: launch it as a LOGIN shell, which is what tmux itself does for a pane
-  // with no `default-command`, so a Conclave shell tab matches a hand-started tmux
+  // with no `default-command`, so a ConclaveHub shell tab matches a hand-started tmux
   // one. That is what picks up /etc/profile and /etc/profile.d/* — a systemd
   // --user service never sourced them, so its PATH is what every pane inherited.
   // The flags come from loginShellArgs() rather than being hardcoded: they are
@@ -1324,42 +1324,42 @@ export function buildSpawnCommand(options: {
 }
 
 /**
- * Dedicated socket for Conclave-launched REMOTE tmux servers, distinct from the
- * canonical local `-L conclave` socket. A remote host that runs its OWN Conclave
- * would otherwise share the `-L conclave` socket AND the `conclave-<hex>` discovery
+ * Dedicated socket for ConclaveHub-launched REMOTE tmux servers, distinct from the
+ * canonical local `-L conclavehub` socket. A remote host that runs its OWN ConclaveHub
+ * would otherwise share the `-L conclavehub` socket AND the `conclavehub-<hex>` discovery
  * name, so its `reconcileSessions()` would ADOPT our session (attach a PTY,
  * resize, respawn-pane it locally) — the cross-machine form of the "2nd instance
  * attaches live sessions" hazard. A private socket keeps our remote sessions off
  * that instance's radar entirely.
  */
-const REMOTE_TMUX_SOCKET = 'conclave-remote';
+const REMOTE_TMUX_SOCKET = 'conclavehub-remote';
 
 /**
- * Deterministic, reattach-stable remote tmux session name for a Conclave session.
+ * Deterministic, reattach-stable remote tmux session name for a ConclaveHub session.
  *
  * Derived from the same stable field the LOCAL muxName uses (the first 8 chars of
  * the sessionId), so reconnecting (which re-issues the exact same
  * `ssh … new-session -A`) lands back in the SAME remote session. Must NOT be
  * random/time-based — it has to be stable across reconnects.
  *
- * The `conclave-ssh-` prefix is deliberately chosen to FAIL a remote Conclave's
- * `SAFE_MUX_NAME_PATTERN` (`^conclave-[a-f0-9-]+$`) — the `s`/`h` letters mean a
+ * The `conclavehub-ssh-` prefix is deliberately chosen to FAIL a remote ConclaveHub's
+ * `SAFE_MUX_NAME_PATTERN` (`^conclavehub-[a-f0-9-]+$`) — the `s`/`h` letters mean a
  * remote instance's discovery never treats this as one of its own sessions (belt
  * to the dedicated-socket suspenders above).
  */
 export function remoteTmuxSessionName(sessionId: string): string {
-  return `conclave-ssh-${sessionId.slice(0, 8)}`;
+  return `conclavehub-ssh-${sessionId.slice(0, 8)}`;
 }
 
 /**
- * The remote tmux socket and session a remote Conclave session's pane is attached
+ * The remote tmux socket and session a remote ConclaveHub session's pane is attached
  * to, matching the command that attached it: an owned session is the one
  * `buildRemoteLaunchCommand` created on the private socket, a non-owned one is the
- * discovered session `buildRemoteAttachCommand` joined on `-L conclave`.
+ * discovered session `buildRemoteAttachCommand` joined on `-L conclavehub`.
  */
 export function remoteTmuxLocation(remote: SessionRemote, sessionId: string): { socket: string; sessionName: string } {
   if (remote.owned === false) {
-    return { socket: 'conclave', sessionName: remote.remoteSessionName || remoteTmuxSessionName(sessionId) };
+    return { socket: 'conclavehub', sessionName: remote.remoteSessionName || remoteTmuxSessionName(sessionId) };
   }
   return { socket: REMOTE_TMUX_SOCKET, sessionName: remoteTmuxSessionName(sessionId) };
 }
@@ -1371,11 +1371,11 @@ export function remoteTmuxLocation(remote: SessionRemote, sessionId: string): { 
  *
  * Emits:
  *   ssh -o BatchMode=yes -t [<COD-107 connection opts>] user@host \
- *     'tmux -L conclave-remote new-session -A -s conclave-ssh-<id> -c <path> /bin/sh -c <pane-command> \
- *        \; set -t conclave-ssh-<id> status off \; set -t conclave-ssh-<id> mouse off \
- *        \; set -t conclave-ssh-<id> prefix C-q \; set -s escape-time 0 \; \
+ *     'tmux -L conclavehub-remote new-session -A -s conclavehub-ssh-<id> -c <path> /bin/sh -c <pane-command> \
+ *        \; set -t conclavehub-ssh-<id> status off \; set -t conclavehub-ssh-<id> mouse off \
+ *        \; set -t conclavehub-ssh-<id> prefix C-q \; set -s escape-time 0 \; \
  *        bind-key -T prefix C-q send-prefix \; unbind-key -a -T prefix \; \
- *        bind-key -T prefix C-q send-prefix \; set -t conclave-ssh-<id> remain-on-exit failed'
+ *        bind-key -T prefix C-q send-prefix \; set -t conclavehub-ssh-<id> remain-on-exit failed'
  *
  * `<pane-command>` is `cd <path> && exec <cli>`, quoted as one token. A per-host `commands.*`
  * override is that one token alone, with no `/bin/sh -c` in front of it.
@@ -1384,17 +1384,17 @@ export function remoteTmuxLocation(remote: SessionRemote, sessionId: string): { 
  * arbitrary `-o`) come from the shared `buildSshConnectionArgs(remote)`, so the
  * prereq tmux probe and this launch connect with identical options.
  *
- * - `new-session -A -s conclave-ssh-<id>` = attach-if-exists-else-create
+ * - `new-session -A -s conclavehub-ssh-<id>` = attach-if-exists-else-create
  *   (idempotent), so reconnect re-runs the same command and reattaches the
  *   still-running agent.
- * - `-L conclave-remote` = a DEDICATED socket, NOT the canonical `-L conclave` a
- *   remote Conclave would use, so our session never collides with / gets adopted by
+ * - `-L conclavehub-remote` = a DEDICATED socket, NOT the canonical `-L conclavehub` a
+ *   remote ConclaveHub would use, so our session never collides with / gets adopted by
  *   an instance running on the remote host.
  * - The `set` options are scoped per-session (`set -t <name>` / server-level
  *   `set -s`), never `-g`, so they never mutate other sessions' prefix/mouse.
  * - The whole tmux invocation is a SINGLE ssh argument (the remote login shell
  *   runs it), so it is shell-quoted as one unit. The `cd && exec` command is the
- *   pane command: Conclave's own text goes to `/bin/sh -c` as separate tmux
+ *   pane command: ConclaveHub's own text goes to `/bin/sh -c` as separate tmux
  *   arguments, and a per-host `commands.*` override stays one argument, which
  *   tmux hands to the remote default-shell (see the comment at `paneCommand`).
  *   Each is shell-quoted, so escaping stays correct through every layer even
@@ -1486,7 +1486,7 @@ export function buildRemoteLaunchCommand(options: {
   //
   // tmux runs a ONE-argument command through the remote default-shell, which is
   // the user's login shell, and bypasses it for two or more arguments (both
-  // measured on tmux 3.4). Conclave's own text is POSIX (`"${SHELL:-/bin/sh}"` is
+  // measured on tmux 3.4). ConclaveHub's own text is POSIX (`"${SHELL:-/bin/sh}"` is
   // a parse error in fish, status 127, a dead pane on every new session), so it
   // goes to `/bin/sh -c` as separate arguments and no login shell has to parse it.
   // An override is the user's own text for THEIR shell: it stays one argument,
@@ -1505,14 +1505,14 @@ export function buildRemoteLaunchCommand(options: {
     `set -t ${remoteName} prefix ${NESTED_TMUX_PREFIX}`,
     'set -s escape-time 0',
     // COD-106 — shared/collaborative sessions: tmux defaults to sizing a window
-    // to the SMALLEST attached client, so two Conclaves at different viewports
+    // to the SMALLEST attached client, so two ConclaveHubs at different viewports
     // would fight (clamp to the smaller). `window-size latest` sizes to the
     // most-recently-active client instead, so concurrent clients coexist.
     // Per-session scoped (`set -t <name>`, matching #145's hardening) so a shared
     // remote tmux server's other sessions keep their own sizing behavior.
     `set -t ${remoteName} window-size latest`,
     // The prefix TABLE is server-global (unlike `prefix C-q`, which is per
-    // session). This socket is dedicated to Conclave's owned sessions, so the
+    // session). This socket is dedicated to ConclaveHub's owned sessions, so the
     // same reduction as the local socket applies: Ctrl+Q then )/(/s/w/L must
     // not switch-client / choose-tree onto a sibling. Bind, then unbind-all,
     // then bind again: a user config that left the prefix table empty makes
@@ -1564,8 +1564,8 @@ export function buildRemoteLaunchCommand(options: {
 /**
  * Build the SSH command that kills the durable remote tmux session created by
  * `buildRemoteLaunchCommand`. Because that session lives on a private socket
- * (`-L conclave-remote`) under a stable name, killing the LOCAL ssh wrapper alone
- * would orphan the remote agent forever (invisible to Conclave, still burning plan
+ * (`-L conclavehub-remote`) under a stable name, killing the LOCAL ssh wrapper alone
+ * would orphan the remote agent forever (invisible to ConclaveHub, still burning plan
  * quota). This is fired best-effort on session kill; the shared connection args
  * carry the default `-o ConnectTimeout=10` so an unreachable host fails fast.
  */
@@ -1586,12 +1586,12 @@ export function buildRemoteKillCommand(options: { remote: SessionRemote; session
 // docs/docker-cases-plan.md.
 
 /**
- * DEDICATED in-container tmux socket. A Conclave running INSIDE the container uses
- * `-L conclave`; ours is `-L conclave-docker` with a `conclave-dkr-*` session name
- * that deliberately FAILS SAFE_MUX_NAME_PATTERN, so an in-container Conclave never
+ * DEDICATED in-container tmux socket. A ConclaveHub running INSIDE the container uses
+ * `-L conclavehub`; ours is `-L conclavehub-docker` with a `conclavehub-dkr-*` session name
+ * that deliberately FAILS SAFE_MUX_NAME_PATTERN, so an in-container ConclaveHub never
  * adopts/resizes/respawns our session (same defence as the remote socket).
  */
-const DOCKER_TMUX_SOCKET = 'conclave-docker';
+const DOCKER_TMUX_SOCKET = 'conclavehub-docker';
 /**
  * Deterministic, reattach-stable in-container tmux session name. Derived from the
  * same stable field the local muxName uses (first 8 chars of the sessionId), so a
@@ -1599,7 +1599,7 @@ const DOCKER_TMUX_SOCKET = 'conclave-docker';
  * in-container session. The `dkr` letters make it fail SAFE_MUX_NAME_PATTERN.
  */
 export function dockerTmuxSessionName(sessionId: string): string {
-  return `conclave-dkr-${sessionId.slice(0, 8)}`;
+  return `conclavehub-dkr-${sessionId.slice(0, 8)}`;
 }
 
 /** Resume ids are UUID-ish; reject anything with shell metacharacters (defensive). */
@@ -1656,9 +1656,9 @@ export interface DockerLaunchOptions {
   sessionId: string;
   resumeSessionId?: string;
   createContext: DockerCreateContext;
-  /** exec-time inline env (non-secret): TERM, COLORTERM, CONCLAVE_SESSION_ID, CONCLAVE_MUX */
+  /** exec-time inline env (non-secret): TERM, COLORTERM, CONCLAVEHUB_SESSION_ID, CONCLAVEHUB_MUX */
   execEnv: Record<string, string>;
-  /** exec-time NAME-ONLY env forwarded from Conclave's process env (codex/gemini keys) */
+  /** exec-time NAME-ONLY env forwarded from ConclaveHub's process env (codex/gemini keys) */
   execEnvNames: string[];
   /**
    * Files to copy from read-only seed mounts into the container's writable HOME once
@@ -1711,36 +1711,38 @@ export function buildDockerLaunchCommand(opts: DockerLaunchOptions): string {
   // are scoped per-session (`set -t`) or server (`set -s`), never `-g`, so a shared
   // in-container tmux server's other sessions keep their own prefix/mouse.
   const tmuxInvocation = [
-    `tmux -L ${DOCKER_TMUX_SOCKET} setenv -g CONCLAVE_SESSION_ID ${shellescape(sid)}`,
-    'setenv -g CONCLAVE_MUX 1',
+    `tmux -L ${DOCKER_TMUX_SOCKET} setenv -g CONCLAVEHUB_SESSION_ID ${shellescape(sid)}`,
+    'setenv -g CONCLAVEHUB_MUX 1',
     `new-session -A -s ${dkrName} -c ${workdir} ${shellescape(paneCommand)}`,
     `set -t ${dkrName} status off`,
     `set -t ${dkrName} mouse off`,
     `set -t ${dkrName} prefix ${NESTED_TMUX_PREFIX}`,
     'set -s escape-time 0',
     // Same reduction as the owned-remote chain: the in-container server is
-    // Conclave's (`-L conclave-docker`), and its stock prefix table would move
+    // ConclaveHub's (`-L conclavehub-docker`), and its stock prefix table would move
     // the inner client to a sibling session on Ctrl+Q then )/(/s/w/L.
     ...nestedPrefixTableResetCommands(),
   ].join(' \\; ');
 
   const execEnvFlags: string[] = [];
   for (const [k, v] of Object.entries(execEnv)) execEnvFlags.push('--env', shellescape(`${k}=${v}`));
-  // NAME-ONLY forwards: docker reads the VALUE from Conclave's own process env, so
+  // NAME-ONLY forwards: docker reads the VALUE from ConclaveHub's own process env, so
   // the secret never appears in argv (no `ps` leak) and is not committed.
   for (const n of execEnvNames) execEnvFlags.push('--env', n);
   for (const extra of docker.extraExecArgs ?? []) execEnvFlags.push(shellescape(extra));
 
   const imageMissingMsg = shellescape(
-    `Conclave: base image ${docker.image} not present (it is normally auto-built on first use)`
+    `ConclaveHub: base image ${docker.image} not present (it is normally auto-built on first use)`
   );
-  const startFailMsg = shellescape(`Conclave: container ${docker.containerName} failed to start (docker daemon down?)`);
+  const startFailMsg = shellescape(
+    `ConclaveHub: container ${docker.containerName} failed to start (docker daemon down?)`
+  );
 
   const notFoundMsg = shellescape(
-    `Conclave: container ${docker.containerName} not found. Adopted containers are never created by Conclave - start it yourself, then reopen this session.`
+    `ConclaveHub: container ${docker.containerName} not found. Adopted containers are never created by ConclaveHub - start it yourself, then reopen this session.`
   );
   const notRunningMsg = shellescape(
-    `Conclave: container ${docker.containerName} is not running. Conclave never starts a container it does not own - start it yourself, then reopen this session.`
+    `ConclaveHub: container ${docker.containerName} is not running. ConclaveHub never starts a container it does not own - start it yourself, then reopen this session.`
   );
 
   const imageCheck = adopted
@@ -1753,7 +1755,7 @@ export function buildDockerLaunchCommand(opts: DockerLaunchOptions): string {
   // create exit status are preserved so mount/config failures remain visible.
   // A session-unique file avoids shell variables and command substitution, both
   // of which would be expanded too early by the nested bash/tmux launch layers.
-  const createOutputPath = shellescape(`/tmp/conclave-create-${sessionId}.log`);
+  const createOutputPath = shellescape(`/tmp/conclavehub-create-${sessionId}.log`);
   const filteredCreateOutput = `sed '/^WARNING: Your kernel does not support swap limit capabilities or the cgroup is not mounted\\. Memory limited without swap\\.$/d' ${createOutputPath}`;
   const removeCreateOutput = `rm -f ${createOutputPath}`;
   const createCommand = createContext.disableSwapLimit
@@ -1814,7 +1816,7 @@ export function buildDockerKillCommand(options: { docker: SessionDocker; session
 function assertOwnedContainer(docker: SessionDocker, action: string): void {
   if (docker.owned === false) {
     throw new Error(
-      `Refusing to ${action} adopted container "${docker.containerName}": Conclave does not own its lifecycle.`
+      `Refusing to ${action} adopted container "${docker.containerName}": ConclaveHub does not own its lifecycle.`
     );
   }
 }
@@ -1882,37 +1884,37 @@ export function resolveDockerLaunchOptions(
     // workspace bind-mount path traverses it (e.g. a workspace under /tmp/claude-<uid>).
     // A nonexistent HOME subpath is created+owned by the running uid, so this is robust
     // to any workspace location. Non-secret path, safe to be committed on export.
-    CLAUDE_CODE_TMPDIR: `${CONTAINER_HOME}/.cache/conclave-claude-tmp`,
+    CLAUDE_CODE_TMPDIR: `${CONTAINER_HOME}/.cache/conclavehub-claude-tmp`,
   };
   if (docker.hooksEnabled) {
     // Derive a container-reachable API url (scheme + port preserved; host swapped
     // for the engine gateway alias). Prod is HTTPS on 3000.
-    envCreate.CONCLAVE_API_URL = containerApiUrl(process.env.CONCLAVE_API_URL, docker.engine);
+    envCreate.CONCLAVEHUB_API_URL = containerApiUrl(process.env.CONCLAVEHUB_API_URL, docker.engine);
     const hookSecretPath = dataPath('hook-secret');
     if (existsSync(hookSecretPath)) {
-      const dst = `${CONTAINER_HOME}/.conclave/hook-secret`;
+      const dst = `${CONTAINER_HOME}/.conclavehub/hook-secret`;
       extraMounts.push({ src: hookSecretPath, dst, readonly: true });
-      envCreate.CONCLAVE_HOOK_SECRET_FILE = dst; // a path is non-secret; the bytes ride the bind mount
+      envCreate.CONCLAVEHUB_HOOK_SECRET_FILE = dst; // a path is non-secret; the bytes ride the bind mount
     }
   }
 
   const createContext: DockerCreateContext = {
     docker,
     sessionId,
-    instance: CONCLAVE_INSTANCE,
+    instance: CONCLAVEHUB_INSTANCE,
     userArgs,
     credentialMounts: credentialMounts.map((mount) => ({
       ...mount,
-      src: resolveDockerDaemonMountSource(mount.src, home, process.env.CONCLAVE_DOCKER_HOST_HOME),
+      src: resolveDockerDaemonMountSource(mount.src, home, process.env.CONCLAVEHUB_DOCKER_HOST_HOME),
     })),
     extraMounts: extraMounts.map((mount) => ({
       ...mount,
-      src: resolveDockerDaemonMountSource(mount.src, home, process.env.CONCLAVE_DOCKER_HOST_HOME),
+      src: resolveDockerDaemonMountSource(mount.src, home, process.env.CONCLAVEHUB_DOCKER_HOST_HOME),
     })),
     envCreate,
     addHostGateway: !isDesktop,
     gatewayAlias,
-    disableSwapLimit: process.env.CONCLAVE_DOCKER_DISABLE_SWAP_LIMIT === '1',
+    disableSwapLimit: process.env.CONCLAVEHUB_DOCKER_DISABLE_SWAP_LIMIT === '1',
   };
 
   const execEnv: Record<string, string> = {
@@ -1923,10 +1925,10 @@ export function resolveDockerLaunchOptions(
     // before this fix (client_utf8 is per-client, resolved from the exec's locale).
     LANG: 'C.UTF-8',
     LC_ALL: 'C.UTF-8',
-    CONCLAVE_SESSION_ID: sessionId.slice(0, 8),
-    CONCLAVE_MUX: '1',
+    CONCLAVEHUB_SESSION_ID: sessionId.slice(0, 8),
+    CONCLAVEHUB_MUX: '1',
   };
-  // NAME-ONLY exec env forwarded from Conclave's process env (the docker client
+  // NAME-ONLY exec env forwarded from ConclaveHub's process env (the docker client
   // inherits it), so API-key CLIs get their key without it appearing in argv.
   const execEnvNames = getCli(mode)?.env.dockerExecEnvNames ?? [];
 
@@ -1934,17 +1936,17 @@ export function resolveDockerLaunchOptions(
 }
 
 /**
- * COD-105 — build the SSH command that ATTACHES to an EXISTING `conclave-*` tmux
- * session on the remote host (one this Conclave didn't create — discovered via
- * `listRemoteConclaveSessions`). Sibling of `buildRemoteLaunchCommand`.
+ * COD-105 — build the SSH command that ATTACHES to an EXISTING `conclavehub-*` tmux
+ * session on the remote host (one this ConclaveHub didn't create — discovered via
+ * `listRemoteConclaveHubSessions`). Sibling of `buildRemoteLaunchCommand`.
  *
  * Emits:
  *   ssh -o BatchMode=yes -t [<COD-107 connection opts>] user@host \
- *     'tmux -L conclave attach -t <session>'
+ *     'tmux -L conclavehub attach -t <session>'
  *
  * - `attach` (NOT `new-session -A`) so we only join an existing session; the
  *   remote session keeps running independent of us, which is exactly why the
- *   resulting Conclave session is NON-OWNED (see `SessionRemote.owned`): closing
+ *   resulting ConclaveHub session is NON-OWNED (see `SessionRemote.owned`): closing
  *   the local tab must detach, never `kill-session` the remote.
  * - The remote session name is shell-escaped so a value with metachars stays a
  *   single token inside the quoted tmux invocation.
@@ -1954,7 +1956,7 @@ export function resolveDockerLaunchOptions(
  *   right after `ssh -o BatchMode=yes` (a PTY is required for interactive tmux).
  */
 export function buildRemoteAttachCommand(remote: SessionRemote, remoteSessionName: string): string {
-  const tmuxInvocation = `tmux -L conclave attach -t ${shellescape(remoteSessionName)}`;
+  const tmuxInvocation = `tmux -L conclavehub attach -t ${shellescape(remoteSessionName)}`;
   const [ssh, batchMode, ...connectionArgs] = buildSshConnectionArgs(remote);
   const sshParts = [
     ssh,
@@ -1997,7 +1999,7 @@ function buildRemoteSessionCommand(options: {
  * ADOPTION: the pane command for a wrapper session around a tmux session a
  * human started. Sibling of `buildRemoteSessionCommand` and
  * `buildDockerLaunchCommand`, and the same shape of decision: the wrapper is an
- * ordinary `conclave-<8hex>` session on OUR socket, and only what runs INSIDE its
+ * ordinary `conclavehub-<8hex>` session on OUR socket, and only what runs INSIDE its
  * pane differs per location.
  *
  * That indirection is what makes adoption safe by construction rather than by
@@ -2010,7 +2012,7 @@ export function buildAdoptSessionCommand(adopt: SessionAdopt, sessionId: string)
   const target = {
     socketPath: adopt.socketPath,
     targetSession: adopt.targetSession,
-    // Derived rather than required: the view name is a function of the Conclave
+    // Derived rather than required: the view name is a function of the ConclaveHub
     // session id, so a record that predates it (or one whose creator filled it in
     // after construction) still produces the right name instead of an empty `-s`.
     viewSession: adopt.viewSession || foreignViewSessionName(sessionId),
@@ -2089,7 +2091,7 @@ const SETENV_PROFILES: Record<
    *
    * Pointing `HERDR_BIN_PATH` at our own generated shim is what upgrades this mode from
    * output-stabilization guessing to DEFINITIVE idle/working/blocked events (see
-   * deepseek-status-shim.ts). The pane id IS the Conclave session id, which is how the shim
+   * deepseek-status-shim.ts). The pane id IS the ConclaveHub session id, which is how the shim
    * attributes a report without trusting anything the agent could influence.
    *
    * Needs a profile rather than key names because it writes an executable to disk and then
@@ -2175,7 +2177,7 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
   private lastPaneCount: Map<string, number> = new Map();
   /**
    * muxName → the exited agent the pane-exit watcher last observed
-   * (arkiven4/conclave#446). Absence is the UNKNOWN arm of the tri-state, so an
+   * (Mentari-Studio/conclavehub#446). Absence is the UNKNOWN arm of the tri-state, so an
    * entry goes the moment tmux stops reporting the pane dead, and the map is
    * empty until the first read runs. The manager reports what tmux says and
    * nothing more: the scoping that hides this for remote and docker sessions
@@ -2247,7 +2249,7 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
     }
   }
 
-  /** The dedicated tmux socket all Conclave sessions live on (see {@link TerminalMultiplexer.muxSocket}). */
+  /** The dedicated tmux socket all ConclaveHub sessions live on (see {@link TerminalMultiplexer.muxSocket}). */
   get muxSocket(): string {
     return this.tmuxSocket;
   }
@@ -2375,8 +2377,8 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
       const value =
         typeof item.value === 'string'
           ? item.value
-          : item.value.engine === 'conclavePrefixedSessionId'
-            ? `conclave_${sessionId}`
+          : item.value.engine === 'conclavehubPrefixedSessionId'
+            ? `conclavehub_${sessionId}`
             : item.value.engine === 'sessionId'
               ? sessionId
               : item.value.engine === 'muxName'
@@ -2403,19 +2405,19 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
       'export LANG=en_US.UTF-8',
       'export LC_ALL=en_US.UTF-8',
       ...cliEnv,
-      'export CONCLAVE_MUX=1',
-      `export CONCLAVE_SESSION_ID=${sessionId}`,
-      `export CONCLAVE_MUX_NAME=${muxName}`,
+      'export CONCLAVEHUB_MUX=1',
+      `export CONCLAVEHUB_SESSION_ID=${sessionId}`,
+      `export CONCLAVEHUB_MUX_NAME=${muxName}`,
       // Only exported when the server has stamped the real URL (scheme+host+port,
       // set in WebServer.start()). A hardcoded fallback here exported the wrong
       // scheme on HTTPS installs; leaving the variable unset makes in-session
       // guards fail closed instead of curling a URL that was never right.
-      ...(process.env.CONCLAVE_API_URL ? [`export CONCLAVE_API_URL=${process.env.CONCLAVE_API_URL}`] : []),
+      ...(process.env.CONCLAVEHUB_API_URL ? [`export CONCLAVEHUB_API_URL=${process.env.CONCLAVEHUB_API_URL}`] : []),
       // Path only (not the secret value): hook curl commands cat the file at
       // execution time, so the COD-54 hook secret stays off the command line.
-      `export CONCLAVE_HOOK_SECRET_FILE="${dataPath('hook-secret')}"`,
-      // Path only, like the hook secret: the agent's API login (conclave-auth.ts).
-      ...(tokenFile ? [`export CONCLAVE_AGENT_TOKEN_FILE="${tokenFile}"`] : []),
+      `export CONCLAVEHUB_HOOK_SECRET_FILE="${dataPath('hook-secret')}"`,
+      // Path only, like the hook secret: the agent's API login (conclavehub-auth.ts).
+      ...(tokenFile ? [`export CONCLAVEHUB_AGENT_TOKEN_FILE="${tokenFile}"`] : []),
     ];
   }
 
@@ -2423,7 +2425,7 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
    * Apply user-supplied env overrides to a tmux session via `tmux setenv`.
    * Values stay off the bash command line (not visible in `ps`), and are inherited
    * by new panes — including `respawn-pane`. Persists at tmux-session level, so
-   * Conclave server restarts don't lose the setting as long as the tmux session lives.
+   * ConclaveHub server restarts don't lose the setting as long as the tmux session lives.
    *
    * Key validation is strict (`/^[A-Z_][A-Z0-9_]*$/`) as defense-in-depth against
    * shell-metachar injection even if upstream schema check is bypassed.
@@ -2486,11 +2488,11 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
     const parts: string[] = [];
     const prefixes: string[] = [];
     if (getCli(mode)?.kind !== 'shell') {
-      if (process.env.CONCLAVE_ALLOW_UNSAFE_START !== '1') {
+      if (process.env.CONCLAVEHUB_ALLOW_UNSAFE_START !== '1') {
         const health = assertSafetyNetReady();
         parts.push(health.safeBinDir);
         prefixes.push(
-          `[ -x "${health.safeBinDir}/rm" ] || { echo "Conclave Safety Net not active — closing CLI" >&2; exit 1; } && `
+          `[ -x "${health.safeBinDir}/rm" ] || { echo "ConclaveHub Safety Net not active — closing CLI" >&2; exit 1; } && `
         );
       } else {
         try {
@@ -2574,7 +2576,7 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
    * Registry-gated (capabilities.statusLineTelemetry, claude only today), local spawns
    * only (remote/docker have their own separate command builders). Resolving still runs
    * with collection off, because it also self-heals: it strips any legacy disk-written
-   * exporter from an older Conclave build the first time a session starts in that
+   * exporter from an older ConclaveHub build the first time a session starts in that
    * workspace again. `state` lands on the mux record so the Status row can
    * say why no cache report will come, instead of "not reported yet" forever.
    */
@@ -2626,14 +2628,14 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
    *
    * With NO user command the variable is UNSET rather than left alone: a tmux
    * setenv survives respawn-pane, so a user who deleted their own statusline
-   * would otherwise keep getting the stale one wrapped (and lose Conclave's
+   * would otherwise keep getting the stale one wrapped (and lose ConclaveHub's
    * footer print-through) until the tmux session was recreated. Same shape as
    * the CLAUDE_CODE_EFFORT_LEVEL cleanup in applyEnvOverrides.
    */
   private _configureStatusLineUserCommand(muxName: string, command: string | undefined): void {
     const setOrUnset = command
-      ? `CONCLAVE_USER_STATUSLINE_CMD ${shellescape(command)}`
-      : '-u CONCLAVE_USER_STATUSLINE_CMD';
+      ? `CONCLAVEHUB_USER_STATUSLINE_CMD ${shellescape(command)}`
+      : '-u CONCLAVEHUB_USER_STATUSLINE_CMD';
     try {
       execSync(`${this.tmux()} setenv -t ${shellescape(muxName)} ${setOrUnset}`, {
         timeout: EXEC_TIMEOUT_MS,
@@ -2681,7 +2683,7 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
       adopt,
       owner,
     } = options;
-    const muxName = `conclave-${sessionId.slice(0, 8)}`;
+    const muxName = `conclavehub-${sessionId.slice(0, 8)}`;
 
     if (!isValidMuxName(muxName)) {
       throw new Error('Invalid session name: contains unsafe characters');
@@ -2878,7 +2880,7 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
       // Mouse mode is OFF by default so xterm.js handles text selection natively.
       // It gets enabled dynamically when panes are split (agent teams).
       const configPromises: Promise<void>[] = [
-        // Disable tmux status bar — Conclave's web UI provides session info
+        // Disable tmux status bar — ConclaveHub's web UI provides session info
         execAsync(`${this.tmux()} set-option -t "${muxName}" status off`, { timeout: EXEC_TIMEOUT_MS })
           .then(() => {})
           .catch(() => {
@@ -3428,7 +3430,7 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
     }
 
     // SAFETY: Never kill the tmux session we're running inside of
-    const currentMuxName = process.env.CONCLAVE_MUX_NAME;
+    const currentMuxName = process.env.CONCLAVEHUB_MUX_NAME;
     if (currentMuxName && session.muxName === currentMuxName) {
       console.error(`[TmuxManager] BLOCKED: Refusing to kill own tmux session: ${session.muxName}`);
       return false;
@@ -3437,16 +3439,16 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
     // COD-105 — DETACH-NOT-KILL for NON-owned remote sessions.
     //
     // When this session was created by ATTACHING a remote tmux session another
-    // Conclave owns (`remote.owned === false`), closing the tab must NOT propagate
+    // ConclaveHub owns (`remote.owned === false`), closing the tab must NOT propagate
     // a remote `tmux kill-session` — that would nuke work the remote's own
-    // Conclave (or another instance) still relies on. We tear down ONLY the LOCAL
+    // ConclaveHub (or another instance) still relies on. We tear down ONLY the LOCAL
     // pane that holds the ssh client: killing the local ssh sends SIGHUP to its
     // remote `tmux attach`, which DETACHES (the durable remote session survives).
     //
     // This early return is the structural guarantee: no code below this point
     // (now or in future for owned sessions) can ever issue a remote kill-session
     // for a non-owned session. The only `kill-session` we run is on OUR LOCAL
-    // socket (`this.tmux()` = `tmux -L conclave` on THIS host), which kills the
+    // socket (`this.tmux()` = `tmux -L conclavehub` on THIS host), which kills the
     // local pane — it does NOT reach the REMOTE socket.
     // ADOPTION: DETACH-NOT-KILL, by construction rather than by discipline.
     //
@@ -3650,7 +3652,7 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
     const dead: string[] = [];
     const discovered: string[] = [];
 
-    // Single batched query against the one socket Conclave owns. With a single
+    // Single batched query against the one socket ConclaveHub owns. With a single
     // socket a session's location is a constant, so there is no per-session
     // socket tag to reconcile and no cross-socket ambiguity that could mark a
     // live session dead (the root cause of vanished/duplicate tabs).
@@ -3721,7 +3723,7 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
       }
     }
 
-    // Discover untracked conclave/claudeman sessions on our socket. Dedup by
+    // Discover untracked conclavehub/claudeman sessions on our socket. Dedup by
     // muxName (globally unique) so a name we already track never spawns a
     // second "Restored:" entry.
     const knownMuxNames = new Set<string>();
@@ -3730,12 +3732,12 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
     }
 
     for (const [sessionName, pid] of active) {
-      if (!/^(?:conclave|claudeman)-/.test(sessionName)) continue;
+      if (!/^(?:conclavehub|claudeman)-/.test(sessionName)) continue;
       // A session with no live pane has no pid to record, and a made-up one would
       // reach killSession()'s process-tree walk. Left undiscovered, as before.
       if (pid === undefined) continue;
       // Only admit names that pass the safe-name pattern. A foreign process on the
-      // shared `tmux -L conclave` socket could create a `conclave-…` session whose name
+      // shared `tmux -L conclavehub` socket could create a `conclavehub-…` session whose name
       // contains shell metacharacters; rejecting it here keeps it out of this.sessions
       // and away from the name-interpolating tmux call sites (M1).
       if (!isValidMuxName(sessionName)) {
@@ -3744,7 +3746,7 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
       }
       if (knownMuxNames.has(sessionName)) continue;
 
-      const fragment = sessionName.replace(/^(?:conclave|claudeman)-/, '');
+      const fragment = sessionName.replace(/^(?:conclavehub|claudeman)-/, '');
       const sessionId = `restored-${fragment}`;
       const session: MuxSession = {
         sessionId,
@@ -3758,7 +3760,7 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
         name: `Restored: ${sessionName}`,
         // Every field above except the name, the pid and, when tmux reported a
         // usable one, the directory is a guess: this record
-        // was rebuilt from the socket because Conclave's own bookkeeping did not
+        // was rebuilt from the socket because ConclaveHub's own bookkeeping did not
         // have it. The synthetic id also cannot find the session's state.json
         // entry, so a remote or docker session rediscovered this way arrives
         // looking local. Consumers that would be wrong about such a session
@@ -3967,7 +3969,7 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
    * `|| true`, so a tmux that errored and a socket with genuinely no panes both
    * arrive as empty output. Treating that as "tmux did not answer" is the
    * conservative reading — clearing on it would turn a transient failure into a
-   * silent retraction of a death Conclave had already observed, and the cost of
+   * silent retraction of a death ConclaveHub had already observed, and the cost of
    * being wrong the other way is one stale entry for a socket that no longer
    * has the pane. A NON-empty read is different: `list-panes -a` lists
    * every pane on the socket, so it is authoritative and {@link applyPaneExits}
@@ -4226,12 +4228,12 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
    * Let go of a wrapper whose pane died (#510). That pane holds the attach to someone
    * else's tmux session, so it dies when that session ends, the transport drops or the
    * view gets detached, and `paneExit` rightly reports none of them. But `remain-on-exit`
-   * keeps Conclave's own tmux client on the dead pane, so the tab kept its pid and `busy`,
+   * keeps ConclaveHub's own tmux client on the dead pane, so the tab kept its pid and `busy`,
    * input went nowhere and both attach routes refused it.
    *
    * Detaching that client is an ordinary PTY exit with status 0: the pid goes null, the tab
    * stays open, and selecting it starts the wrapper again, which joins the target if it is
-   * back and otherwise prints that it is gone. Only Conclave's own socket is touched.
+   * back and otherwise prints that it is gone. Only ConclaveHub's own socket is touched.
    */
   async detachEndedAdoptedAttaches(): Promise<void> {
     const adopted = new Set<string>();
@@ -4255,7 +4257,7 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
     return stdout;
   }
 
-  /** Detach every tmux client from one of Conclave's own sessions. */
+  /** Detach every tmux client from one of ConclaveHub's own sessions. */
   protected async detachClients(muxName: string): Promise<void> {
     if (IS_TEST_MODE || !isValidMuxName(muxName)) return;
     await execAsync(`${this.tmux()} detach-client -s "${muxName}"`, { timeout: EXEC_TIMEOUT_MS });
@@ -4673,7 +4675,7 @@ export class TmuxManager extends EventEmitter implements TerminalMultiplexer {
       return false;
     }
 
-    // Build target: sessionName.paneId (e.g., "conclave-abc12345.%1")
+    // Build target: sessionName.paneId (e.g., "conclavehub-abc12345.%1")
     const target = paneTarget.startsWith('%') ? `${muxName}.${paneTarget}` : `${muxName}.%${paneTarget}`;
     const tmux = this.tmux();
 

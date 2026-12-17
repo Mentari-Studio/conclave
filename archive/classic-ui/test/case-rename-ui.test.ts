@@ -64,9 +64,9 @@ function makeApp(opts: { responses: unknown[]; cases: unknown[]; current?: strin
   ];
   const els: Record<string, El> = Object.fromEntries(ids.map((id) => [id, el()]));
   els.quickStartCase.value = opts.current ?? 'alpha';
-  function ConclaveApp(this: unknown) {}
+  function ConclaveHubApp(this: unknown) {}
   const ctx = vm.createContext({
-    ConclaveApp,
+    ConclaveHubApp,
     window: {},
     document: { getElementById: (id: string) => els[id] ?? null },
     localStorage: {
@@ -81,7 +81,7 @@ function makeApp(opts: { responses: unknown[]; cases: unknown[]; current?: strin
     escapeHtml: (s: string) => s,
   });
   vm.runInContext(SRC, ctx);
-  const app = Object.create((ConclaveApp as unknown as { prototype: object }).prototype) as Record<string, any>;
+  const app = Object.create((ConclaveHubApp as unknown as { prototype: object }).prototype) as Record<string, any>;
   const refreshed: unknown[] = [];
   Object.assign(app, {
     cases: opts.cases,

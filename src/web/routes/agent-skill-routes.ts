@@ -1,5 +1,5 @@
 /**
- * @fileoverview Conclave skill lifecycle routes (BRAINSTORM.md P2 step 6). Same `self` + write gate
+ * @fileoverview ConclaveHub skill lifecycle routes (BRAINSTORM.md P2 step 6). Same `self` + write gate
  * as agent-knowledge-routes.ts (`resolveCaller`): agents write only their own skills, humans do the rest.
  *
  * - GET  /api/agents/learned?limit=                     "What agents learned" feed (newest first)
@@ -309,7 +309,7 @@ export function registerAgentSkillRoutes(app: FastifyInstance): void {
   app.post('/api/org/skills', async (req, reply) => {
     if (!agentGate(req, reply)) return;
     try {
-      if (req.headers['x-conclave-parent-session']) throw new AgentStoreError('Human only', 'forbidden');
+      if (req.headers['x-conclavehub-parent-session']) throw new AgentStoreError('Human only', 'forbidden');
       return { success: true, data: createTeamSkill(req.body ?? {}, req.authUser?.username || 'admin') };
     } catch (err) {
       return agentErrorReply(reply, err);
@@ -319,7 +319,7 @@ export function registerAgentSkillRoutes(app: FastifyInstance): void {
   app.patch<{ Params: { id: string } }>('/api/org/skills/:id', async (req, reply) => {
     if (!agentGate(req, reply)) return;
     try {
-      if (req.headers['x-conclave-parent-session']) throw new AgentStoreError('Human only', 'forbidden');
+      if (req.headers['x-conclavehub-parent-session']) throw new AgentStoreError('Human only', 'forbidden');
       const { status } = z
         .object({ status: z.enum(['draft', 'approved', 'pinned', 'quarantined']) })
         .strict()
@@ -333,7 +333,7 @@ export function registerAgentSkillRoutes(app: FastifyInstance): void {
   app.delete<{ Params: { id: string } }>('/api/org/skills/:id', async (req, reply) => {
     if (!agentGate(req, reply)) return;
     try {
-      if (req.headers['x-conclave-parent-session']) throw new AgentStoreError('Human only', 'forbidden');
+      if (req.headers['x-conclavehub-parent-session']) throw new AgentStoreError('Human only', 'forbidden');
       return { success: true, data: { deleted: deleteTeamSkill(req.params.id) } };
     } catch (err) {
       return agentErrorReply(reply, err);
@@ -343,7 +343,7 @@ export function registerAgentSkillRoutes(app: FastifyInstance): void {
   app.post('/api/org/skills/sync', async (req, reply) => {
     if (!agentGate(req, reply)) return;
     try {
-      if (req.headers['x-conclave-parent-session']) throw new AgentStoreError('Human only', 'forbidden');
+      if (req.headers['x-conclavehub-parent-session']) throw new AgentStoreError('Human only', 'forbidden');
       return { success: true, data: await syncTeamSkillsToAgents() };
     } catch (err) {
       return agentErrorReply(reply, err);

@@ -22,14 +22,14 @@ export async function bootAgentsUi(fetchImpl: (path: string, opts?: RequestInit)
   const win = dom.window as unknown as Window & typeof globalThis & Record<string, unknown>;
   win.fetch = fetchImpl as unknown as typeof fetch;
   const ev = (s: string) => (win as unknown as { eval: (s: string) => unknown }).eval(s);
-  ev('class ConclaveApp {}; window.ConclaveApp = ConclaveApp;');
+  ev('class ConclaveHubApp {}; window.ConclaveHubApp = ConclaveHubApp;');
   ev(
     src('constants.js').match(/const _htmlEscapeMap[\s\S]*?\nfunction escapeHtml[\s\S]*?\n}\n/)![0] +
       ';window.escapeHtml = escapeHtml;'
   );
   ev(src('api-client.js'));
   ev(src('agents-ui.js'));
-  const app = ev('new ConclaveApp()') as Record<string, (...a: unknown[]) => Promise<void>>;
+  const app = ev('new ConclaveHubApp()') as Record<string, (...a: unknown[]) => Promise<void>>;
   return { win, app };
 }
 
@@ -81,7 +81,7 @@ describe('agents panel', () => {
         return {
           ok: false,
           status: 409,
-          json: async () => ({ success: false, error: 'Conclave emergency stop is on' }),
+          json: async () => ({ success: false, error: 'ConclaveHub emergency stop is on' }),
         };
       return ok(null);
     });
@@ -89,6 +89,6 @@ describe('agents panel', () => {
     await flush();
     (win.document.querySelector('[data-act="start"]') as HTMLElement).click();
     await flush();
-    expect(win.document.getElementById('agentsNote')!.textContent).toBe('Conclave emergency stop is on');
+    expect(win.document.getElementById('agentsNote')!.textContent).toBe('ConclaveHub emergency stop is on');
   });
 });

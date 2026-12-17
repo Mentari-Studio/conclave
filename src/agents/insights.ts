@@ -1,6 +1,6 @@
 /**
- * @fileoverview Conclave insights and learning graph (BRAINSTORM.md P2 #5, #6). Read only: counters come
- * from Conclave's per-session counters (live sessions) or the copy saved on the agent's session entry when
+ * @fileoverview ConclaveHub insights and learning graph (BRAINSTORM.md P2 #5, #6). Read only: counters come
+ * from ConclaveHub's per-session counters (live sessions) or the copy saved on the agent's session entry when
  * a session closed; skill use from `skill-usage.json`; reviews from `review-state.json`.
  */
 import { taskCounts } from './task-store.js';
@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { claudeProjectsDir } from '../utils/claude-transcript.js';
 import { claudeProjectDirName } from '../case-rename.js';
 import { agentDir, readJsonFile, sessionsOfAgent } from './agent-store.js';
-import { getDoc, putDoc } from './conclave-db.js';
+import { getDoc, putDoc } from './conclavehub-db.js';
 import { readMemory } from './memory-store.js';
 import { listSkills, readLearned, skillUsage } from './skill-store.js';
 
@@ -133,7 +133,7 @@ export async function agentInsights(agentId: string, live: (sessionId: string) =
     if (c) liveCount++;
     let u = c ?? s.usage;
     if (s.goal) goals++;
-    // The interactive CLI no longer prints tokens to the terminal, so Conclave's counters stay 0 there.
+    // The interactive CLI no longer prints tokens to the terminal, so ConclaveHub's counters stay 0 there.
     const t = s.workingDir
       ? await transcriptTokens(
           join(claudeProjectsDir(), claudeProjectDirName(s.workingDir), `${s.sessionId}.jsonl`),

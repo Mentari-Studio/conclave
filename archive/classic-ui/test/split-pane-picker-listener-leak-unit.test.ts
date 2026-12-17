@@ -128,7 +128,7 @@ function makeFakeDocument() {
   };
 }
 
-function loadConclaveAppClass(documentMock: ReturnType<typeof makeFakeDocument>) {
+function loadConclaveHubAppClass(documentMock: ReturnType<typeof makeFakeDocument>) {
   const dir = resolve(import.meta.dirname, '../src/web/public');
   const terminalSplitSrc = readFileSync(resolve(dir, 'terminal-split.js'), 'utf8');
   const context = vm.createContext({
@@ -142,7 +142,7 @@ function loadConclaveAppClass(documentMock: ReturnType<typeof makeFakeDocument>)
     escapeHtml: (s: unknown) => String(s),
   });
   const fakeAppSrc = `
-    class ConclaveApp {
+    class ConclaveHubApp {
       constructor() {
         this.sessions = new Map();
         this.sessionOrder = [];
@@ -152,22 +152,24 @@ function loadConclaveAppClass(documentMock: ReturnType<typeof makeFakeDocument>)
     }
   `;
   vm.runInContext(
-    `${fakeAppSrc}\nwindow.ConclaveSplitPane = { buildSplitPickerSessions: () => [] };\n${terminalSplitSrc}\nglobalThis.__ConclaveApp = ConclaveApp;`,
+    `${fakeAppSrc}\nwindow.ConclaveHubSplitPane = { buildSplitPickerSessions: () => [] };\n${terminalSplitSrc}\nglobalThis.__ConclaveHubApp = ConclaveHubApp;`,
     context
   );
   return (
-    context as { __ConclaveApp: new () => { openSplitPicker: (e?: unknown) => void; _dismissSplitPicker: () => void } }
-  ).__ConclaveApp;
+    context as {
+      __ConclaveHubApp: new () => { openSplitPicker: (e?: unknown) => void; _dismissSplitPicker: () => void };
+    }
+  ).__ConclaveHubApp;
 }
 
 describe('terminal-split.js split-picker document-listener leak (repeated open/close)', () => {
   let documentMock: ReturnType<typeof makeFakeDocument>;
-  let ConclaveApp: ReturnType<typeof loadConclaveAppClass>;
+  let ConclaveHubApp: ReturnType<typeof loadConclaveHubAppClass>;
 
   beforeEach(() => {
     vi.useFakeTimers();
     documentMock = makeFakeDocument();
-    ConclaveApp = loadConclaveAppClass(documentMock);
+    ConclaveHubApp = loadConclaveHubAppClass(documentMock);
   });
 
   afterEach(() => {
@@ -175,7 +177,7 @@ describe('terminal-split.js split-picker document-listener leak (repeated open/c
   });
 
   it('does not grow document click/keydown listeners across repeated open cycles with no dismissal', () => {
-    const app = new ConclaveApp();
+    const app = new ConclaveHubApp();
 
     // Simulates the real failure sequence: the button's onclick re-fires
     // `openSplitPicker()` on every click (e.g. landing on the button's inner
@@ -191,7 +193,7 @@ describe('terminal-split.js split-picker document-listener leak (repeated open/c
   });
 
   it('drops to zero listeners after the outside-click handler fires', () => {
-    const app = new ConclaveApp();
+    const app = new ConclaveHubApp();
     app.openSplitPicker();
     vi.runAllTimers();
     expect(documentMock.__listenerCount('click')).toBe(1);
@@ -203,7 +205,7 @@ describe('terminal-split.js split-picker document-listener leak (repeated open/c
   });
 
   it('never accumulates listeners across many open→dismiss cycles', () => {
-    const app = new ConclaveApp();
+    const app = new ConclaveHubApp();
 
     for (let i = 0; i < 20; i++) {
       app.openSplitPicker();
@@ -216,7 +218,7 @@ describe('terminal-split.js split-picker document-listener leak (repeated open/c
   });
 
   it("does not dismiss when the click lands on the split button's own inner icon (closest() match, not exact-node equality)", () => {
-    const app = new ConclaveApp();
+    const app = new ConclaveHubApp();
     app.openSplitPicker();
     vi.runAllTimers();
     expect(documentMock.__listenerCount('click')).toBe(1);
@@ -236,7 +238,7 @@ describe('terminal-split.js split-picker document-listener leak (repeated open/c
   });
 
   it('dismisses and removes both listeners by identity when a genuine outside click fires', () => {
-    const app = new ConclaveApp();
+    const app = new ConclaveHubApp();
     app.openSplitPicker();
     vi.runAllTimers();
     expect(documentMock.__listenerCount('click')).toBe(1);
@@ -249,7 +251,7 @@ describe('terminal-split.js split-picker document-listener leak (repeated open/c
   });
 
   it('dismisses and removes both listeners by identity when Escape fires', () => {
-    const app = new ConclaveApp();
+    const app = new ConclaveHubApp();
     app.openSplitPicker();
     vi.runAllTimers();
     expect(documentMock.__listenerCount('keydown')).toBe(1);

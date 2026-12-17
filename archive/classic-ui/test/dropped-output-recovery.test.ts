@@ -31,13 +31,13 @@ function loadConstants() {
   vm.runInContext(readFileSync(resolve(publicDir, 'constants.js'), 'utf8'), context, { filename: 'constants.js' });
   return (
     context.window as {
-      ConclaveDroppedOutput: {
+      ConclaveHubDroppedOutput: {
         shouldRetryDroppedOutputRecovery: (s: RetryState) => boolean;
         DROP_RECOVERY_DELAY_MS: number;
         DROP_RECOVERY_MAX_ATTEMPTS: number;
       };
     }
-  ).ConclaveDroppedOutput;
+  ).ConclaveHubDroppedOutput;
 }
 
 const { shouldRetryDroppedOutputRecovery, DROP_RECOVERY_MAX_ATTEMPTS, DROP_RECOVERY_DELAY_MS } = loadConstants();
@@ -101,11 +101,11 @@ function loadAppPrototype(): Record<string, unknown> {
   vm.runInContext(
     `${readFileSync(resolve(publicDir, 'constants.js'), 'utf8')}\n` +
       `${readFileSync(resolve(publicDir, 'app.js'), 'utf8')}\n` +
-      `globalThis.__ConclaveApp = ConclaveApp;\nglobalThis.__crashDiag = _crashDiag;`,
+      `globalThis.__ConclaveHubApp = ConclaveHubApp;\nglobalThis.__crashDiag = _crashDiag;`,
     context
   );
   crashTrail = (context as { __crashDiag: { _entries: string[] } }).__crashDiag._entries;
-  return (context as { __ConclaveApp: { prototype: Record<string, unknown> } }).__ConclaveApp.prototype;
+  return (context as { __ConclaveHubApp: { prototype: Record<string, unknown> } }).__ConclaveHubApp.prototype;
 }
 
 let crashTrail: string[] = [];

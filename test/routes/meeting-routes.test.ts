@@ -9,7 +9,7 @@ import { createMeetingActivity } from '../../src/web/meeting-activity.js';
 import { createMeetingService } from '../../src/web/meeting-service.js';
 import { registerMeetingRoutes } from '../../src/web/routes/meeting-routes.js';
 import { getAuthUser } from '../../src/web/route-helpers.js';
-import { resetConclaveDbForTests } from '../../src/agents/conclave-db.js';
+import { resetConclaveHubDbForTests } from '../../src/agents/conclavehub-db.js';
 
 let app: FastifyInstance;
 const delivered: string[] = [];
@@ -17,7 +17,7 @@ const broadcastReaction = vi.fn();
 
 beforeEach(async () => {
   await fs.rm(agentsRoot(), { recursive: true, force: true });
-  resetConclaveDbForTests();
+  resetConclaveHubDbForTests();
   clearMeetings();
   await createAgent({ id: 'ann', name: 'Ann' });
   await createAgent({ id: 'bob', name: 'Bob' });
@@ -59,7 +59,7 @@ const say = (sid: string, body: object) =>
   app.inject({
     method: 'POST',
     url: '/api/agents/self/meeting/say',
-    headers: { 'x-conclave-parent-session': sid },
+    headers: { 'x-conclavehub-parent-session': sid },
     payload: body,
   });
 
@@ -113,7 +113,7 @@ describe('meeting routes', () => {
     const r = await app.inject({
       method: 'POST',
       url: `/api/meetings/${id}/end`,
-      headers: { 'x-conclave-parent-session': 'sess-ann-00001' },
+      headers: { 'x-conclavehub-parent-session': 'sess-ann-00001' },
     });
     expect(r.statusCode).toBe(403);
     expect((await app.inject({ method: 'POST', url: `/api/meetings/${id}/end` })).json().data.state).toBe('ended');

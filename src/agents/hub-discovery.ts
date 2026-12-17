@@ -1,7 +1,7 @@
 /**
  * @fileoverview Hub auto-discovery for member pairing: given a bare IP, hostname, or URL
- * (with an optional custom port), probes Conclave's default ports (3155, 3000, 443, 80)
- * and confirms a live Conclave hub is listening before pairing or migrating.
+ * (with an optional custom port), probes ConclaveHub's default ports (3155, 3000, 443, 80)
+ * and confirms a live hub is listening before pairing or migrating.
  */
 import { DEFAULT_WEB_PORT } from '../config/instance.js';
 
@@ -49,7 +49,7 @@ export function buildHubCandidates(rawAddress: string, rawPort?: string | number
         return [u.origin];
       }
       if (u.port) return [u.origin];
-      // Full URL without explicit port: try exact origin first, then default Conclave port
+      // Full URL without explicit port: try exact origin first, then default ConclaveHub port
       return Array.from(new Set([u.origin, `${u.protocol}//${u.hostname}:${DEFAULT_WEB_PORT}`]));
     } catch {
       return [];
@@ -137,7 +137,7 @@ async function probeCandidate(
 }
 
 /**
- * Probes candidate URLs for a Conclave hub and returns the first responding hub URL.
+ * Probes candidate URLs for a hub and returns the first responding hub URL.
  * Returns a clear hint about custom port / firewall if none respond.
  */
 export async function discoverHub(
@@ -151,7 +151,7 @@ export async function discoverHub(
     return {
       found: false,
       tried: [],
-      hint: 'Enter a hub IP address, hostname, or URL (for example 192.168.1.50 or https://hub.conclave.cloud).',
+      hint: 'Enter a hub IP address, hostname, or URL (for example 192.168.1.50 or https://hub.conclavehub.com).',
     };
   }
 
@@ -165,6 +165,6 @@ export async function discoverHub(
   return {
     found: false,
     tried,
-    hint: `No Conclave hub responded on ${tried.join(', ')}. Enter the custom port if your hub uses a different port, or check that the hub is running and its firewall allows incoming connections on port ${DEFAULT_WEB_PORT}.`,
+    hint: `No hub responded on ${tried.join(', ')}. Enter the custom port if your hub uses a different port, or check that the hub is running and its firewall allows incoming connections on port ${DEFAULT_WEB_PORT}.`,
   };
 }

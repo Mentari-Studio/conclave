@@ -1,10 +1,10 @@
 /**
- * @fileoverview A `conclave tui` attach takes the window size back when you type
+ * @fileoverview A `conclavehub tui` attach takes the window size back when you type
  * in it, after a browser tab re-pinned the window to its own size.
  *
- * Against a real tmux on a private socket (never Conclave's). Two attach clients
+ * Against a real tmux on a private socket (never ConclaveHub's). Two attach clients
  * on ptys: one is the TUI's terminal, the other is what a browser tab is (one
- * `tmux attach-session` per session, sized by Conclave). The browser's resize is
+ * `tmux attach-session` per session, sized by ConclaveHub). The browser's resize is
  * what `Session.resize()` does: resize its client's pty, then
  * `TmuxManager.resizeWindow()`'s `resize-window -x -y`, which puts the window
  * on `manual`.
@@ -34,8 +34,8 @@ const hasTmux = (() => {
 })();
 
 describe.skipIf(!hasTmux)('TUI attach follows the terminal you type in', () => {
-  const socket = `conclave-tui-follow-${process.pid}`;
-  const alpha = 'conclave-aaaa3333';
+  const socket = `conclavehub-tui-follow-${process.pid}`;
+  const alpha = 'conclavehub-aaaa3333';
   const run = (args: readonly string[]): string =>
     execFileSync('tmux', ['-L', socket, '-f', '/dev/null', ...args], {
       encoding: 'utf8',
@@ -87,7 +87,7 @@ describe.skipIf(!hasTmux)('TUI attach follows the terminal you type in', () => {
   }
 
   /**
-   * Conclave's web resize, as `Session.resize()` does it: the tab's attach
+   * ConclaveHub's web resize, as `Session.resize()` does it: the tab's attach
    * client's pty, then `TmuxManager.resizeWindow()`'s `resize-window`.
    */
   async function browserResize(term: pty.IPty, cols: number, rows: number): Promise<void> {
@@ -135,7 +135,7 @@ describe.skipIf(!hasTmux)('TUI attach follows the terminal you type in', () => {
     expect(run(['show-hooks', '-g'])).not.toContain('[91]');
     expect(await waitFor(() => windowSize() === '200x50 latest')).toBe(true);
 
-    // A phone opens the session: Conclave's client attaches and is resized to it.
+    // A phone opens the session: ConclaveHub's client attaches and is resized to it.
     const browser = attach(60, 30);
     expect(await waitFor(() => ttyOf(browser) !== '')).toBe(true);
     await browserResize(browser, 61, 30);
@@ -160,7 +160,7 @@ describe.skipIf(!hasTmux)('TUI attach follows the terminal you type in', () => {
     tui.write('a');
     expect(await waitFor(() => windowSize() === '200x50 latest')).toBe(true);
 
-    // Conclave's own attach (`setManualWindowSize()`) sets manual with no resize.
+    // ConclaveHub's own attach (`setManualWindowSize()`) sets manual with no resize.
     browser.write('b');
     expect(await waitFor(() => windowSize() === '61x30 latest')).toBe(true);
     run(['set-window-option', '-t', alpha, 'window-size', 'manual']);
@@ -186,7 +186,7 @@ describe.skipIf(!hasTmux)('TUI attach follows the terminal you type in', () => {
     await client.disarmFollowTyping(alpha, tuiTty);
     expect(run(['show-options', '-t', alpha])).not.toContain(TUI_FOLLOW_OWNER);
     expect(hooks()).not.toContain('[91]');
-    // Disarmed: Conclave's resize pins the window again, and typing changes nothing.
+    // Disarmed: ConclaveHub's resize pins the window again, and typing changes nothing.
     await browserResize(browser, 64, 30);
     expect(windowSize()).toBe('64x30 manual');
     tui.write('a');

@@ -21,7 +21,7 @@ function buildMultipart(
   body: Buffer;
   contentType: string;
 } {
-  const boundary = '----conclaveOtaBoundary7f3a';
+  const boundary = '----conclavehubOtaBoundary7f3a';
   const chunks: Buffer[] = [];
   for (const [key, value] of Object.entries(fields)) {
     chunks.push(
@@ -49,9 +49,9 @@ describe('android OTA routes', () => {
   let broadcast: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
-    prevDataDir = process.env.CONCLAVE_DATA_DIR;
-    dataDir = mkdtempSync(join(tmpdir(), 'conclave-android-ota-'));
-    process.env.CONCLAVE_DATA_DIR = dataDir;
+    prevDataDir = process.env.CONCLAVEHUB_DATA_DIR;
+    dataDir = mkdtempSync(join(tmpdir(), 'conclavehub-android-ota-'));
+    process.env.CONCLAVEHUB_DATA_DIR = dataDir;
 
     app = Fastify({ logger: false });
     await app.register(fastifyMultipart, { limits: { fileSize: 150 * 1024 * 1024, files: 1, fields: 8 } });
@@ -77,8 +77,8 @@ describe('android OTA routes', () => {
 
   afterEach(async () => {
     await app.close();
-    if (prevDataDir === undefined) delete process.env.CONCLAVE_DATA_DIR;
-    else process.env.CONCLAVE_DATA_DIR = prevDataDir;
+    if (prevDataDir === undefined) delete process.env.CONCLAVEHUB_DATA_DIR;
+    else process.env.CONCLAVEHUB_DATA_DIR = prevDataDir;
     rmSync(dataDir, { recursive: true, force: true });
   });
 
@@ -108,12 +108,12 @@ describe('android OTA routes', () => {
   });
 
   it('uploads, serves with ETag/304, broadcasts SSE, and deletes OTA APK', async () => {
-    const fakeApk = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from('conclave-apk-body')]);
+    const fakeApk = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from('conclavehub-apk-body')]);
     const expectedSha = createHash('sha256').update(fakeApk).digest('hex');
 
     const { body, contentType } = buildMultipart(
       { versionCode: '2', versionName: '0.2.0', releaseNotes: 'OTA support' },
-      'conclave.apk',
+      'conclavehub.apk',
       fakeApk
     );
     const up = await app.inject({

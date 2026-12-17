@@ -1,7 +1,7 @@
 /**
  * @fileoverview Safety Net status & repair API routes (`GET /api/security/status`, `POST /api/security/repair`).
  *
- * Powers the live "Safety Net Active" shield badge in the Conclave header and the `/safety` page.
+ * Powers the live "Safety Net Active" shield badge in the ConclaveHub header and the `/safety` page.
  *
  * @module web/routes/security-routes
  */
@@ -76,7 +76,8 @@ function buildStatusPayload(deep: boolean) {
       {
         id: 'writes',
         label: 'Sensitive File-Write Guard',
-        detail: 'Blocks writes to ~/.ssh, ~/.aws, ~/.kube, ~/.gnupg, .env*, /etc/sudoers, and Conclave secret configs',
+        detail:
+          'Blocks writes to ~/.ssh, ~/.aws, ~/.kube, ~/.gnupg, .env*, /etc/sudoers, and ConclaveHub secret configs',
         active: true,
       },
       {

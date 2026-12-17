@@ -219,13 +219,13 @@ describe('multi-user scoping', () => {
   let savedMultiuser: string | undefined;
 
   beforeEach(() => {
-    savedMultiuser = process.env.CONCLAVE_MULTIUSER;
-    process.env.CONCLAVE_MULTIUSER = '1';
+    savedMultiuser = process.env.CONCLAVEHUB_MULTIUSER;
+    process.env.CONCLAVEHUB_MULTIUSER = '1';
   });
 
   afterEach(() => {
-    if (savedMultiuser === undefined) delete process.env.CONCLAVE_MULTIUSER;
-    else process.env.CONCLAVE_MULTIUSER = savedMultiuser;
+    if (savedMultiuser === undefined) delete process.env.CONCLAVEHUB_MULTIUSER;
+    else process.env.CONCLAVEHUB_MULTIUSER = savedMultiuser;
   });
 
   it('serves the owner normally', async () => {

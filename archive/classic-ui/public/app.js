@@ -1,7 +1,7 @@
 /**
- * @fileoverview Core UI controller for Conclave — tab-based terminal manager with xterm.js.
+ * @fileoverview Core UI controller for ConclaveHub — tab-based terminal manager with xterm.js.
  *
- * Defines the ConclaveApp class (constructor, init, SSE connection, session lifecycle, tabs,
+ * Defines the ConclaveHubApp class (constructor, init, SSE connection, session lifecycle, tabs,
  * navigation). Domain-specific methods are mixed in from separate modules via Object.assign:
  *
  *   terminal-ui.js   — Terminal setup, rendering pipeline, controls
@@ -17,7 +17,7 @@
  * ═══ Sections in this file ═══
  *
  *   SSE Handler Map            — Event-to-method routing table (resolves at runtime via `this`)
- *   ConclaveApp Class           — Constructor and all state initialization (~80 properties)
+ *   ConclaveHubApp Class           — Constructor and all state initialization (~80 properties)
  *   Pending Hooks              — Hook state machine for tab alerts
  *   Init                       — App bootstrap, mobile setup, WebGL init
  *   Event Listeners            — Keyboard shortcuts, resize, beforeunload
@@ -33,8 +33,8 @@
  *   Timer / Tokens             — Session timer, token/cost display
  *   Module Init                — localStorage migration, app instantiation
  *
- * @class ConclaveApp
- * @globals {ConclaveApp} app - Singleton instance (also on window.app)
+ * @class ConclaveHubApp
+ * @globals {ConclaveHubApp} app - Singleton instance (also on window.app)
  *
  * @dependency constants.js (SSE_EVENTS, timing constants, escapeHtml, DEC_SYNC_STRIP_RE)
  * @dependency mobile-handlers.js (MobileDetection, KeyboardHandler, SwipeHandler)
@@ -46,7 +46,7 @@
  * @loadorder 6 of 15 — loaded after keyboard-accessory.js, before terminal-ui.js
  */
 
-// Conclave App - Tab-based Terminal UI
+// ConclaveHub App - Tab-based Terminal UI
 // Constants, utilities, and escapeHtml() are in constants.js (loaded before this file)
 // MobileDetection, KeyboardHandler, SwipeHandler are in mobile-handlers.js
 // DeepgramProvider, VoiceInput are in voice-input.js
@@ -55,7 +55,7 @@
 // Global Error & Performance Diagnostics
 // ═══════════════════════════════════════════════════════════════
 // Writes breadcrumbs to localStorage so they survive tab freezes.
-// After a crash, check: localStorage.getItem('conclave-crash-diag')
+// After a crash, check: localStorage.getItem('conclavehub-crash-diag')
 
 const _crashDiag = {
   _entries: [],
@@ -70,12 +70,12 @@ const _crashDiag = {
     // control (a WebSocket close `reason` arrives from the server). A newline
     // in there forges extra entries in the trail; an unbounded string can fill
     // the storage quota and silently kill every later breadcrumb. Flatten and
-    // cap. ConclaveDiag is loaded before app.js, but guard anyway — a
+    // cap. ConclaveHubDiag is loaded before app.js, but guard anyway — a
     // diagnostic that can throw is worse than no diagnostic.
-    // Bound to a local FIRST: `ConclaveDiag?.x` still throws a ReferenceError
+    // Bound to a local FIRST: `ConclaveHubDiag?.x` still throws a ReferenceError
     // when the identifier was never declared, and this is the one function in
     // the app that must never throw.
-    const diag = typeof ConclaveDiag !== 'undefined' ? ConclaveDiag : null;
+    const diag = typeof ConclaveHubDiag !== 'undefined' ? ConclaveHubDiag : null;
     const flat = diag?.sanitizeDiagEntry
       ? diag.sanitizeDiagEntry(msg)
       : String(msg == null ? '' : msg)
@@ -84,7 +84,7 @@ const _crashDiag = {
     const entry = `${new Date().toISOString().slice(11,23)} ${flat}`;
     this._entries.push(entry);
     if (this._entries.length > this._maxEntries) this._entries.shift();
-    try { localStorage.setItem('conclave-crash-diag', this._entries.join('\n')); } catch {}
+    try { localStorage.setItem('conclavehub-crash-diag', this._entries.join('\n')); } catch {}
   }
 };
 
@@ -92,10 +92,10 @@ const _crashDiag = {
 // distinct page id — an iOS PWA reload wipes the in-memory trail, and without
 // this the fresh page's first beacon would be all the server ever sees.
 try {
-  const prev = localStorage.getItem('conclave-crash-diag');
+  const prev = localStorage.getItem('conclavehub-crash-diag');
   if (prev) {
     console.log('[CRASH-DIAG] Previous session breadcrumbs:\n' + prev);
-    navigator.sendBeacon(ConclaveBase.url('/api/crash-diag'), JSON.stringify({ data: prev, id: _crashDiag._pageId + '-prev' }));
+    navigator.sendBeacon(ConclaveHubBase.url('/api/crash-diag'), JSON.stringify({ data: prev, id: _crashDiag._pageId + '-prev' }));
   }
 } catch {}
 _crashDiag.log('PAGE LOAD');
@@ -104,12 +104,12 @@ _crashDiag.log('PAGE LOAD');
 function _crashDiagBeacon() {
   try {
     if (_crashDiag._entries.length > 0) {
-      navigator.sendBeacon(ConclaveBase.url('/api/crash-diag'), JSON.stringify({ data: _crashDiag._entries.join('\n'), id: _crashDiag._pageId }));
+      navigator.sendBeacon(ConclaveHubBase.url('/api/crash-diag'), JSON.stringify({ data: _crashDiag._entries.join('\n'), id: _crashDiag._pageId }));
     }
   } catch {}
 }
 setInterval(() => {
-  try { localStorage.setItem('conclave-crash-heartbeat', String(Date.now())); } catch {}
+  try { localStorage.setItem('conclavehub-crash-heartbeat', String(Date.now())); } catch {}
   _crashDiagBeacon();
 }, 2000);
 // iOS suspends JS the instant the app is backgrounded — entries logged since
@@ -207,7 +207,7 @@ const _SSE_HANDLER_MAP = [
   [SSE_EVENTS.CRON_RUN_CREATED, '_onCronRunChanged'],
   [SSE_EVENTS.CRON_RUN_UPDATED, '_onCronRunChanged'],
 
-  // Conclave
+  // ConclaveHub
   [SSE_EVENTS.AGENT_SKILL_LEARNED, '_onAgentSkillLearned'],
   [SSE_EVENTS.AGENT_TASK, '_onAgentTask'],
   [SSE_EVENTS.AGENT_USAGE, '_onAgentSkillLearned'],
@@ -347,11 +347,11 @@ function parseSessionPrefix(name) {
 }
 
 // ═══════════════════════════════════════════════════════════════
-// Exited-agent tab label (arkiven4/conclave#446)
+// Exited-agent tab label (Mentari-Studio/conclavehub#446)
 // ═══════════════════════════════════════════════════════════════
 // The server publishes session.paneExit when the agent inside a local tmux
 // pane has exited while remain-on-exit kept the pane. The field is tri-state
-// and its third state is absence, which means Conclave does not know — that
+// and its third state is absence, which means ConclaveHub does not know — that
 // renders as nothing here and must never read as alive.
 //
 // status and signal are each optional, because tmux can know the pane died
@@ -546,7 +546,7 @@ const DEFAULT_SHORTCUTS = [
   // chord must reach the terminal untouched. Every xterm key handler swallows a
   // chord that applies, so it never reaches a PTY. Defaults: Ctrl+Shift+G makes
   // xterm emit nothing (a shifted Ctrl letter) and overrides only the browser's
-  // find-previous; Alt+Shift+Arrows are bound by no CLI Conclave runs. The
+  // find-previous; Alt+Shift+Arrows are bound by no CLI ConclaveHub runs. The
   // arrow chords (focus, move) never apply in a text field, where shifted
   // arrows select (tileShortcutFor).
   {
@@ -699,7 +699,7 @@ const DEFAULT_SHORTCUTS = [
 
 
 // ═══════════════════════════════════════════════════════════════
-// ConclaveApp Class — constructor and global state
+// ConclaveHubApp Class — constructor and global state
 // ═══════════════════════════════════════════════════════════════
 
 /**
@@ -734,7 +734,7 @@ const TAB_LAYOUT_PENDING_MAX_AGE_MS = 60000;
 /** How long a collapsed group's header stays marked after a tab arrives in it. */
 const TAB_GROUP_ARRIVAL_MS = 2000;
 
-class ConclaveApp {
+class ConclaveHubApp {
   constructor() {
     this.sessions = new Map();
     this._shortIdCache = new Map(); // Cache session ID .slice(0, 8) results
@@ -983,14 +983,14 @@ class ConclaveApp {
     // (computeSseStale in constants.js); these are its inputs. The threshold
     // is an instance field so a browser test can shrink it.
     this._sseLastMessageAt = 0;
-    this._sseStaleTimeoutMs = window.ConclaveSseStale?.TIMEOUT_MS ?? 45000;
+    this._sseStaleTimeoutMs = window.ConclaveHubSseStale?.TIMEOUT_MS ?? 45000;
     this._sseStaleWatchdog = null;
     // Connect timeout: the watchdog only judges a 'connected' stream, and an
     // attempt whose request hangs never opens AND never errors. Each attempt
     // is bounded by this timer (armed in connectSSE, cleared on open, on
     // failure and at the top of every connectSSE so timers never stack).
     this._sseConnectTimeout = null;
-    this._sseConnectTimeoutMs = window.ConclaveSseStale?.CONNECT_TIMEOUT_MS ?? 15000;
+    this._sseConnectTimeoutMs = window.ConclaveHubSseStale?.CONNECT_TIMEOUT_MS ?? 15000;
 
     // Connection-loss UI (banner + full-screen overlay). The decision itself is
     // pure and lives in constants.js (computeConnectionLossUi); these are just
@@ -1400,7 +1400,7 @@ class ConclaveApp {
 
   _disableWebGLSticky(reason) {
     try {
-      localStorage.setItem('conclave-webgl-disabled', JSON.stringify({ reason, at: Date.now() }));
+      localStorage.setItem('conclavehub-webgl-disabled', JSON.stringify({ reason, at: Date.now() }));
     } catch {}
   }
 
@@ -1563,7 +1563,7 @@ class ConclaveApp {
    * which an SSE reconnect rebuilds with the grid still open.
    */
   _sseFilterSessionId(sessionId) {
-    if (this._tilesOwnTerminal?.()) return window.ConclaveTileGrid?.TILE_GRID_SSE_FILTER || sessionId;
+    if (this._tilesOwnTerminal?.()) return window.ConclaveHubTileGrid?.TILE_GRID_SSE_FILTER || sessionId;
     return sessionId;
   }
 
@@ -1605,11 +1605,11 @@ class ConclaveApp {
    *  server-injected global (fallback). Returns null for the normal dashboard. */
   _detectSoloSessionId() {
     try {
-      if (typeof window !== 'undefined' && typeof window.__CONCLAVE_SOLO__ === 'string' && window.__CONCLAVE_SOLO__) {
-        return window.__CONCLAVE_SOLO__;
+      if (typeof window !== 'undefined' && typeof window.__CONCLAVEHUB_SOLO__ === 'string' && window.__CONCLAVEHUB_SOLO__) {
+        return window.__CONCLAVEHUB_SOLO__;
       }
       // Strip the reverse-proxy base so the match works under a sub-path mount.
-      const base = window.ConclaveBase?.base || '';
+      const base = window.ConclaveHubBase?.base || '';
       let path = location.pathname;
       if (base && path.startsWith(base)) path = path.slice(base.length) || '/';
       const m = path.match(/^\/session\/([^/]+)\/?$/);
@@ -1621,7 +1621,7 @@ class ConclaveApp {
    *  link to the same session is then a change the browser reports, even
    *  after you have clicked away to another tab. Returns the id or null. */
   _takeUrlSession() {
-    const id = window.ConclaveUrlSession?.sessionIdFromFragment(location.hash) ?? null;
+    const id = window.ConclaveHubUrlSession?.sessionIdFromFragment(location.hash) ?? null;
     if (id) {
       try { history.replaceState(history.state, '', location.pathname + location.search); } catch {}
     }
@@ -1712,7 +1712,7 @@ class ConclaveApp {
     // either, so a hosted tab could never re-dock: refuse before asking the host.
     const hosted = this.hasHostWindows() && !this.windowChannel
       ? false
-      : this.openInHostWindow(ConclaveBase.url('/session/' + encodeURIComponent(id)));
+      : this.openInHostWindow(ConclaveHubBase.url('/session/' + encodeURIComponent(id)));
     if (hosted !== null) {
       if (!hosted) {
         this.showToast?.('Could not open a new window for this session', 'error');
@@ -1724,7 +1724,7 @@ class ConclaveApp {
     }
     const features = this._detachWindowFeatures(placement);
     let win = null;
-    try { win = window.open(ConclaveBase.url('/session/' + encodeURIComponent(id)), 'conclave-session-' + id, features); } catch {}
+    try { win = window.open(ConclaveHubBase.url('/session/' + encodeURIComponent(id)), 'conclavehub-session-' + id, features); } catch {}
     if (!win) {
       this.showToast?.('Pop-out blocked — allow popups for this site to detach a session', 'error');
       return;
@@ -1753,14 +1753,14 @@ class ConclaveApp {
 
   /**
    * The embedding app's window opener, when there is one. A native wrapper
-   * exposes `window.ConclaveHost.openWindow(absoluteUrl)` (anything but false
+   * exposes `window.ConclaveHubHost.openWindow(absoluteUrl)` (anything but false
    * counts as opened) to say it can put a page in a window of its own; browsers
    * never define it.
    * @returns {boolean} whether a host window opener is present
    */
   hasHostWindows() {
     try {
-      return typeof window !== 'undefined' && typeof window.ConclaveHost?.openWindow === 'function';
+      return typeof window !== 'undefined' && typeof window.ConclaveHubHost?.openWindow === 'function';
     } catch { return false; }
   }
 
@@ -1776,7 +1776,7 @@ class ConclaveApp {
   }
 
   /**
-   * Open an http(s) URL in a host window, usually Conclave's own origin (a saved
+   * Open an http(s) URL in a host window, usually ConclaveHub's own origin (a saved
    * web tab passes its own).
    * @param {string} url absolute or base-relative URL
    * @returns {boolean|null} null when there is no host (use window.open),
@@ -1785,7 +1785,7 @@ class ConclaveApp {
   openInHostWindow(url) {
     if (!this.hasHostWindows()) return null;
     try {
-      return window.ConclaveHost.openWindow(new URL(url, location.href).href) !== false;
+      return window.ConclaveHubHost.openWindow(new URL(url, location.href).href) !== false;
     } catch { return false; }
   }
 
@@ -1880,7 +1880,7 @@ class ConclaveApp {
   /** Open the cross-window BroadcastChannel and wire role-specific handlers. */
   _initWindowChannel() {
     if (typeof BroadcastChannel === 'undefined') return;
-    try { this.windowChannel = new BroadcastChannel('conclave-windows'); }
+    try { this.windowChannel = new BroadcastChannel('conclavehub-windows'); }
     catch { this.windowChannel = null; return; }
     this.windowChannel.onmessage = (e) => this._onWindowMessage(e.data);
     if (this.isSoloWindow) {
@@ -1920,7 +1920,7 @@ class ConclaveApp {
       // open by window.open, so ask the host when it offers the call.
       if (msg.type === 'close-request') { this._releaseSoloWindow(); }
       else if (msg.type === 'focus-request') {
-        try { if (typeof window.ConclaveHost?.focusWindow === 'function') window.ConclaveHost.focusWindow(); else window.focus(); } catch {}
+        try { if (typeof window.ConclaveHubHost?.focusWindow === 'function') window.ConclaveHubHost.focusWindow(); else window.focus(); } catch {}
       }
       return;
     }
@@ -1983,7 +1983,7 @@ class ConclaveApp {
   /** Solo window: close itself (the re-dock button and a dashboard close-request). */
   _closeSoloWindow() {
     try {
-      if (typeof window.ConclaveHost?.closeWindow === 'function') window.ConclaveHost.closeWindow();
+      if (typeof window.ConclaveHubHost?.closeWindow === 'function') window.ConclaveHubHost.closeWindow();
       else window.close();
     } catch {}
   }
@@ -1994,7 +1994,7 @@ class ConclaveApp {
     this._closeSoloWindow();
     if (this.isEmbeddedTerminal) return;
     setTimeout(() => {
-      if (!window.closed) location.href = ConclaveBase.url('/sessions');
+      if (!window.closed) location.href = ConclaveHubBase.url('/sessions');
     }, 250);
   }
 
@@ -2024,7 +2024,7 @@ class ConclaveApp {
     const title = document.createElement('h2');
     title.textContent = 'Session moved';
     const text = document.createElement('p');
-    text.textContent = 'This session is back in a Conclave window. This one can be closed.';
+    text.textContent = 'This session is back in a ConclaveHub window. This one can be closed.';
     const btn = document.createElement('button');
     btn.className = 'btn-primary';
     btn.textContent = 'Close window';
@@ -2050,7 +2050,7 @@ class ConclaveApp {
     if (redock) redock.style.display = '';
     // Detach Tiles: the title drags onto a dashboard's tiles to dock there.
     if (!this.isEmbeddedTerminal) this._installSoloTileHandle?.();
-    document.title = name + ' — ' + (window.ConclaveI18n?.displayName || 'Conclave');
+    document.title = name + ' — ' + (window.ConclaveHubI18n?.displayName || 'ConclaveHub');
     if (this.notificationManager) this.notificationManager.originalTitle = document.title;
     // Neutralize the dashboard-only brand click in a solo window.
     const logo = document.querySelector('.header-brand .logo');
@@ -2068,8 +2068,8 @@ class ConclaveApp {
       + '<p>This session has ended or is no longer available.</p>'
       + '<button class="btn-primary" onclick="app._leaveSoloWindow()">Close window</button>';
     document.body.appendChild(el);
-    document.title = (window.conclaveT?.('Session ended') || 'Session ended')
-      + ' — ' + (window.ConclaveI18n?.displayName || 'Conclave');
+    document.title = (window.conclavehubT?.('Session ended') || 'Session ended')
+      + ' — ' + (window.ConclaveHubI18n?.displayName || 'ConclaveHub');
   }
 
   connectSSE() {
@@ -2120,7 +2120,7 @@ class ConclaveApp {
     const _sseParams = new URLSearchParams({ clientId: this._clientId });
     const _sseFilterId = this._sseFilterSessionId(this.activeSessionId);
     if (_sseFilterId) _sseParams.set('sessions', _sseFilterId);
-    const eventSource = new EventSource(ConclaveBase.url(`/api/events?${_sseParams.toString()}`));
+    const eventSource = new EventSource(ConclaveHubBase.url(`/api/events?${_sseParams.toString()}`));
     this.eventSource = eventSource;
 
     // Bound the attempt. A request that never gets response headers leaves
@@ -2273,12 +2273,12 @@ class ConclaveApp {
     });
     // Multi-user admin: live-refresh whichever admin views (panel/Users tab) are open.
     addListener(SSE_EVENTS.ADMIN_USERS_CHANGED, () => {
-      window.conclaveAdmin?.onUsersChanged?.();
+      window.conclavehubAdmin?.onUsersChanged?.();
     });
     // Base image auto-build on first Docker case (build-on-first-use). A single
     // multi-minute event; surface start/finish so the Run spinner is explained.
     addListener(SSE_EVENTS.DOCKER_IMAGE_BUILD_STARTED, () => {
-      this.showToast('Building the Conclave agent image (first Docker case, a few minutes)...', 'info', {
+      this.showToast('Building the ConclaveHub agent image (first Docker case, a few minutes)...', 'info', {
         duration: 8000,
       });
     });
@@ -2378,7 +2378,7 @@ class ConclaveApp {
    * nothing at all.
    */
   _checkSseStale() {
-    const policy = window.ConclaveSseStale;
+    const policy = window.ConclaveHubSseStale;
     if (!policy) return;
     const now = Date.now();
     const stale = policy.compute({
@@ -2492,7 +2492,7 @@ class ConclaveApp {
     // when the thing you were looking at was taken away.
     if (this.activeSessionId === data.id && !this._closingSessions.has(data.id)) {
       this.activeSessionId = null;
-      try { localStorage.removeItem('conclave-active-session'); } catch {}
+      try { localStorage.removeItem('conclavehub-active-session'); } catch {}
       this.terminal.clear();
       this.showWelcome();
     }
@@ -2662,7 +2662,7 @@ class ConclaveApp {
       } catch {
         // Treated as "did not repaint" — retrying is the entire point of this.
       }
-      const retry = window.ConclaveDroppedOutput.shouldRetryDroppedOutputRecovery({
+      const retry = window.ConclaveHubDroppedOutput.shouldRetryDroppedOutputRecovery({
         repainted,
         timedOut,
         attempt,
@@ -2676,7 +2676,7 @@ class ConclaveApp {
       // a bare global resolves in a browser but not in the vm harnesses the gate
       // runs app.js under, and this body executes inside a timer where a
       // ReferenceError would be swallowed — taking the recovery with it.
-    }, window.ConclaveDroppedOutput.DROP_RECOVERY_DELAY_MS);
+    }, window.ConclaveHubDroppedOutput.DROP_RECOVERY_DELAY_MS);
   }
 
   // ═══════════════════════════════════════════════════════════════
@@ -2769,7 +2769,7 @@ class ConclaveApp {
     const placeholders = [];
     const masked = text.replace(fenceRe, (m) => {
       placeholders.push(m);
-      return `__CONCLAVE_FENCE_${placeholders.length - 1}__`;
+      return `__CONCLAVEHUB_FENCE_${placeholders.length - 1}__`;
     });
 
     // Split on blank-line paragraph boundaries; wrap any paragraph containing
@@ -2779,13 +2779,13 @@ class ConclaveApp {
       .map((chunk) => {
         if (/^\n{2,}$/.test(chunk)) return chunk; // keep separators
         if (!chunk.trim()) return chunk;
-        if (chunk.includes('__CONCLAVE_FENCE_')) return chunk;
+        if (chunk.includes('__CONCLAVEHUB_FENCE_')) return chunk;
         if (BOX_PATTERN.test(chunk)) return '\n```\n' + chunk + '\n```\n';
         return chunk;
       })
       .join('');
 
-    return processed.replace(/__CONCLAVE_FENCE_(\d+)__/g, (_m, i) => placeholders[Number(i)]);
+    return processed.replace(/__CONCLAVEHUB_FENCE_(\d+)__/g, (_m, i) => placeholders[Number(i)]);
   }
 
   /**
@@ -2861,7 +2861,7 @@ class ConclaveApp {
         //
         // This pass runs AFTER sanitizing, so it is the only source of these two
         // attributes: whatever an agent wrote is already gone, and `rel` is set on
-        // the same element in the same breath, so no page Conclave opens ever gets
+        // the same element in the same breath, so no page ConclaveHub opens ever gets
         // a `window.opener` handle back (reverse tabnabbing).
         //
         // A fragment link stays in-page, and mailto:/tel: are handed to the OS —
@@ -2927,7 +2927,7 @@ class ConclaveApp {
         ev.preventDefault();
         ev.stopPropagation();
         const root = fragmentLink.closest('.rv-text') || body;
-        const target = window.ConclaveMarkdownAnchors?.find(root, fragmentLink.getAttribute('href'));
+        const target = window.ConclaveHubMarkdownAnchors?.find(root, fragmentLink.getAttribute('href'));
         if (target) {
           const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
           target.scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' });
@@ -3137,7 +3137,7 @@ class ConclaveApp {
     if (typeof findFilePathLinks !== 'function') return;
 
     // A markdown link whose destination is a path (`[report](/home/me/run/x.json)`,
-    // Codex's usual way of citing a file) resolved against Conclave's own origin
+    // Codex's usual way of citing a file) resolved against ConclaveHub's own origin
     // and opened a 404 in a new tab. Give it the linkified-path shape instead;
     // links with a scheme or `//host` keep their own behaviour.
     for (const a of root.querySelectorAll('a[href]')) {
@@ -3319,7 +3319,7 @@ class ConclaveApp {
         this._bindResponseViewerInteractions(body);
       } else {
         body.textContent =
-          window.conclaveT?.('No response yet — send a message in this session first.') ||
+          window.conclavehubT?.('No response yet — send a message in this session first.') ||
           'No response yet — send a message in this session first.';
       }
 
@@ -3371,7 +3371,7 @@ class ConclaveApp {
           body.appendChild(notice);
         }
         const emptyText = 'No full conversation history available for this session';
-        notice.textContent = window.conclaveT?.(emptyText) || emptyText;
+        notice.textContent = window.conclavehubT?.(emptyText) || emptyText;
         return;
       }
 
@@ -3421,7 +3421,7 @@ class ConclaveApp {
    * machinery stays armed behind it.
    *
    * The budget scales with what is being asked for and with how many captures
-   * are already running (see ConclaveFetchDeadline): a full scrollback on a slow
+   * are already running (see ConclaveHubFetchDeadline): a full scrollback on a slow
    * uplink legitimately needs longer than a tail, and eight tabs resuming must
    * not all expire together because each assumed it had the link to itself.
    *
@@ -3450,13 +3450,13 @@ class ConclaveApp {
    */
   async _fetchTerminalCapture(url, opts = {}) {
     const deadlineMs =
-      typeof ConclaveFetchDeadline !== 'undefined'
-        ? ConclaveFetchDeadline.terminalFetchDeadlineMs({
+      typeof ConclaveHubFetchDeadline !== 'undefined'
+        ? ConclaveHubFetchDeadline.terminalFetchDeadlineMs({
             full: !!opts.full,
             inflight: this._terminalCaptureInflight || 0,
           })
         : 45000;
-    // AbortSignal.timeout() is not on every browser Conclave supports, so drive
+    // AbortSignal.timeout() is not on every browser ConclaveHub supports, so drive
     // it from a controller and always clear the timer — an uncancelled one
     // would abort a LATER request that reused this controller's signal.
     //
@@ -3734,9 +3734,9 @@ class ConclaveApp {
       if (data.id === this.activeSessionId) this._updateLocalEchoState();
     }
     // An open Edit history panel re-reads at the end of its session's turn (edit-history-ui.js),
-    // not after Conclave's own keep-alive turn, which edits nothing.
+    // not after ConclaveHub's own keep-alive turn, which edits nothing.
     if (!data.keepAlive) this.onEditHistorySessionIdle?.(data.id);
-    // Start stuck detection timer (only if no respawn running). Not at the end of Conclave's
+    // Start stuck detection timer (only if no respawn running). Not at the end of ConclaveHub's
     // own keep-alive turn (`keepAlive`): the session has been waiting since the last real
     // turn, whose timer is still running or has already fired.
     if (!data.keepAlive && !this.respawnStatus[data.id]?.enabled) {
@@ -3761,7 +3761,7 @@ class ConclaveApp {
       this.sendPendingCtrlL(data.id);
       if (data.id === this.activeSessionId) this._updateLocalEchoState();
     }
-    // Clear stuck detection timer, unless this is Conclave's own keep-alive turn, which is
+    // Clear stuck detection timer, unless this is ConclaveHub's own keep-alive turn, which is
     // no sign of life from the agent's side.
     const timer = data.keepAlive ? null : this.idleTimers.get(data.id);
     if (timer) {
@@ -3834,7 +3834,7 @@ class ConclaveApp {
     // Persist last-known so the chip shows immediately on the next page load /
     // SSE reconnect, instead of staying blank until a session next renders.
     try {
-      localStorage.setItem('conclave:planUsage', JSON.stringify({ t: Date.now(), data }));
+      localStorage.setItem('conclavehub:planUsage', JSON.stringify({ t: Date.now(), data }));
     } catch {}
   }
 
@@ -3842,7 +3842,7 @@ class ConclaveApp {
   // slow-moving; ignored if older than 12h). Live events refresh it.
   restorePlanUsageChip() {
     try {
-      const raw = localStorage.getItem('conclave:planUsage');
+      const raw = localStorage.getItem('conclavehub:planUsage');
       if (!raw) return;
       const saved = JSON.parse(raw);
       if (saved?.data && Date.now() - (saved.t || 0) < 12 * 3600 * 1000) {
@@ -4007,7 +4007,7 @@ class ConclaveApp {
     // up to the limit).
     const cid = this._clientId ? `${this._clientId}:${this._wsTabNonce}` : '';
     const cidQuery = cid ? `?cid=${encodeURIComponent(cid)}` : '';
-    const url = `${proto}//${location.host}${ConclaveBase.base}/ws/sessions/${sessionId}/terminal${cidQuery}`;
+    const url = `${proto}//${location.host}${ConclaveHubBase.base}/ws/sessions/${sessionId}/terminal${cidQuery}`;
     const ws = new WebSocket(url);
     this._ws = ws;
     this._wsSessionId = sessionId;
@@ -4090,7 +4090,7 @@ class ConclaveApp {
       //                    fallback but keep retrying so we return to WS when it clears.
       //   give-up        → 4004 (not found) / 4009 (terminated); the session is gone.
       // _disconnectWs() nulls onclose for intentional disconnects, so we never land here for those.
-      const plan = window.ConclaveWsReconnect.plan(event.code, this._wsReconnectAttempts || 0);
+      const plan = window.ConclaveHubWsReconnect.plan(event.code, this._wsReconnectAttempts || 0);
       _crashDiag.log(
         `WS CLOSE code=${event.code} reason=${event.reason || ''} action=${plan.action} attempts=${this._wsReconnectAttempts || 0}`
       );
@@ -4300,7 +4300,7 @@ class ConclaveApp {
     // oversized paste goes out as several in-limit frames, delivered in seq order
     // as one contiguous stream. A mux write is one paste that sends Enter on its
     // own, so it is never split: refuse it instead.
-    const limit = window.ConclaveInputLimit;
+    const limit = window.ConclaveHubInputLimit;
     if (limit && input.length > limit.FRAME_MAX_CHARS) {
       if (useMux || input.length > limit.PASTE_MAX_CHARS) {
         const max = useMux ? limit.FRAME_MAX_CHARS : limit.PASTE_MAX_CHARS;
@@ -4643,20 +4643,20 @@ class ConclaveApp {
   _loadReliableState() {
     // Stable client identity for server-side dedup across reconnects/reloads.
     try {
-      this._clientId = localStorage.getItem('conclave:clientId') || '';
+      this._clientId = localStorage.getItem('conclavehub:clientId') || '';
     } catch {
       this._clientId = '';
     }
     if (!this._clientId) {
       this._clientId = 'c-' + Math.random().toString(36).slice(2) + '-' + Date.now().toString(36);
       try {
-        localStorage.setItem('conclave:clientId', this._clientId);
+        localStorage.setItem('conclavehub:clientId', this._clientId);
       } catch {
         /* storage disabled — dedup degrades to per-load, still no loss */
       }
     }
     try {
-      const raw = localStorage.getItem('conclave:pendingInput');
+      const raw = localStorage.getItem('conclavehub:pendingInput');
       if (!raw) return;
       const saved = JSON.parse(raw);
       if (saved && saved.seqs) {
@@ -4667,7 +4667,7 @@ class ConclaveApp {
       if (saved && saved.pending) {
         for (const [s, recs] of Object.entries(saved.pending)) {
           if (Array.isArray(recs) && recs.length) {
-            const frameMax = window.ConclaveInputLimit?.FRAME_MAX_CHARS ?? Infinity;
+            const frameMax = window.ConclaveHubInputLimit?.FRAME_MAX_CHARS ?? Infinity;
             const kept = recs
               .filter((r) => r && typeof r.data === 'string' && Number.isInteger(r.seq))
               // A frame over the server's limit can never be ACKed; one persisted
@@ -4726,7 +4726,7 @@ class ConclaveApp {
       // the in-memory queue still delivers; only cross-reload durability is lost.
       const payload =
         bytes > this._reliableMaxBytes ? { seqs } : { seqs, pending };
-      localStorage.setItem('conclave:pendingInput', JSON.stringify(payload));
+      localStorage.setItem('conclavehub:pendingInput', JSON.stringify(payload));
     } catch {
       /* QuotaExceeded or disabled storage — in-memory delivery is unaffected */
     }
@@ -4857,7 +4857,7 @@ class ConclaveApp {
   _connectionTileValueText(value) {
     if (!value) return '';
     const key = `Connection tile: ${value}`;
-    const translated = typeof window.conclaveT === 'function' ? window.conclaveT(key) : key;
+    const translated = typeof window.conclavehubT === 'function' ? window.conclavehubT(key) : key;
     return translated && translated !== key ? translated : value;
   }
 
@@ -4899,7 +4899,7 @@ class ConclaveApp {
     const prev = this._lastIndicatorDescriptor;
     // The tile's value word is written in the UI language, so a language
     // switch counts as a change too.
-    const language = window.ConclaveI18n?.language || 'en';
+    const language = window.ConclaveHubI18n?.language || 'en';
     if (
       prev &&
       language === this._lastIndicatorLanguage &&
@@ -4948,14 +4948,14 @@ class ConclaveApp {
 
   // ── Connection-loss UI ─────────────────────────────────────────────────────
   // Why this exists: the service worker serves the cached app shell, so opening
-  // Conclave with the server unreachable (phone off the tailnet, VPN down,
+  // ConclaveHub with the server unreachable (phone off the tailnet, VPN down,
   // server stopped) rendered a normal-looking but empty dashboard whose only
   // hint was an 8px red dot in the header corner. The decision of what to show
   // is pure (computeConnectionLossUi in constants.js); this is the writer.
 
   /** Apply the offline banner / overlay for the current connection state. */
   _updateConnectionLossUi() {
-    const policy = window.ConclaveConnectionLoss;
+    const policy = window.ConclaveHubConnectionLoss;
     const banner = this.$('offlineBanner');
     const overlay = this.$('offlineOverlay');
     if (!policy || !banner || !overlay) return;
@@ -5228,11 +5228,11 @@ class ConclaveApp {
       const headerVersionEl = this.$('headerVersion');
       if (versionEl) {
         versionEl.textContent = `v${data.version}`;
-        versionEl.title = `Conclave v${data.version}`;
+        versionEl.title = `ConclaveHub v${data.version}`;
       }
       if (headerVersionEl) {
         headerVersionEl.textContent = `v${data.version}`;
-        headerVersionEl.title = `Conclave v${data.version}`;
+        headerVersionEl.title = `ConclaveHub v${data.version}`;
       }
     }
 
@@ -5273,13 +5273,13 @@ class ConclaveApp {
     // Server is source of truth for open sessions — don't resurrect stale tabs
     // from localStorage (would show phantom "ended" tabs when a session was closed
     // on another device).
-    try { localStorage.removeItem('conclave-tab-meta'); } catch {}
+    try { localStorage.removeItem('conclavehub-tab-meta'); } catch {}
 
     // COD-131: server is authoritative for global tab order. Seed localStorage
     // from the server snapshot (if present) so syncSessionOrder() reconciles
     // against the cross-device order rather than this device's stale local copy.
     if (Array.isArray(data.sessionOrder) && data.sessionOrder.length) {
-      try { localStorage.setItem('conclave-session-order', JSON.stringify(data.sessionOrder)); } catch {}
+      try { localStorage.setItem('conclavehub-session-order', JSON.stringify(data.sessionOrder)); } catch {}
     }
 
     // Sync sessionOrder with current sessions (preserve order, add new, remove stale)
@@ -5416,7 +5416,7 @@ class ConclaveApp {
       // Priority: current active > localStorage > first session
       let restoreId = previousActiveId;
       if (!restoreId || !this.sessions.has(restoreId)) {
-        try { restoreId = localStorage.getItem('conclave-active-session'); } catch {}
+        try { restoreId = localStorage.getItem('conclavehub-active-session'); } catch {}
       }
       if (keepTerminal && restoreId === previousActiveId && this.sessions.has(restoreId)) {
         // Reconnect onto the session already on screen. renderSessionTabs() ran
@@ -5599,7 +5599,7 @@ class ConclaveApp {
   /**
    * True when the VERTICAL TAB RAIL orders its cards the way both home screens
    * do — blocked on you first, then running longest-first, then quiet
-   * most-recently-quiet first (`ConclaveSessionOrder`, constants.js) — instead of
+   * most-recently-quiet first (`ConclaveHubSessionOrder`, constants.js) — instead of
    * leaving them in the user's tab order.
    *
    * Read off <html> like the other two rail gates, because the render loop asks
@@ -5629,7 +5629,7 @@ class ConclaveApp {
    * forcing the full rebuild that would restart every card's animation.
    *
    * Rows are classified by `_mobileOverviewState()` and compared by
-   * `ConclaveSessionOrder` — the same two helpers both home screens use, so the
+   * `ConclaveHubSessionOrder` — the same two helpers both home screens use, so the
    * rail cannot disagree with them about what "working" means or what sorts
    * first. `orderIndex` is the tab-strip position, which the comparator uses as
    * its deterministic final tiebreak.
@@ -5642,7 +5642,7 @@ class ConclaveApp {
    */
   _tabRailSortOrder(ids) {
     if (!this.isTabRailSorted()) return null;
-    if (!window.ConclaveSessionOrder || typeof this._mobileOverviewState !== 'function') return null;
+    if (!window.ConclaveHubSessionOrder || typeof this._mobileOverviewState !== 'function') return null;
     const rows = [];
     for (let i = 0; i < ids.length; i++) {
       const session = this.sessions.get(ids[i]);
@@ -5655,7 +5655,7 @@ class ConclaveApp {
         orderIndex: i,
       });
     }
-    const sorted = window.ConclaveSessionOrder.sort(rows);
+    const sorted = window.ConclaveHubSessionOrder.sort(rows);
     const out = new Map();
     for (let i = 0; i < sorted.length; i++) out.set(sorted[i].id, i);
     return out;
@@ -5677,7 +5677,7 @@ class ConclaveApp {
 
   /**
    * Order values and visible groups for one render pass, or null when the list
-   * is not grouped by state. The pure core is `ConclaveTabTriage.layout()`
+   * is not grouped by state. The pure core is `ConclaveHubTabTriage.layout()`
    * (constants.js); this only feeds it the same classification both home
    * screens and the sorted rail use.
    *
@@ -5691,7 +5691,7 @@ class ConclaveApp {
    */
   _tabTriageLayout(ids, groupProjection, railSortOrder) {
     if (groupProjection || !this.isTabTriage()) return null;
-    if (!window.ConclaveTabTriage || typeof this._mobileOverviewState !== 'function') return null;
+    if (!window.ConclaveHubTabTriage || typeof this._mobileOverviewState !== 'function') return null;
     const rows = [];
     for (let i = 0; i < ids.length; i++) {
       const session = this.sessions.get(ids[i]);
@@ -5706,7 +5706,7 @@ class ConclaveApp {
     }
     const webviewIds = (this.webviewOrder || []).filter((wid) => this.webviews?.has(wid));
     const reverse = document.documentElement.dataset.tabStateOrder === 'urgent-last';
-    return window.ConclaveTabTriage.layout(rows, webviewIds, { reverse });
+    return window.ConclaveHubTabTriage.layout(rows, webviewIds, { reverse });
   }
 
   /**
@@ -5889,7 +5889,7 @@ class ConclaveApp {
     if (!dragged) return false;
     // Clusters are real boxes: a drop belongs to the box it lands in.
     if (clusters) return dragged.closest('.tab-cluster') !== targetTab.closest('.tab-cluster');
-    const stride = window.ConclaveTabTriage?.STRIDE || 10000;
+    const stride = window.ConclaveHubTabTriage?.STRIDE || 10000;
     const band = (el) => Math.floor((Number(el.style.order) || 0) / stride);
     return band(dragged) !== band(targetTab);
   }
@@ -5936,13 +5936,13 @@ class ConclaveApp {
    * @param {object|null} groupProjection the grouped rail's projection, if any
    */
   _tabClusterLayout(ids, groupProjection) {
-    if (groupProjection || !this.isTabClusters() || !window.ConclaveTabClusters) return null;
+    if (groupProjection || !this.isTabClusters() || !window.ConclaveHubTabClusters) return null;
     const rows = [];
     for (const id of ids) {
       const session = this.sessions.get(id);
       if (session) rows.push({ id, ...this._tabClusterIdentity(session, id) });
     }
-    const clusters = window.ConclaveTabClusters.compute(rows);
+    const clusters = window.ConclaveHubTabClusters.compute(rows);
     // Only a cluster with company drops the case from its tab names.
     const labelFor = new Map();
     for (const cluster of clusters) {
@@ -5993,7 +5993,7 @@ class ConclaveApp {
     if (parsed && parsed.suffix) {
       return `<span class="tab-name-prefix">${escapeHtml(parsed.prefix)}: </span>${escapeHtml(parsed.suffix)}`;
     }
-    const split = clusterLabel ? window.ConclaveTabClusters?.nameSplit(name, clusterLabel) : null;
+    const split = clusterLabel ? window.ConclaveHubTabClusters?.nameSplit(name, clusterLabel) : null;
     if (split) return `${escapeHtml(split.shown)}<span class="tab-name-case">${escapeHtml(split.hidden)}</span>`;
     return escapeHtml(name);
   }
@@ -6030,7 +6030,7 @@ class ConclaveApp {
    * Collapse state is per-device and lives in its OWN localStorage key, not in
    * the app-settings blob: saveAppSettings() rebuilds that blob from the DOM
    * controls, so any key without a control is silently wiped on every Save.
-   * Precedent: conclave:skin, conclave-session-order, conclave-active-session.
+   * Precedent: conclavehub:skin, conclavehub-session-order, conclavehub-active-session.
    */
   isSessionSidebarCollapsed() {
     // In-memory intent wins over storage: where localStorage throws (Safari
@@ -6040,7 +6040,7 @@ class ConclaveApp {
     if (this._sidebarCollapsedOverride !== undefined) return this._sidebarCollapsedOverride;
     let raw = null;
     try {
-      raw = localStorage.getItem('conclave-sidebar-collapsed');
+      raw = localStorage.getItem('conclavehub-sidebar-collapsed');
     } catch {}
     // Never chosen yet: the docked desktop sidebar starts open, the overlay
     // drawer starts CLOSED — "expanded" there would mean a drawer covering the
@@ -6192,7 +6192,7 @@ class ConclaveApp {
     const collapsed = !this.isSessionSidebarCollapsed();
     this._sidebarCollapsedOverride = collapsed;
     try {
-      localStorage.setItem('conclave-sidebar-collapsed', collapsed ? '1' : '0');
+      localStorage.setItem('conclavehub-sidebar-collapsed', collapsed ? '1' : '0');
     } catch {}
     // Collapsing hides the filter row. If focus is sitting in there it would be
     // reset to <body>, dropping the user back to the top of the tab order — so
@@ -6265,7 +6265,7 @@ class ConclaveApp {
    * the vertical rail's search box (only one of the two hosts the list at a
    * time). Classes only, over whatever the last render drew, so grouping, order,
    * Alt+N badges and the server layout never move; the matching itself is the
-   * pure ConclaveTabSearch (constants.js).
+   * pure ConclaveHubTabSearch (constants.js).
    *
    * - Sidebar: name (aria-label) + working directory (title), as it always has.
    * - Rail: the NAME only, a web tab's title included (it is a row in the same
@@ -6300,7 +6300,7 @@ class ConclaveApp {
       // Web tabs carry no alerts; only a session row can be kept.
       keep: !tab.dataset.webviewId && !!tab.dataset.id && !!this.tabAlerts?.get(tab.dataset.id),
     }));
-    const result = window.ConclaveTabSearch?.filter(rows, query);
+    const result = window.ConclaveHubTabSearch?.filter(rows, query);
     if (!result) return;
     // Whether anything appeared or disappeared: the rows below it then moved.
     let moved = false;
@@ -6360,7 +6360,7 @@ class ConclaveApp {
 
   /** True while the vertical rail's search box is narrowing the list. */
   _tabRailSearchActive() {
-    return this._tabOrientation() === 'vertical' && !!window.ConclaveTabSearch?.needle(this._tabRailSearch);
+    return this._tabOrientation() === 'vertical' && !!window.ConclaveHubTabSearch?.needle(this._tabRailSearch);
   }
 
   /**
@@ -6455,7 +6455,7 @@ class ConclaveApp {
   _sidebarRichRow(id, session) {
     if (typeof this._mobileOverviewState !== 'function') return null;
     const state = this._mobileOverviewState(session, this.pendingHooks?.get(id));
-    // An exited agent (arkiven4/conclave#446) overrides the LABEL, never the state:
+    // An exited agent (Mentari-Studio/conclavehub#446) overrides the LABEL, never the state:
     // `state` keys SESSION_ACTIVITY_RANK and the sort, while `status` stays idle
     // or busy for an exited pane by design, so without this the muted dot sits
     // beside a pill saying "idle". A pending alert still wins, exactly as it
@@ -6690,7 +6690,7 @@ class ConclaveApp {
       return;
     }
 
-    const policy = window.ConclaveTabOverflow?.computeTabScrollLeft;
+    const policy = window.ConclaveHubTabOverflow?.computeTabScrollLeft;
     if (!policy) return;
     const containerRect = container.getBoundingClientRect();
     const tabRect = tab.getBoundingClientRect();
@@ -6720,7 +6720,7 @@ class ConclaveApp {
    *
    * Grouped by state (tabArrangement 'state'), the phone/tablet strip is still
    * one scrolling row, but its tabs come in bands of `order` values, one band
-   * per state (ConclaveTabTriage, constants.js). The active session changing
+   * per state (ConclaveHubTabTriage, constants.js). The active session changing
    * state (a prompt sent: idle to working; a permission prompt: needs you)
    * moves its tab into another band while scrollLeft stays put, so the tab in
    * use slid out of view (measured at 390px: x 165 to -870). Both render paths
@@ -6744,7 +6744,7 @@ class ConclaveApp {
       return false;
     }
     const order = tab.style.order;
-    const stride = window.ConclaveTabTriage?.STRIDE || 10000;
+    const stride = window.ConclaveHubTabTriage?.STRIDE || 10000;
     const band = order === '' ? null : Math.floor(Number(order) / stride);
     this._activeTabBand = { id, band };
     return !!prev && prev.id === id && prev.band !== band;
@@ -6998,7 +6998,7 @@ class ConclaveApp {
           statusEl.className = `tab-status ${status}`;
         }
 
-        // The exited-agent badge (arkiven4/conclave#446). A session going from live
+        // The exited-agent badge (Mentari-Studio/conclavehub#446). A session going from live
         // to exited changes no tab count, so the full rebuild below never runs
         // for it and this is the only path that ever draws the badge.
         applyPaneExitBadge(tab, session.paneExit);
@@ -7027,7 +7027,7 @@ class ConclaveApp {
           const _p = parseSessionPrefix(name);
           if (nameEl.dataset.fullName !== name) {
             nameEl.replaceChildren();
-            const _split = _p && _p.suffix ? null : window.ConclaveTabClusters?.nameSplit(name, clusterLayout?.labelFor.get(id));
+            const _split = _p && _p.suffix ? null : window.ConclaveHubTabClusters?.nameSplit(name, clusterLayout?.labelFor.get(id));
             if (_p && _p.suffix) {
               const prefix = document.createElement('span');
               prefix.className = 'tab-name-prefix';
@@ -7187,8 +7187,8 @@ class ConclaveApp {
     const defaults = this.getDefaultSettings();
     const manualTwoRows = deviceType === 'desktop' ? (settings.tabTwoRows ?? defaults.tabTwoRows ?? false) : false;
 
-    const orientation = window.ConclaveTabOverflow?.resolveTabOrientation
-      ? window.ConclaveTabOverflow.resolveTabOrientation({
+    const orientation = window.ConclaveHubTabOverflow?.resolveTabOrientation
+      ? window.ConclaveHubTabOverflow.resolveTabOrientation({
           deviceType,
           setting: settings.tabOrientation ?? defaults.tabOrientation ?? 'horizontal',
         })
@@ -7218,8 +7218,8 @@ class ConclaveApp {
 
     // Measure the natural one-row overflow, then enable wrapping only if needed.
     container.classList.remove('tabs-auto-wrap');
-    const shouldWrap = window.ConclaveTabOverflow?.shouldAutoWrapTabs
-      ? window.ConclaveTabOverflow.shouldAutoWrapTabs({
+    const shouldWrap = window.ConclaveHubTabOverflow?.shouldAutoWrapTabs
+      ? window.ConclaveHubTabOverflow.shouldAutoWrapTabs({
           deviceType,
           manualTwoRows,
           tabCount: this.sessions.size,
@@ -7504,7 +7504,7 @@ class ConclaveApp {
       // every agent CLI, claude included, shows its logo through PR #532's
       // `run-mode-dot <id>` slot, the id as DATA, so the tab, the tile and split
       // headers and the Run menus draw the same mark. An id with no logo rule (a
-      // CLI added through ~/.conclave/clis.json) gets that slot's plain dot. The
+      // CLI added through ~/.conclavehub/clis.json) gets that slot's plain dot. The
       // span is always emitted: CLI Logos on Tabs (`showTabCliLogos`) hides it
       // in CSS under html[data-tab-logos='off'], so a toggle never re-renders.
       const tabModeHtml = mode === 'shell'
@@ -7551,7 +7551,7 @@ class ConclaveApp {
         (this.webviewOrder || []).filter((wid) => this.webviews?.has(wid)).map((wid, i) => [wid, _tabIdx + i])
       );
       parts.push(
-        window.ConclaveTabLayout.renderProjection(
+        window.ConclaveHubTabLayout.renderProjection(
           groupProjection,
           (ref) =>
             ref.kind === 'session'
@@ -7879,7 +7879,7 @@ class ConclaveApp {
    * alerts change without a rebuild.
    */
   _syncTabGroupHeaderAlerts(container, projection) {
-    const alerts = window.ConclaveTabLayout?.hiddenGroupAlerts(projection, (id) => this.tabAlerts?.get(id)) || {};
+    const alerts = window.ConclaveHubTabLayout?.hiddenGroupAlerts(projection, (id) => this.tabAlerts?.get(id)) || {};
     for (const header of container.querySelectorAll('[data-tab-group-header]')) {
       const alert = alerts[header.dataset.tabGroupHeader];
       header.classList.toggle('tab-alert-action', alert === 'action');
@@ -8060,7 +8060,7 @@ class ConclaveApp {
   // Load session order from localStorage
   loadSessionOrder() {
     try {
-      const saved = localStorage.getItem('conclave-session-order');
+      const saved = localStorage.getItem('conclavehub-session-order');
       return saved ? JSON.parse(saved) : [];
     } catch {
       return [];
@@ -8072,7 +8072,7 @@ class ConclaveApp {
   // fallback; the server is authoritative and echoes back via SSE.
   saveSessionOrder() {
     try {
-      localStorage.setItem('conclave-session-order', JSON.stringify(this.sessionOrder));
+      localStorage.setItem('conclavehub-session-order', JSON.stringify(this.sessionOrder));
     } catch {
       // Ignore storage errors
     }
@@ -8092,7 +8092,7 @@ class ConclaveApp {
   _onSessionOrderChanged(data) {
     if (!data || !Array.isArray(data.order)) return;
     try {
-      localStorage.setItem('conclave-session-order', JSON.stringify(data.order));
+      localStorage.setItem('conclavehub-session-order', JSON.stringify(data.order));
     } catch {
       // Ignore storage errors
     }
@@ -8118,8 +8118,8 @@ class ConclaveApp {
 
   _ensureTabLayoutCoordinator() {
     if (this._tabLayoutCoordinator) return this._tabLayoutCoordinator;
-    if (!window.ConclaveTabLayout) return null;
-    this._tabLayoutCoordinator = window.ConclaveTabLayout.createLoadCoordinator({
+    if (!window.ConclaveHubTabLayout) return null;
+    this._tabLayoutCoordinator = window.ConclaveHubTabLayout.createLoadCoordinator({
       fetchLayout: async () => {
         const data = await this._apiJson('/api/tab-layout');
         if (!data?.layout) throw new Error('Tab layout unavailable');
@@ -8145,7 +8145,7 @@ class ConclaveApp {
 
   /** SSE tab:layoutChanged carries `{ owner, version }`; the layout itself is re-read. */
   _onTabLayoutChanged(data) {
-    const me = window.__conclaveUser;
+    const me = window.__conclavehubUser;
     // Another user's layout changed: nothing of ours moved. (The GET is
     // owner-scoped server-side, so this is a saved request, not a guard.)
     if (me?.multiUser && typeof data?.owner === 'string' && data.owner !== me.username) return;
@@ -8164,7 +8164,7 @@ class ConclaveApp {
     let next = null;
     if (layout) {
       try {
-        next = window.ConclaveTabLayout.normalizeLayout(layout);
+        next = window.ConclaveHubTabLayout.normalizeLayout(layout);
       } catch {
         next = null;
       }
@@ -8198,7 +8198,7 @@ class ConclaveApp {
     this._refreshCaseDefaultGroupOptions?.(next);
     const storage = this._getTabCollapseStorage();
     const collapsed = storage && next
-      ? window.ConclaveTabLayout.loadCollapsedGroupIds(storage, next.groups.map((group) => group.id))
+      ? window.ConclaveHubTabLayout.loadCollapsedGroupIds(storage, next.groups.map((group) => group.id))
       : { ids: [], ok: !next };
     if (!collapsed.ok) this._tabCollapseStorageFailed = true;
     this.collapsedTabGroupIds = new Set(collapsed.ids);
@@ -8234,8 +8234,8 @@ class ConclaveApp {
    * no layout yet, a failed read, or a layout without groups.
    */
   _projectTabGroups() {
-    if (!this.tabLayout || this._tabOrientation() !== 'vertical' || !window.ConclaveTabLayout) return null;
-    return window.ConclaveTabLayout.project(this.tabLayout, {
+    if (!this.tabLayout || this._tabOrientation() !== 'vertical' || !window.ConclaveHubTabLayout) return null;
+    return window.ConclaveHubTabLayout.project(this.tabLayout, {
       // sessionOrder, not the sessions Map: rows are built in that order, so a
       // session the layout has not placed yet lands where the flat strip has it.
       liveSessionIds: this.sessionOrder.filter((id) => this.sessions.has(id)),
@@ -8252,7 +8252,7 @@ class ConclaveApp {
   }
 
   _tabGroupStructureKey(projection) {
-    return window.ConclaveTabLayout?.structureKey(this.tabLayout, projection, [...this.collapsedTabGroupIds]) ?? null;
+    return window.ConclaveHubTabLayout?.structureKey(this.tabLayout, projection, [...this.collapsedTabGroupIds]) ?? null;
   }
 
   /** True when the DOM's grouping no longer matches what a render would draw. */
@@ -8276,7 +8276,7 @@ class ConclaveApp {
     else next.delete(groupId);
     const storage = this._getTabCollapseStorage();
     const saved = storage
-      ? window.ConclaveTabLayout.saveCollapsedGroupIds(storage, [...next])
+      ? window.ConclaveHubTabLayout.saveCollapsedGroupIds(storage, [...next])
       : { ids: [], ok: false };
     if (!saved.ok) this._tabCollapseStorageFailed = true;
     this.collapsedTabGroupIds = new Set(saved.ids);
@@ -8322,7 +8322,7 @@ class ConclaveApp {
   _tabFocusCollapsedNow() {
     if (this._tabFocusCollapsed === undefined) {
       const storage = this._getTabCollapseStorage();
-      const loaded = storage ? window.ConclaveTabLayout.loadFocusCollapsed(storage) : { collapsed: false, ok: false };
+      const loaded = storage ? window.ConclaveHubTabLayout.loadFocusCollapsed(storage) : { collapsed: false, ok: false };
       if (!loaded.ok) this._tabCollapseStorageFailed = true;
       this._tabFocusCollapsed = loaded.collapsed;
     }
@@ -8333,7 +8333,7 @@ class ConclaveApp {
   toggleTabFocusCollapsed(forceCollapsed) {
     const shouldCollapse = forceCollapsed === undefined ? !this._tabFocusCollapsedNow() : forceCollapsed === true;
     const storage = this._getTabCollapseStorage();
-    const saved = storage ? window.ConclaveTabLayout.saveFocusCollapsed(storage, shouldCollapse) : { collapsed: false, ok: false };
+    const saved = storage ? window.ConclaveHubTabLayout.saveFocusCollapsed(storage, shouldCollapse) : { collapsed: false, ok: false };
     if (!saved.ok) this._tabCollapseStorageFailed = true;
     this._tabFocusCollapsed = saved.collapsed;
     if (this._renderTabFocus()) this.updateConnectionLines?.();
@@ -8343,8 +8343,8 @@ class ConclaveApp {
 
   /** The focused refs this rail draws now ([] off the vertical rail or without a layout). */
   _tabFocusRefs() {
-    if (!this.tabLayout || this._tabOrientation() !== 'vertical' || !window.ConclaveTabLayout) return [];
-    return window.ConclaveTabLayout.focusRefs(this.tabLayout, {
+    if (!this.tabLayout || this._tabOrientation() !== 'vertical' || !window.ConclaveHubTabLayout) return [];
+    return window.ConclaveHubTabLayout.focusRefs(this.tabLayout, {
       liveSessionIds: this.sessionOrder.filter((id) => this.sessions.has(id)),
       openWebviewIds: (this.webviewOrder || []).filter((id) => this.webviews?.has(id)),
     });
@@ -8516,7 +8516,7 @@ class ConclaveApp {
   // header strip, the sidebar and phones never offer it.
 
   _tabLayoutEditable() {
-    return !!(this.tabLayout && window.ConclaveTabLayout && this._tabOrientation() === 'vertical');
+    return !!(this.tabLayout && window.ConclaveHubTabLayout && this._tabOrientation() === 'vertical');
   }
 
   /** child session id -> parent session id, so a moved session takes the sessions that follow it. */
@@ -8541,7 +8541,7 @@ class ConclaveApp {
 
   _ensureTabLayoutEditor() {
     if (this._tabLayoutEditor || !this.tabLayout) return this._tabLayoutEditor || null;
-    this._tabLayoutEditor = window.ConclaveTabLayout.createEditCoordinator({
+    this._tabLayoutEditor = window.ConclaveHubTabLayout.createEditCoordinator({
       initialLayout: this.tabLayout,
       put: (request) => this._putTabLayout(request),
       fetchLayout: async () => {
@@ -8570,7 +8570,7 @@ class ConclaveApp {
     const storage = this._getTabCollapseStorage();
     if (storage) {
       // Forget collapse state for groups that no longer exist.
-      const collapsed = window.ConclaveTabLayout.loadCollapsedGroupIds(storage, layout.groups.map((group) => group.id));
+      const collapsed = window.ConclaveHubTabLayout.loadCollapsedGroupIds(storage, layout.groups.map((group) => group.id));
       if (collapsed.ok) this.collapsedTabGroupIds = new Set(collapsed.ids);
     }
     this._fullRenderSessionTabs();
@@ -8607,7 +8607,7 @@ class ConclaveApp {
   createTabGroup({ ref = null, index } = {}) {
     if (!this._tabLayoutEditable()) return false;
     const id = this._newTabGroupId();
-    const name = window.ConclaveI18n?.t?.('New group') || 'New group';
+    const name = window.ConclaveHubI18n?.t?.('New group') || 'New group';
     if (!this.editTabLayout({ type: 'createGroup', id, name, ...(Number.isInteger(index) ? { index } : {}) }, `group:${id}`)) {
       return false;
     }
@@ -8652,7 +8652,7 @@ class ConclaveApp {
     const parents = this._tabLayoutParents();
     let destination;
     try {
-      destination = window.ConclaveTabLayout.moveDestination(this.tabLayout, ref, groupId, anchor, placement, parents);
+      destination = window.ConclaveHubTabLayout.moveDestination(this.tabLayout, ref, groupId, anchor, placement, parents);
     } catch {
       return false;
     }
@@ -8675,7 +8675,7 @@ class ConclaveApp {
     if (grouped && !this.isTabRailSorted()) {
       // The sessions that follow this one move with it, so "down" means past
       // the first row that is not part of that block.
-      const moving = new Set(window.ConclaveTabLayout.movingRefKeys(this.tabLayout, ref, this._tabLayoutParents()));
+      const moving = new Set(window.ConclaveHubTabLayout.movingRefKeys(this.tabLayout, ref, this._tabLayoutParents()));
       const previous = location.refs[location.index - 1];
       const next = location.refs.slice(location.index + 1).find((candidate) => !moving.has(`${candidate.kind}:${candidate.id}`));
       if (previous) actions.push({ label: 'Move up', run: () => this.moveTabRef(ref, location.groupId, previous, 'before') });
@@ -8706,7 +8706,7 @@ class ConclaveApp {
     // default): off, every spawned tab is hand-placed, so there is nothing to say.
     if (this.loadAppSettingsFromStorage?.()?.spawnedTabsFollowParent !== true) return [];
     const parents = this._tabLayoutParents();
-    const placement = window.ConclaveTabLayout.placementState(this.tabLayout, ref, parents);
+    const placement = window.ConclaveHubTabLayout.placementState(this.tabLayout, ref, parents);
     if (!placement) return [];
     const parent = this.sessions.get(placement.parentId);
     const parentName = parent ? this.getSessionName(parent) : placement.parentId;
@@ -8863,7 +8863,7 @@ class ConclaveApp {
   }
 
   _canCreateTabGroup() {
-    const max = window.ConclaveTabLayout?.MAX_GROUPS;
+    const max = window.ConclaveHubTabLayout?.MAX_GROUPS;
     return !max || (this.tabLayout?.groups?.length || 0) < max;
   }
 
@@ -9205,7 +9205,7 @@ class ConclaveApp {
     const target = drag.active ? this._tabLayoutDropTarget(e.clientX, e.clientY, container) || drag.target : null;
     this._cancelTabLayoutPointerDrag(container);
     if (!target) return;
-    const operation = window.ConclaveTabLayout.dropOperation(this.tabLayout, drag.source, target, this._tabLayoutParents());
+    const operation = window.ConclaveHubTabLayout.dropOperation(this.tabLayout, drag.source, target, this._tabLayoutParents());
     if (!operation) return;
     const identity = drag.source.type === 'group' ? `group:${drag.source.groupId}` : `${drag.source.ref.kind}:${drag.source.ref.id}`;
     this.editTabLayout(operation, identity);
@@ -9225,7 +9225,7 @@ class ConclaveApp {
     if (!operations.length) return false;
     try {
       sessionStorage.setItem(
-        'conclave:tab-layout-pending',
+        'conclavehub:tab-layout-pending',
         JSON.stringify({ owner: this._tabLayoutOwnerKey(), baseVersion: editor.baseVersion(), savedAt: Date.now(), operations })
       );
     } catch {}
@@ -9243,7 +9243,7 @@ class ConclaveApp {
 
   /** Whose layout this page edits, as the server keys it (`@single` without multi-user). */
   _tabLayoutOwnerKey() {
-    const me = window.__conclaveUser;
+    const me = window.__conclavehubUser;
     if (!me) return null;
     return me.multiUser ? me.username : '@single';
   }
@@ -9257,7 +9257,7 @@ class ConclaveApp {
   _restorePendingTabLayoutEdits() {
     let saved;
     try {
-      const raw = sessionStorage.getItem('conclave:tab-layout-pending');
+      const raw = sessionStorage.getItem('conclavehub:tab-layout-pending');
       if (!raw) return false;
       saved = JSON.parse(raw);
     } catch {
@@ -9269,7 +9269,7 @@ class ConclaveApp {
       if (!this._tabLayoutRestoreWaiting) {
         this._tabLayoutRestoreWaiting = true;
         document.addEventListener(
-          'conclave:me',
+          'conclavehub:me',
           () => {
             this._tabLayoutRestoreWaiting = false;
             this._restorePendingTabLayoutEdits();
@@ -9280,10 +9280,10 @@ class ConclaveApp {
       return false;
     }
     try {
-      sessionStorage.removeItem('conclave:tab-layout-pending');
+      sessionStorage.removeItem('conclavehub:tab-layout-pending');
     } catch {}
     const operations = saved?.operations;
-    if (!Array.isArray(operations) || !operations.length || !this.tabLayout || !window.ConclaveTabLayout) return false;
+    if (!Array.isArray(operations) || !operations.length || !this.tabLayout || !window.ConclaveHubTabLayout) return false;
     if (saved.owner !== owner) return false;
     const age = Date.now() - saved.savedAt;
     if (!Number.isFinite(age) || age < 0 || age > TAB_LAYOUT_PENDING_MAX_AGE_MS) return false;
@@ -9501,7 +9501,7 @@ class ConclaveApp {
    * threw before the prune could run, permanently disabling persistence.
    */
   _persistXtermSnapshot(key, snapshot) {
-    const PREFIX = 'conclave-xs-';
+    const PREFIX = 'conclavehub-xs-';
     const MAX_KEYS = 10;
     const others = () => Object.keys(localStorage).filter((k) => k.startsWith(PREFIX) && k !== key);
     try {
@@ -9592,11 +9592,11 @@ class ConclaveApp {
           // buffer-replay produces a visual mess of stacked banner redraws when
           // no snapshot exists, so persistence matters more here than for claude.
           if (snapshot.length < 256 * 1024) {
-            this._persistXtermSnapshot(`conclave-xs-${this.activeSessionId}`, snapshot);
+            this._persistXtermSnapshot(`conclavehub-xs-${this.activeSessionId}`, snapshot);
           }
         } else {
           this._xtermSnapshots.delete(this.activeSessionId);
-          try { localStorage.removeItem(`conclave-xs-${this.activeSessionId}`); } catch {}
+          try { localStorage.removeItem(`conclavehub-xs-${this.activeSessionId}`); } catch {}
         }
       } catch (_err) {
         /* Serialize failed — fall back to server buffer replay */
@@ -10299,7 +10299,7 @@ class ConclaveApp {
       reloadingSameSession = true;
       this.terminalBufferCache?.delete(sessionId);
       this._xtermSnapshots?.delete(sessionId);
-      try { localStorage.removeItem(`conclave-xs-${sessionId}`); } catch {}
+      try { localStorage.removeItem(`conclavehub-xs-${sessionId}`); } catch {}
       this._clearTimer('syncWaitTimeout');
       this.pendingWrites = [];
       this.writeFrameScheduled = false;
@@ -10357,7 +10357,7 @@ class ConclaveApp {
     // live output, so the notice waits for a scroll to the top again.
     this._historyNoticeRevealedFor = null;
     this._renderHistoryTruncationBanner();
-    try { localStorage.setItem('conclave-active-session', sessionId); } catch {}
+    try { localStorage.setItem('conclavehub-active-session', sessionId); } catch {}
     // Narrow SSE filter to the active session — server stops streaming
     // session:terminal events for other sessions to this client. Cuts
     // SSE traffic ~Nx for N concurrent sessions. Fire-and-forget; on the
@@ -10506,7 +10506,7 @@ class ConclaveApp {
       this._paneWidthRefused = false;
       this.syncTerminalGeometry();
 
-      // Also push the new dimensions to the PTY. Without this, codex/conclave
+      // Also push the new dimensions to the PTY. Without this, codex/conclavehub
       // sees the size that was set the last time the throttled resize handler
       // fired (often the size of a different session's container, or the
       // initial tmux default). The visible symptom is codex rendering inside
@@ -10541,7 +10541,7 @@ class ConclaveApp {
       }
       if (!snapshot) {
         try {
-          const persisted = localStorage.getItem(`conclave-xs-${sessionId}`);
+          const persisted = localStorage.getItem(`conclavehub-xs-${sessionId}`);
           if (persisted && this._isUsableXtermSnapshot(persisted)) {
             snapshot = persisted;
             // Hoist into in-memory cache for next time (delete-before-set keeps
@@ -10549,7 +10549,7 @@ class ConclaveApp {
             this._xtermSnapshots?.delete(sessionId);
             this._xtermSnapshots?.set(sessionId, persisted);
           } else if (persisted) {
-            localStorage.removeItem(`conclave-xs-${sessionId}`);
+            localStorage.removeItem(`conclavehub-xs-${sessionId}`);
           }
         } catch (_e) {
           /* localStorage unavailable — proceed without snapshot */
@@ -11160,7 +11160,7 @@ class ConclaveApp {
     this._liveOutputGen?.delete(sessionId);
     this._clearHistoryTruncation(sessionId);
     this._xtermSnapshots?.delete(sessionId);
-    try { localStorage.removeItem(`conclave-xs-${sessionId}`); } catch {}
+    try { localStorage.removeItem(`conclavehub-xs-${sessionId}`); } catch {}
 
     this._flushedOffsets?.delete(sessionId);
     this._flushedTexts?.delete(sessionId);
@@ -11222,7 +11222,7 @@ class ConclaveApp {
     // Tile grid open: the fallback is the NEIGHBOURING TILE, never the first
     // sessionOrder entry (often not tiled, which would collapse the grid).
     const grid = this._tileGrid;
-    const tileNeighborId = grid?.has(sessionId) ? window.ConclaveTileGrid.tileNeighbor(grid.ids, sessionId) : null;
+    const tileNeighborId = grid?.has(sessionId) ? window.ConclaveHubTileGrid.tileNeighbor(grid.ids, sessionId) : null;
     this._closingSessions.add(sessionId);
     let res = null;
     try {
@@ -11237,7 +11237,7 @@ class ConclaveApp {
         this._selectTiledSession(target, { auto: true });
       } else if (wasActive) {
         this.activeSessionId = null;
-        try { localStorage.removeItem('conclave-active-session'); } catch {}
+        try { localStorage.removeItem('conclavehub-active-session'); } catch {}
         // Next tab in the user's own order, skipping ids the cleanup has not
         // caught up with yet: sessionOrder can transiently hold a dead id
         // (delete racing the order sync), which is the same reason Alt+N
@@ -11317,7 +11317,7 @@ class ConclaveApp {
     sessionNameEl.textContent = name;
 
     // ⚠️ An ADOPTED session has no "kill" outcome to offer. Its wrapper is the
-    // only thing Conclave owns; the server's killSession refuses to reach the
+    // only thing ConclaveHub owns; the server's killSession refuses to reach the
     // foreign server at all (see the adopted early return in tmux-manager). So
     // the red "Terminate the session completely" option is not merely redundant
     // here, it is a false promise about someone else's live work, and the kind
@@ -11335,7 +11335,7 @@ class ConclaveApp {
         : 'Tmux session keeps running in background';
     }
 
-    // A session in a Conclave-managed git worktree also offers to remove the worktree
+    // A session in a ConclaveHub-managed git worktree also offers to remove the worktree
     // (git worktree remove, never forced) once the session is gone. Read now, before the
     // session leaves this.sessions.
     const worktree = this._managedWorktreeOfSession?.(session) || null;
@@ -11403,7 +11403,7 @@ class ConclaveApp {
       // So "keep the tmux session running" has no useful meaning here: taking it
       // literally leaves our wrapper AND its grouped view session parked on the
       // user's own socket forever, one pair per tab they ever closed (measured:
-      // `conclave-view-*` survived every close and the row stayed "Go to tab" with
+      // `conclavehub-view-*` survived every close and the row stayed "Go to tab" with
       // no tab behind it). Always tear the wrapper down; the foreign session is
       // structurally out of reach either way.
       const adopted = !!this.sessions.get(sessionId)?.adopt;
@@ -11452,7 +11452,7 @@ class ConclaveApp {
     if (typeof CjkInput !== 'undefined' && this.activeSessionId) CjkInput.stashDraft?.(this.activeSessionId);
     // Deselect active session and show welcome screen
     this.activeSessionId = null;
-    try { localStorage.removeItem('conclave-active-session'); } catch {}
+    try { localStorage.removeItem('conclavehub-active-session'); } catch {}
     this.terminal.clear();
     this.showWelcome();
     this.renderSessionTabs();
@@ -11489,11 +11489,11 @@ class ConclaveApp {
       this._xtermSnapshots?.clear();
       try {
         for (const k of Object.keys(localStorage)) {
-          if (k.startsWith('conclave-xs-')) localStorage.removeItem(k);
+          if (k.startsWith('conclavehub-xs-')) localStorage.removeItem(k);
         }
       } catch {}
       this.activeSessionId = null;
-      try { localStorage.removeItem('conclave-active-session'); } catch {}
+      try { localStorage.removeItem('conclavehub-active-session'); } catch {}
       this.respawnStatus = {};
       this.respawnCountdownTimers = {};
       this.respawnActionLogs = {};
@@ -11756,12 +11756,12 @@ class ConclaveApp {
 // Module Init — localStorage migration and app start
 // ═══════════════════════════════════════════════════════════════
 
-// Migrate legacy localStorage keys (claudeman-* → conclave-*)
+// Migrate legacy localStorage keys (claudeman-* → conclavehub-*)
 try {
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
     if (key && (key.startsWith('claudeman-') || key.startsWith('claudeman_'))) {
-      const newKey = key.replace(/^claudeman[-_]/, (m) => 'conclave' + m.charAt(m.length - 1));
+      const newKey = key.replace(/^claudeman[-_]/, (m) => 'conclavehub' + m.charAt(m.length - 1));
       if (localStorage.getItem(newKey) === null) {
         localStorage.setItem(newKey, localStorage.getItem(key));
       }
@@ -11771,10 +11771,10 @@ try {
 
 // Initialize — use DOMContentLoaded to ensure all defer'd mixin modules
 // (terminal-ui.js, settings-ui.js, etc.) have executed their Object.assign
-// onto ConclaveApp.prototype before we instantiate.
+// onto ConclaveHubApp.prototype before we instantiate.
 let app;
 document.addEventListener('DOMContentLoaded', () => {
-  app = new ConclaveApp();
+  app = new ConclaveHubApp();
   window.app = app;
 });
 window.MobileDetection = MobileDetection;

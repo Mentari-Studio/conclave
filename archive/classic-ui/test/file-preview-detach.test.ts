@@ -31,15 +31,15 @@ const PUBLIC = resolve(import.meta.dirname, '../src/web/public');
 const panelsJs = readFileSync(resolve(PUBLIC, 'panels-ui.js'), 'utf8');
 
 function loadApp() {
-  const ConclaveApp = function ConclaveApp(this: unknown) {} as unknown as new () => Record<string, unknown>;
+  const ConclaveHubApp = function ConclaveHubApp(this: unknown) {} as unknown as new () => Record<string, unknown>;
   const windowStub: Record<string, unknown> = { addEventListener: vi.fn(), open: vi.fn() };
   const context = vm.createContext({
-    ConclaveApp,
+    ConclaveHubApp,
     console: { ...console, warn: vi.fn(), error: vi.fn() },
     localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
     escapeHtml: (s: string) => String(s),
     // Reverse-proxy route builder from constants.js (not loaded here); identity at root.
-    ConclaveBase: { base: '', url: (p: string) => p },
+    ConclaveHubBase: { base: '', url: (p: string) => p },
     // Also from constants.js: no file in this suite renders as an HTML page.
     rendersAsPage: () => false,
     document: { getElementById: () => null, addEventListener: vi.fn() },
@@ -76,7 +76,7 @@ function loadApp() {
   };
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const app = new ConclaveApp() as Record<string, any>;
+  const app = new ConclaveHubApp() as Record<string, any>;
   app.$ = (id: string) => elements[id] ?? null;
   app._resetFilePreviewEdit = () => {};
   app._isExternalPreviewPath = () => false;

@@ -1,7 +1,7 @@
 /**
- * @fileoverview Batch RL / Fine-Tuning Trajectory Export stub (Conclave Pro feature).
+ * @fileoverview Batch RL / Fine-Tuning Trajectory Export stub (ConclaveHub Pro feature).
  *
- * Full implementation lives in `conclave-pro/src/agents/trajectory-export.ts` (`trajectory-export`).
+ * Full implementation lives in `conclavehub-pro/src/agents/trajectory-export.ts` (`trajectory-export`).
  */
 import { AgentStoreError } from './agent-store.js';
 
@@ -17,7 +17,7 @@ export interface TrajectoryExportResult {
 }
 
 const proRequired = () =>
-  new AgentStoreError('Batch RL / fine-tuning trajectory export requires Conclave Pro', 'forbidden');
+  new AgentStoreError('Batch RL / fine-tuning trajectory export requires ConclaveHub Pro', 'forbidden');
 
 export async function exportTrajectories(_opts: {
   agentId?: string;

@@ -44,9 +44,9 @@ function loadHomeApp(innerWidth = 1440) {
       },
     }),
   };
-  const ConclaveApp = function ConclaveApp(this: any) {};
+  const ConclaveHubApp = function ConclaveHubApp(this: any) {};
   const context = vm.createContext({
-    ConclaveApp,
+    ConclaveHubApp,
     console,
     window,
     document: {
@@ -59,7 +59,7 @@ function loadHomeApp(innerWidth = 1440) {
   for (const file of ['constants.js', 'mobile-overview.js', 'home-sessions.js']) {
     vm.runInContext(readFileSync(resolve(PUBLIC, file), 'utf8'), context, { filename: file });
   }
-  const app = new (ConclaveApp as any)();
+  const app = new (ConclaveHubApp as any)();
   app.loadAppSettingsFromStorage = () => ({});
   app.activeSessionId = null;
   app.showWelcomeCalls = 0;

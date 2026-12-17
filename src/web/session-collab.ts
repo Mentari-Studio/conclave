@@ -1,7 +1,7 @@
 /**
- * @fileoverview Multiplayer real-time shared session presence & driver lock stub (Conclave Pro feature).
+ * @fileoverview Multiplayer real-time shared session presence & driver lock stub (ConclaveHub Pro feature).
  *
- * Full implementation lives in `conclave-pro/src/web/session-collab.ts` (`multiplayer-sessions`).
+ * Full implementation lives in `conclavehub-pro/src/web/session-collab.ts` (`multiplayer-sessions`).
  */
 import { AgentStoreError } from '../agents/agent-store.js';
 
@@ -18,7 +18,7 @@ export interface CollabSessionState {
   participants: CollabParticipant[];
 }
 
-const proRequired = () => new AgentStoreError('Multiplayer shared sessions require Conclave Pro', 'forbidden');
+const proRequired = () => new AgentStoreError('Multiplayer shared sessions require ConclaveHub Pro', 'forbidden');
 
 export function joinCollabSession(
   _sessionId: string,

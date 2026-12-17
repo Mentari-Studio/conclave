@@ -21,7 +21,7 @@ describe('agent turn-end hooks', () => {
   it('posts stop and prints {} (codex/agy parse stdout as JSON)', () => {
     const c = agentStopHookCommand();
     expect(c).toContain('"event":"stop"');
-    expect(c).toContain('$CONCLAVE_API_URL/api/hook-event');
+    expect(c).toContain('$CONCLAVEHUB_API_URL/api/hook-event');
     expect(c.endsWith("echo '{}'")).toBe(true);
   });
 
@@ -121,11 +121,11 @@ describe('agent turn-end hooks', () => {
 });
 
 describe('codex hook script', () => {
-  it('lives in a file so the launch shell never expands its $CONCLAVE_* vars', async () => {
+  it('lives in a file so the launch shell never expands its $CONCLAVEHUB_* vars', async () => {
     const { stopHookScriptPath } = await import('../src/agents/snapshot.js');
     await writeMcpConfig('te-script');
     const body = await fs.readFile(stopHookScriptPath(), 'utf-8');
-    expect(body).toContain('$CONCLAVE_SESSION_ID');
+    expect(body).toContain('$CONCLAVEHUB_SESSION_ID');
     expect(stopHookScriptPath()).not.toContain('$');
   });
 });

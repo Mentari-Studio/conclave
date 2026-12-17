@@ -17,16 +17,16 @@ function makeApp(
   const calls: string[] = [];
   const confirms: string[] = [];
   const toasts: Array<[string, string]> = [];
-  function ConclaveApp(this: unknown) {}
+  function ConclaveHubApp(this: unknown) {}
   const ctx = vm.createContext({
-    ConclaveApp,
+    ConclaveHubApp,
     window: {},
     document: {},
     confirm: (m: string) => (confirms.push(m), confirmed),
     escapeHtml: (s: string) => s,
   });
   vm.runInContext(SRC, ctx);
-  const app = Object.create((ConclaveApp as unknown as { prototype: object }).prototype) as Record<string, unknown>;
+  const app = Object.create((ConclaveHubApp as unknown as { prototype: object }).prototype) as Record<string, unknown>;
   Object.assign(app, {
     _configBackups: [
       {
@@ -104,15 +104,18 @@ describe('loadConfigBackups (retention fields)', () => {
       appSettingsConfigBackupKeepDays: { value: '30', placeholder: '' },
       appSettingsConfigBackupDir: { value: '', placeholder: '' },
     };
-    function ConclaveApp(this: unknown) {}
+    function ConclaveHubApp(this: unknown) {}
     const ctx = vm.createContext({
-      ConclaveApp,
+      ConclaveHubApp,
       window: {},
       document: { getElementById: (id: string) => inputs[id] ?? null },
       escapeHtml: (s: string) => s,
     });
     vm.runInContext(SRC, ctx);
-    const app = Object.create((ConclaveApp as unknown as { prototype: object }).prototype) as Record<string, unknown>;
+    const app = Object.create((ConclaveHubApp as unknown as { prototype: object }).prototype) as Record<
+      string,
+      unknown
+    >;
     Object.assign(app, {
       $: () => ({ textContent: '', innerHTML: '' }),
       loadAppSettingsFromStorage: () => saved,
@@ -152,14 +155,17 @@ describe('Save and the displayed retention', () => {
       appSettingsConfigBackupKeepCount: { value: count, dataset: touched.count ? { touched: '1' } : {} },
       appSettingsConfigBackupKeepDays: { value: days, dataset: touched.days ? { touched: '1' } : {} },
     };
-    function ConclaveApp(this: unknown) {}
+    function ConclaveHubApp(this: unknown) {}
     const ctx = vm.createContext({
-      ConclaveApp,
+      ConclaveHubApp,
       window: {},
       document: { getElementById: (id: string) => inputs[id] },
     });
     vm.runInContext(SRC, ctx);
-    const app = Object.create((ConclaveApp as unknown as { prototype: object }).prototype) as Record<string, unknown>;
+    const app = Object.create((ConclaveHubApp as unknown as { prototype: object }).prototype) as Record<
+      string,
+      unknown
+    >;
     return (app._configBackupRetentionPayload as (p: Record<string, unknown>) => Record<string, unknown>).call(
       app,
       prev

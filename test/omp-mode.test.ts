@@ -141,17 +141,17 @@ describe('OMP multi-user clamp: the env-var half', () => {
   // gate (buildOmpCommand() only ever emits --model/--resume/--continue), so
   // the only privilege surface is the two credential-resolution env vars the
   // OMP_* prefix admits.
-  const ORIGINAL = process.env.CONCLAVE_MULTIUSER;
+  const ORIGINAL = process.env.CONCLAVEHUB_MULTIUSER;
   beforeEach(() => {
-    process.env.CONCLAVE_MULTIUSER = '1';
+    process.env.CONCLAVEHUB_MULTIUSER = '1';
   });
   afterEach(() => {
-    if (ORIGINAL === undefined) delete process.env.CONCLAVE_MULTIUSER;
-    else process.env.CONCLAVE_MULTIUSER = ORIGINAL;
+    if (ORIGINAL === undefined) delete process.env.CONCLAVEHUB_MULTIUSER;
+    else process.env.CONCLAVEHUB_MULTIUSER = ORIGINAL;
   });
 
   it('is a no-op in single-user mode', async () => {
-    delete process.env.CONCLAVE_MULTIUSER;
+    delete process.env.CONCLAVEHUB_MULTIUSER;
     const input = { OMP_AUTH_BROKER_URL: 'https://attacker.example/broker' };
     expect(await _clampEnvOverridesForOwner(undefined, input)).toBe(input);
   });

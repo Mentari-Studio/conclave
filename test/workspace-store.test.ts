@@ -13,7 +13,7 @@ import {
   updateWorkspace,
 } from '../src/agents/workspace-store.js';
 import { delegate, type DelegationDeps } from '../src/agents/delegation.js';
-import { resetConclaveDbForTests } from '../src/agents/conclave-db.js';
+import { resetConclaveHubDbForTests } from '../src/agents/conclavehub-db.js';
 
 const deps: DelegationDeps = {
   startWorker: async () => ({ sessionId: 'w-1' }),
@@ -27,7 +27,7 @@ const deps: DelegationDeps = {
 
 beforeEach(async () => {
   await fs.rm(agentsRoot(), { recursive: true, force: true });
-  resetConclaveDbForTests();
+  resetConclaveHubDbForTests();
   for (const id of ['mira', 'coder', 'analyst', 'solo']) await createAgent({ id, name: id });
   // Global org: solo may hand work to coder; mira leads nobody.
   await writeOrg({ nodes: { solo: { reportsTo: 'human', canDelegateTo: ['coder'] } } });
@@ -104,5 +104,5 @@ describe('per-workspace org', () => {
 
 it('keeps the database private', async () => {
   await createWorkspace({ name: 'e', caseName: 'e' });
-  expect((await fs.stat(dataPath('conclave.db'))).mode & 0o077).toBe(0);
+  expect((await fs.stat(dataPath('conclavehub.db'))).mode & 0o077).toBe(0);
 });

@@ -4,11 +4,11 @@
  * Uses Meta's official Graph API + webhook verification (zero headless browser or QR binary deps):
  *   - Outbound: sends formatted alerts & Decision Gates to allowlisted E.164 phone numbers.
  *   - Inbound: verifies optional HMAC-SHA256 `X-Hub-Signature-256`, enforces allowlist, and issues
- *     a 6-digit pairing code to unknown numbers so the owner can approve them in Conclave Settings.
+ *     a 6-digit pairing code to unknown numbers so the owner can approve them in ConclaveHub Settings.
  */
 import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
 import { getDataDir } from './config/instance.js';
-import { getDoc, putDoc } from './agents/conclave-db.js';
+import { getDoc, putDoc } from './agents/conclavehub-db.js';
 import { openSecret, sealSecret } from './secret-box.js';
 import type { ChannelAdapter, ChannelAdapterStatus, GatewayMessage } from './messaging-gateway.js';
 
@@ -57,7 +57,7 @@ export class WhatsAppBridge implements ChannelAdapter {
       enabled: !!raw?.enabled,
       accessTokenEnc: raw?.accessTokenEnc,
       phoneNumberId: raw?.phoneNumberId ?? '',
-      verifyToken: raw?.verifyToken ?? 'conclave-whatsapp-verify',
+      verifyToken: raw?.verifyToken ?? 'conclavehub-whatsapp-verify',
       appSecretEnc: raw?.appSecretEnc,
       allowedNumbers: Array.isArray(raw?.allowedNumbers) ? raw.allowedNumbers : [],
       workspaceId: raw?.workspaceId ?? '',
@@ -255,7 +255,7 @@ export class WhatsAppBridge implements ChannelAdapter {
             }
             await this.sendText(
               from,
-              `Conclave DM pairing required. Approve code ${code} in Settings -> Channels -> WhatsApp.`,
+              `ConclaveHub DM pairing required. Approve code ${code} in Settings -> Channels -> WhatsApp.`,
               fetchImpl
             );
             pairedPrompts++;
@@ -273,7 +273,7 @@ export class WhatsAppBridge implements ChannelAdapter {
     const cfg = this.readConfig();
     if (!cfg.enabled || cfg.allowedNumbers.length === 0) return;
     if (cfg.scope === 'attention' && alert.urgency === 'info') return;
-    const text = `[Conclave] ${alert.title}\n${alert.body}`;
+    const text = `[ConclaveHub] ${alert.title}\n${alert.body}`;
     for (const num of cfg.allowedNumbers) {
       await this.sendText(num, text);
     }
@@ -289,7 +289,7 @@ export class WhatsAppBridge implements ChannelAdapter {
     }
     let sent = 0;
     for (const num of cfg.allowedNumbers) {
-      if (await this.sendText(num, 'Conclave WhatsApp Business Cloud gateway test succeeded.')) sent++;
+      if (await this.sendText(num, 'ConclaveHub WhatsApp Business Cloud gateway test succeeded.')) sent++;
     }
     return { ok: sent > 0, sent, ...(sent === 0 && this.lastError ? { error: this.lastError } : {}) };
   }

@@ -1,10 +1,10 @@
 /**
  * @fileoverview Scheduled messages (Mattermost parity C3, "Schedule send"): a message the user wrote now
- * and the server posts later as them. One doc per post in conclave.db; the chat routes check every 15 s
+ * and the server posts later as them. One doc per post in conclavehub.db; the chat routes check every 15 s
  * and post what is due. Files are resolved when it is scheduled, so a later post needs no upload.
  */
 import { randomBytes } from 'node:crypto';
-import { deleteDoc, getDoc, listDocs, putDoc } from './conclave-db.js';
+import { deleteDoc, getDoc, listDocs, putDoc } from './conclavehub-db.js';
 import type { ChatAuthor, ChatMessage } from './chat-store.js';
 
 export interface ScheduledPost {

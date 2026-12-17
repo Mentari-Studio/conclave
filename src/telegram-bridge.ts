@@ -1,12 +1,12 @@
 /**
- * @fileoverview Two-way Telegram Bot bridge for Conclave (OpenClaw / Hermes-style messaging channel).
+ * @fileoverview Two-way Telegram Bot bridge for ConclaveHub (OpenClaw / Hermes-style messaging channel).
  *
  * Security invariants:
  * - Bot token is encrypted at rest via `secret-box.ts` (`telegram.json`, mode 0600) and never returned,
  *   logged, or leaked into error messages.
  * - Only messages from numeric `allowedChatIds` are accepted; all other chats are ignored immediately.
  * - Outbound messages are secret-redacted and length-bounded before sending.
- * - Network/API failures back off and never crash the Conclave server or sessions.
+ * - Network/API failures back off and never crash the ConclaveHub server or sessions.
  */
 import fs from 'node:fs/promises';
 import { join } from 'node:path';
@@ -102,7 +102,7 @@ export function sanitiseTelegramReply(raw: string): string {
 }
 
 export function formatTelegramAlert(alert: TelegramAlert): string {
-  const badge = alert.urgency === 'critical' ? '[CRITICAL]' : alert.urgency === 'warning' ? '[CONCLAVE]' : '[INFO]';
+  const badge = alert.urgency === 'critical' ? '[CRITICAL]' : alert.urgency === 'warning' ? '[CONCLAVEHUB]' : '[INFO]';
   const cleanTitle = redactSecrets(alert.title).trim();
   const cleanBody = redactSecrets(alert.body).trim();
   const full = cleanBody ? `${badge} ${cleanTitle}\n\n${cleanBody}` : `${badge} ${cleanTitle}`;
@@ -273,8 +273,8 @@ export class TelegramBridge {
     }
     const text = formatTelegramAlert({
       event: 'test',
-      title: 'Conclave Telegram Bridge Connected',
-      body: 'Replies sent from this chat route directly to your configured Conclave workspace or pending Decision Gates.',
+      title: 'ConclaveHub Telegram Bridge Connected',
+      body: 'Replies sent from this chat route directly to your configured ConclaveHub workspace or pending Decision Gates.',
       urgency: 'warning',
     });
     let sent = 0;
@@ -285,9 +285,9 @@ export class TelegramBridge {
   }
 
   private async transcribeVoiceFile(fileId: string): Promise<string | null> {
-    const sttUrl = process.env.CONCLAVE_STT_URL?.trim() || 'https://api.openai.com/v1/audio/transcriptions';
-    const apiKey = process.env.CONCLAVE_STT_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim() || '';
-    if (!this.cfg.token || (!process.env.CONCLAVE_STT_URL?.trim() && !apiKey)) return null;
+    const sttUrl = process.env.CONCLAVEHUB_STT_URL?.trim() || 'https://api.openai.com/v1/audio/transcriptions';
+    const apiKey = process.env.CONCLAVEHUB_STT_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim() || '';
+    if (!this.cfg.token || (!process.env.CONCLAVEHUB_STT_URL?.trim() && !apiKey)) return null;
     try {
       const metaRes = await this.fetchImpl(
         new URL(`${API_BASE}/bot${this.cfg.token}/getFile?file_id=${encodeURIComponent(fileId)}`),
@@ -306,7 +306,7 @@ export class TelegramBridge {
       const form = new FormData();
       const ext = filePath.split('.').pop() || 'ogg';
       form.append('file', new Blob([audioBytes], { type: 'audio/ogg' }), `voice.${ext}`);
-      form.append('model', process.env.CONCLAVE_STT_MODEL?.trim() || 'whisper-1');
+      form.append('model', process.env.CONCLAVEHUB_STT_MODEL?.trim() || 'whisper-1');
 
       const sttRes = await this.fetchImpl(new URL(sttUrl), {
         method: 'POST',

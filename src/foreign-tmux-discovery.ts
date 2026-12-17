@@ -1,5 +1,5 @@
 /**
- * @fileoverview Runs the foreign-tmux probe at the three locations Conclave
+ * @fileoverview Runs the foreign-tmux probe at the three locations ConclaveHub
  * already knows how to reach: this host, inside a container, and across ssh.
  *
  * All the judgement lives in `foreign-tmux.ts` (pure). This module is only
@@ -47,7 +47,7 @@ import {
   foreignSessionId,
   isAdoptableSessionName,
   isAdoptableSocketPath,
-  isConclaveOwnedPane,
+  isConclaveHubOwnedPane,
   parseForeignProbeOutput,
 } from './foreign-tmux.js';
 import { dockerEngineArgv, readDockerCases, readDockerHosts } from './docker-hosts.js';
@@ -166,7 +166,7 @@ export function candidatesFrom(
   let unsafe = 0;
 
   for (const pane of probe.panes) {
-    if (isConclaveOwnedPane(pane, ownSocket)) continue;
+    if (isConclaveHubOwnedPane(pane, ownSocket)) continue;
     // ⚠️ THE security gate, and it lives here rather than at the adopt endpoint
     // on purpose: a name that cannot cross the launch chain safely never gets an
     // id, so there is nothing for a caller to send. Adoption re-resolves through
@@ -202,12 +202,12 @@ export function candidatesFrom(
   }
   if (unsafe) {
     notes.push(
-      `${where}: ${unsafe} session(s) skipped, the tmux session name or socket path is one Conclave cannot pass safely to a shell or to tmux`
+      `${where}: ${unsafe} session(s) skipped, the tmux session name or socket path is one ConclaveHub cannot pass safely to a shell or to tmux`
     );
   }
-  // Another Conclave's server is not a session this list would ever have shown.
+  // Another ConclaveHub's server is not a session this list would ever have shown.
   const hung = probe.hungSockets.filter(
-    (socketPath) => !isConclaveOwnedPane({ socketPath, sessionName: '' }, ownSocket)
+    (socketPath) => !isConclaveHubOwnedPane({ socketPath, sessionName: '' }, ownSocket)
   );
   if (hung.length) {
     notes.push(`${where}: ${hung.length} tmux server(s) did not answer, sessions on them are not listed`);
@@ -279,7 +279,7 @@ function dockerTargets(cases: DockerCase[], hosts: DockerHost[]): DockerTargetIn
   const out: DockerTargetInfo[] = [];
   const seen = new Set<string>();
   for (const c of cases) {
-    const container = c.container || `conclave-case-${c.name}`;
+    const container = c.container || `conclavehub-case-${c.name}`;
     // Per engine, not global: two daemons can each run a container of one name,
     // and collapsing them here would leave the second one unscanned.
     const key = `${c.hostId}\u0000${container}`;

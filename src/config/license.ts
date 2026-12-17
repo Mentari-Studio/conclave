@@ -1,13 +1,13 @@
 /**
- * @fileoverview Conclave OSS license stub (single-owner AGPL-3.0).
+ * @fileoverview ConclaveHub OSS license stub (single-owner AGPL-3.0).
  *
  * Commercial Pro features (multi-user RBAC, SSO, S3 backups, FCM push relay,
- * Zero-VPN TLS relay) live in `conclave-pro/`.
+ * Zero-VPN TLS relay) live in `conclavehub-pro/`.
  */
 
 import { z } from 'zod';
 
-export const LICENSE_KEY_PREFIX = 'conclave_pro_v1.';
+export const LICENSE_KEY_PREFIX = 'conclavehub_pro_v1.';
 export const DEFAULT_LICENSE_PUBLIC_KEY = '';
 
 export type LicenseTier = 'free' | 'pro' | 'team' | 'cloud';
@@ -54,7 +54,7 @@ export function maskLicenseKey(key: string): string {
 }
 
 export function signLicenseKey(_payload: LicensePayload, _privateKeyPem: string): string {
-  throw new Error('Conclave Pro required to sign commercial license keys');
+  throw new Error('ConclaveHub Pro required to sign commercial license keys');
 }
 
 export function verifyLicenseKey(
@@ -67,7 +67,7 @@ export function verifyLicenseKey(
     tier: 'free',
     maxUsers: 1,
     features: [],
-    error: 'Conclave Pro runtime required for commercial license activation',
+    error: 'ConclaveHub Pro runtime required for commercial license activation',
   };
 }
 
@@ -84,7 +84,7 @@ export function hasProFeature(_feature: string): boolean {
 }
 
 export async function saveLicenseKey(_key: string): Promise<LicenseStatus> {
-  throw new Error('Conclave Pro runtime required for commercial license activation');
+  throw new Error('ConclaveHub Pro runtime required for commercial license activation');
 }
 
 export async function clearLicenseKey(): Promise<void> {}

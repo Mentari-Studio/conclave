@@ -17,16 +17,16 @@ import { describe, expect, it } from 'vitest';
 const SOURCE = readFileSync(resolve(import.meta.dirname, '../src/web/public/settings-ui.js'), 'utf8');
 
 function loadSettingsUi(defaultChip: boolean) {
-  const ConclaveApp = function ConclaveApp(this: unknown) {};
+  const ConclaveHubApp = function ConclaveHubApp(this: unknown) {};
   const context = vm.createContext({
-    ConclaveApp,
+    ConclaveHubApp,
     VoiceInput: {},
     localStorage: { getItem: () => null, setItem: () => {} },
     document: { getElementById: () => null },
     console,
   });
   vm.runInContext(SOURCE, context, { filename: 'settings-ui.js' });
-  const app = Object.create(ConclaveApp.prototype) as {
+  const app = Object.create(ConclaveHubApp.prototype) as {
     getDefaultSettings: () => { showPlanUsageLimits: boolean };
     planUsageCollectionFlip: (prev: Record<string, unknown> | null, now: boolean) => boolean | undefined;
   };

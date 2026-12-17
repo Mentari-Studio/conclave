@@ -1,13 +1,13 @@
 /**
  * @fileoverview scripts/tmux-manager.sh attaches with a way back out.
  *
- * Conclave keeps the prefix table on its socket down to `send-prefix`
+ * ConclaveHub keeps the prefix table on its socket down to `send-prefix`
  * (src/tmux-prefix-table.ts), so tmux's `Ctrl+B d` no longer detaches there. The
  * script's attach claims F1 in the root table for the length of the attach instead,
  * and leaves a binding the user owns alone.
  *
  * Runs the real script against a REAL tmux server on a private throwaway socket
- * (never Conclave's own) with a throwaway HOME, through a pty like a terminal would.
+ * (never ConclaveHub's own) with a throwaway HOME, through a pty like a terminal would.
  *
  * Port: N/A (no server)
  */
@@ -28,7 +28,7 @@ const hasTools = (() => {
 })();
 
 describe.skipIf(!hasTools)('scripts/tmux-manager.sh attach (real tmux, private socket)', () => {
-  const socket = `conclave-script-test-${process.pid}`;
+  const socket = `conclavehub-script-test-${process.pid}`;
   const tmux = `tmux -L ${socket} -f /dev/null`;
   const run = (cmd: string): string => execSync(cmd, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   const rootKeys = () => run(`${tmux} list-keys -T root`);
@@ -46,7 +46,7 @@ describe.skipIf(!hasTools)('scripts/tmux-manager.sh attach (real tmux, private s
 
   /** `tmux-manager.sh attach 1` in a pty; resolves its output once it exits. */
   function attach(): { script: pty.IPty; exited: Promise<string> } {
-    const env = { ...process.env, HOME: home, CONCLAVE_TMUX_SOCKET: socket } as Record<string, string>;
+    const env = { ...process.env, HOME: home, CONCLAVEHUB_TMUX_SOCKET: socket } as Record<string, string>;
     delete env.TMUX; // the suite may itself run inside tmux
     const script = pty.spawn('bash', ['scripts/tmux-manager.sh', 'attach', '1'], {
       name: 'xterm-256color',
@@ -62,11 +62,14 @@ describe.skipIf(!hasTools)('scripts/tmux-manager.sh attach (real tmux, private s
   }
 
   beforeAll(() => {
-    home = mkdtempSync(join(tmpdir(), 'conclave-script-home-'));
-    mkdirSync(join(home, '.conclave'));
-    writeFileSync(join(home, '.conclave', 'mux-sessions.json'), JSON.stringify([{ name: 'alpha', muxName: 'alpha' }]));
+    home = mkdtempSync(join(tmpdir(), 'conclavehub-script-home-'));
+    mkdirSync(join(home, '.conclavehub'));
+    writeFileSync(
+      join(home, '.conclavehub', 'mux-sessions.json'),
+      JSON.stringify([{ name: 'alpha', muxName: 'alpha' }])
+    );
     run(`${tmux} new-session -d -s alpha -x 80 -y 24 'cat'`);
-    // What Conclave leaves on its socket: nothing but send-prefix in the prefix table.
+    // What ConclaveHub leaves on its socket: nothing but send-prefix in the prefix table.
     run(`${tmux} unbind-key -a -T prefix`);
     run(`${tmux} bind-key -T prefix C-b send-prefix`);
   });

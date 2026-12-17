@@ -1,7 +1,7 @@
 /**
  * @fileoverview Single-owner OSS mode (AGPL-3.0).
  *
- * Multi-user teams, RBAC, and Hub-only Cloud orchestration live in `conclave-pro/`.
+ * Multi-user teams, RBAC, and Hub-only Cloud orchestration live in `conclavehub-pro/`.
  */
 
 import { homedir } from 'node:os';
@@ -17,7 +17,7 @@ export function isHubOnlyMode(): boolean {
 }
 
 export function getUserSpacesDir(): string {
-  return process.env.CONCLAVE_USER_SPACES_DIR || join(homedir(), 'conclave-users');
+  return process.env.CONCLAVEHUB_USER_SPACES_DIR || join(homedir(), 'conclavehub-users');
 }
 
 export function userSpacePath(username: string, ...segments: string[]): string {
@@ -33,7 +33,7 @@ export function maxUsers(): number {
 }
 
 export function maxSessionsPerUser(): number {
-  const n = Number(process.env.CONCLAVE_MAX_SESSIONS_PER_USER);
+  const n = Number(process.env.CONCLAVEHUB_MAX_SESSIONS_PER_USER);
   if (Number.isInteger(n) && n > 0) return n;
   return Math.max(1, Math.floor(MAX_CONCURRENT_SESSIONS / 2));
 }

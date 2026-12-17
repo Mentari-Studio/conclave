@@ -29,8 +29,8 @@ import { mutateLinkedCases } from '../../src/web/linked-cases-writer.js';
 import { mutateSettingsFile } from '../../src/web/settings-writer.js';
 
 const LINKED = () => dataPath('linked-cases.json');
-const CASES_DIR = () => join(homedir(), 'conclave-cases');
-const sandboxed = () => basename(homedir()).startsWith('conclave-vitest-');
+const CASES_DIR = () => join(homedir(), 'conclavehub-cases');
+const sandboxed = () => basename(homedir()).startsWith('conclavehub-vitest-');
 let work = '';
 let claudeCfg = '';
 const made: string[] = [];
@@ -79,12 +79,12 @@ beforeEach(() => {
   work = realpathSync(mkdtempSync(join(homedir(), 'case-rename-')));
   claudeCfg = join(work, 'claude-config');
   process.env.CLAUDE_CONFIG_DIR = claudeCfg;
-  mkdirSync(join(homedir(), '.conclave'), { recursive: true });
+  mkdirSync(join(homedir(), '.conclavehub'), { recursive: true });
   writeFileSync(SETTINGS_PATH, JSON.stringify({ caseOrder: ['keep', 'alpha', 'tail'], lastUsedCase: 'alpha' }));
 });
 afterEach(() => {
   delete process.env.CLAUDE_CONFIG_DIR;
-  delete process.env.CONCLAVE_MULTIUSER;
+  delete process.env.CONCLAVEHUB_MULTIUSER;
   for (const dir of made.splice(0)) safeRmHomeTree(dir);
   if (work) safeRmHomeTree(work);
   work = '';

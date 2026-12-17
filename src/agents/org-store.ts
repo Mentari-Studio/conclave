@@ -1,6 +1,6 @@
 /**
- * @fileoverview Conclave organization chart (BRAINSTORM.md P3 §1): who reports to whom, and who may hand
- * work to whom. Stored in conclave.db, written through the store's one serialized writer. Only the human edits it (routes refuse agent callers).
+ * @fileoverview ConclaveHub organization chart (BRAINSTORM.md P3 §1): who reports to whom, and who may hand
+ * work to whom. Stored in conclavehub.db, written through the store's one serialized writer. Only the human edits it (routes refuse agent callers).
  *
  * Delegation rule (human decision 2026-11-29): an agent may hand work to its direct reports and its listed
  * peers (down and sideways), never upward and never into another manager's team. `canDelegateTo`, when set,
@@ -8,7 +8,7 @@
  */
 import { z } from 'zod';
 import { AGENT_ID_PATTERN, AgentStoreError, serialized } from './agent-store.js';
-import { getDoc, putDoc } from './conclave-db.js';
+import { getDoc, putDoc } from './conclavehub-db.js';
 
 export const ORG_ROOT = 'human';
 const idOrHuman = z.string().refine((v) => v === ORG_ROOT || AGENT_ID_PATTERN.test(v), 'Invalid agent id');
