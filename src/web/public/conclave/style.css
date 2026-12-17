@@ -2503,6 +2503,7 @@ h2.sub {
 }
 .doc-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   padding-bottom: 14px;
@@ -2510,6 +2511,7 @@ h2.sub {
   border-bottom: 1px solid var(--border);
 }
 .doc-bar h2 {
+  flex: 1 1 160px;
   margin: 0;
   font-size: 16px;
   overflow-wrap: anywhere;
@@ -14051,4 +14053,345 @@ dialog.task-brief {
   bottom: calc(100% + 4px);
   right: 0;
   white-space: nowrap;
+}
+
+/* Workspace code editor: one full-height page laid out as VS Code is: activity bar, side panel, tabs and a
+   breadcrumb over the editor, status bar along the bottom. */
+.ws-body > .chat > .chat-main.ws-code-main {
+  display: flex;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--ui-surface);
+}
+.code-ws {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  grid-template:
+    'act side main' minmax(0, 1fr)
+    'status status status' 22px / 48px minmax(200px, 260px) minmax(0, 1fr);
+  font-size: 13px;
+}
+.code-activity {
+  grid-area: act;
+  display: flex;
+  flex-direction: column;
+  background: var(--ui-chrome);
+}
+.code-activity button {
+  display: grid;
+  place-items: center;
+  height: 48px;
+  border: 0;
+  border-inline-start: 2px solid transparent;
+  background: none;
+  color: var(--ui-dark-muted);
+  cursor: pointer;
+}
+.code-activity button:hover {
+  color: var(--ui-white);
+}
+.code-activity button.on {
+  border-inline-start-color: var(--ui-white);
+  color: var(--ui-white);
+}
+.code-side {
+  grid-area: side;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  border-inline-end: 1px solid var(--ui-border);
+  background: var(--ui-surface-2);
+}
+.code-side-h {
+  margin: 0;
+  padding: 10px 12px 6px;
+  color: var(--ui-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.code-side > .stack {
+  gap: 2px;
+}
+.code-side .v2-tree-btn {
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 0;
+  font-size: 13px;
+  line-height: 20px;
+}
+.code-side .v2-tree-btn.active {
+  background: var(--ui-accent-soft);
+  color: var(--ui-text);
+  font-weight: 400;
+}
+.code-file {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.code-tree {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 8px;
+}
+.code-node {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  padding: 0 8px 0 calc(6px + var(--depth) * 12px);
+  border: 0;
+  background: none;
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 22px;
+  text-align: start;
+  cursor: pointer;
+}
+.code-node:hover {
+  background: var(--ui-surface);
+}
+.code-node.active {
+  background: var(--ui-accent-soft);
+}
+.code-node:focus-visible {
+  outline: 1px solid var(--ui-accent);
+  outline-offset: -1px;
+}
+.code-node .code-file {
+  flex: 1;
+}
+.code-ico {
+  flex: none;
+  width: 18px;
+  margin-inline-end: 4px;
+  font-family: var(--ui-font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  text-align: center;
+  white-space: nowrap;
+}
+.code-ico.folder {
+  height: 16px;
+  fill: var(--ui-amber);
+}
+.code-ico.i-cobalt {
+  color: var(--ui-cobalt);
+}
+.code-ico.i-amber {
+  color: var(--ui-amber);
+}
+.code-ico.i-info {
+  color: var(--ui-info);
+}
+.code-ico.i-violet {
+  color: var(--ui-violet);
+}
+.code-ico.i-error {
+  color: var(--ui-error);
+}
+.code-ico.i-teal {
+  color: var(--ui-teal);
+}
+.code-ico.i-ok {
+  color: var(--ui-ok);
+}
+.code-ico.i-muted {
+  color: var(--ui-muted);
+}
+.code-tab-name .code-ico {
+  margin-inline-end: 0;
+}
+/* Markdown preview: the chat's renderer on a readable page width, scrolling inside the editor area. */
+.code-md {
+  overflow: auto;
+  padding: 20px clamp(16px, 4vw, 48px) 64px;
+  background: var(--ui-surface);
+}
+.code-md > .msg-text.md {
+  max-width: 860px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.code-chev {
+  flex: none;
+  width: 14px;
+  color: var(--ui-muted);
+  font-size: 11px;
+  text-align: center;
+}
+.code-git {
+  flex: none;
+  color: var(--ui-warn-text);
+  font-size: 11px;
+  font-weight: 600;
+}
+.code-main {
+  grid-area: main;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.code-tabs {
+  display: flex;
+  flex: none;
+  overflow-x: auto;
+  background: var(--ui-surface-2);
+  border-bottom: 1px solid var(--ui-border);
+}
+.code-tab {
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: 35px;
+  border-inline-end: 1px solid var(--ui-border);
+  border-top: 2px solid transparent;
+  color: var(--ui-muted);
+}
+.code-tab.on {
+  margin-bottom: -1px;
+  border-top-color: var(--ui-accent);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+}
+.code-tab-name,
+.code-tab-x {
+  height: 100%;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.code-tab-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px 0 12px;
+}
+.code-tab-x {
+  width: 26px;
+  padding: 0;
+  opacity: 0;
+}
+.code-tab:hover .code-tab-x,
+.code-tab.on .code-tab-x {
+  opacity: 1;
+}
+.code-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.code-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  min-height: 30px;
+  padding: 2px 8px 2px 12px;
+  border-bottom: 1px solid var(--ui-border);
+}
+.code-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ui-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.code-actions {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+.code-editor {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.code-host {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  resize: none;
+}
+.code-empty {
+  margin: 0;
+  padding: 48px 24px;
+  color: var(--ui-muted);
+  text-align: center;
+}
+.code-status {
+  grid-area: status;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 10px;
+  background: var(--ui-accent);
+  color: var(--ui-white);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.code-status .grow {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.code-status .grow > * {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+.code-side .v2-tree-btn {
+  flex: none;
+}
+.code-ws.side-closed {
+  grid-template-columns: 48px 0 minmax(0, 1fr);
+}
+.code-ws.side-closed .code-side {
+  display: none;
+}
+@media (max-width: 768px) {
+  .code-ws {
+    position: relative;
+    grid-template:
+      'act main' minmax(0, 1fr)
+      'status status' 22px / 44px minmax(0, 1fr);
+  }
+  .code-ws.side-closed {
+    grid-template-columns: 44px minmax(0, 1fr);
+  }
+  .code-activity button {
+    height: 44px;
+  }
+  .code-side {
+    position: absolute;
+    top: 0;
+    bottom: 22px;
+    left: 44px;
+    z-index: 3;
+    width: min(300px, calc(100% - 44px));
+    box-shadow: var(--ui-shadow-pop);
+  }
+  .code-actions .btn:not(.primary, .md-toggle) {
+    display: none;
+  }
 }

@@ -47,7 +47,7 @@
 - **Team chat & multi-machine.** Channels, direct messages, files, one hub with other machines joining it, self-hosted with zero telemetry.
 
 <p align="center">
-  <img src="docs/images/conclave/meeting.gif" alt="An animated Conclave meeting replay: agent tiles taking turns, the timeline and the meeting transcript" width="900">
+  <img src="docs/images/conclave/meeting.gif" alt="An animated Conclave meeting replay: 3D agent tiles taking turns with live captions, and the timeline" width="900">
 </p>
 
 ## Install

@@ -11,7 +11,7 @@
  *   and structured agent tool-call summary cards.
  */
 import { html, useState } from './vendor/htm-preact-standalone-3.1.1.js';
-import { BASE, link } from './router.js';
+import { BASE } from './router.js';
 import { highlight } from './chat-text.js';
 
 const enc = encodeURIComponent;
@@ -75,6 +75,17 @@ export function renderColorChip(raw) {
   >`;
 }
 
+/**
+ * Pure: the workspace file an agent meant by `path`. Agents often name a file from its own folder
+ * (`DESIGN.md` for `docs/DESIGN.md`), so a path missing at the root matches the file whose path ends
+ * with it; of several, the shallowest. '' when nothing matches.
+ */
+export function resolveWorkspacePath(paths, path) {
+  if (paths.includes(path)) return path;
+  const hits = paths.filter((p) => p.endsWith('/' + path));
+  return hits.sort((a, b) => a.split('/').length - b.split('/').length || a.length - b.length)[0] ?? '';
+}
+
 export function renderFilePath(raw, wsId) {
   const lineMatch = /(?::(\d+)(?:-\d+)?|#L(\d+)(?:-L?\d+)?)$/.exec(raw);
   const lineNum = lineMatch ? lineMatch[1] || lineMatch[2] : '';
@@ -92,8 +103,15 @@ export function renderFilePath(raw, wsId) {
     return html`<a
       class="chat-path"
       href=${BASE + dest.slice(1)}
-      onClick=${link(dest)}
-      title=${`Open ${normPath} in Code Editor`}
+      onClick=${(e) => {
+        // A plain click opens the file in the chat's viewer (which offers the editor); a modified one follows the link.
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        e.preventDefault();
+        window.dispatchEvent(
+          new CustomEvent('conclave:open-file', { detail: { path: normPath, line: lineNum, editor: dest } })
+        );
+      }}
+      title=${`Open ${normPath}`}
       >${content}</a
     >`;
   }
@@ -636,7 +654,7 @@ const SHELL_LANGS = new Set(['sh', 'bash', 'zsh', 'shell', 'console']);
 
 export function RichCodeBlock({ b, wsId, MathTex, MATH_LANGS }) {
   const [done, setDone] = useState(false);
-  const [folded, setFolded] = useState(() => b.text.split('\n').length > 22);
+  const [folded, setFolded] = useState(() => !b.open && b.text.split('\n').length > 22);
   const [prettyJson, setPrettyJson] = useState(false);
 
   const rawLang = (b.lang ?? '').trim();

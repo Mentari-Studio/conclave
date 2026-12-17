@@ -18,7 +18,7 @@ import { BASE, currentPath, link, navigate } from './router.js';
 import { agentAvatar } from './avatar.js';
 import { AddAgentsDialog, WorkspacePage, noteOpened } from './workspaces.js';
 import { WorkspaceLogo } from './workspace-logo.js';
-import { useDismiss, useMenu, PageHead } from './page-controls.js';
+import { useDismiss, useMenu } from './page-controls.js';
 import { WorkspaceCodeEditor } from './monaco-editor.js';
 import { AgentPanel } from './agent-panel.js';
 import { SafetyNetPill } from './safety.js';
@@ -42,6 +42,7 @@ import {
   renderInlineCode,
   renderPlainToken,
   renderSmartLink,
+  resolveWorkspacePath,
 } from './chat-format.js';
 import {
   BROAD_MENTIONS,
@@ -1206,24 +1207,31 @@ function ViewerHead({ item, agents, count, onClose }) {
       before?.focus?.();
     };
   }, []);
+  // A workspace file named in a message has no author or download URL: its head shows the path.
   return html`<header class="lb-head">
-    <${Avatar} author=${item.author} agents=${agents} size=${32} />
-    <div class="lb-who">
-      <strong>${item.author.name}</strong>
-      <span class="meta">${day(item.ts)} at ${time(item.ts)} · ${item.name}</span>
-    </div>
+    ${item.author
+      ? html`<${Avatar} author=${item.author} agents=${agents} size=${32} />
+          <div class="lb-who">
+            <strong>${item.author.name}</strong>
+            <span class="meta">${day(item.ts)} at ${time(item.ts)} · ${item.name}</span>
+          </div>`
+      : html`<div class="lb-who">
+          <strong>${item.name}</strong>
+          <span class="meta mono">${item.path}</span>
+        </div>`}
     <span class="spacer"></span>
     ${count && html`<span class="meta lb-count">${count}</span>`}
-    <a class="icon-btn" href=${item.url} download=${item.name} aria-label="Download" title="Download">⤓</a>
-    <a
-      class="icon-btn"
-      href=${item.url}
-      target="_blank"
-      rel="noopener"
-      aria-label="Open in new tab"
-      title="Open in new tab"
-      >↗</a
-    >
+    ${item.url &&
+    html`<a class="icon-btn" href=${item.url} download=${item.name} aria-label="Download" title="Download">⤓</a>
+      <a
+        class="icon-btn"
+        href=${item.url}
+        target="_blank"
+        rel="noopener"
+        aria-label="Open in new tab"
+        title="Open in new tab"
+        >↗</a
+      >`}
     <button type="button" class="icon-btn" ref=${close} onClick=${onClose} aria-label="Close" title="Close (Esc)">
       ×
     </button>
@@ -1300,19 +1308,49 @@ function Lightbox({ images, index, setIndex, onClose, agents }) {
   </div>`;
 }
 
-/** Text file viewer: Markdown rendered (as nodes, never HTML), other text shown as it is. */
+// A file's HTML comments are notes for its source, not part of the rendered page (as on GitHub).
+const stripHtmlComments = (text) => text.replace(/<!--[\s\S]*?-->\n?/g, '');
+// Code is coloured up to this size; a bigger file is shown plain so the viewer stays quick.
+const MAX_STYLED_CHARS = 200_000;
+
+/**
+ * Text file viewer: Markdown rendered (as nodes, never HTML), code coloured as a fenced block. Opens an
+ * attachment (`url`) or a workspace file named in a message (`wsPath`, with `editor`: its Code editor link).
+ */
 function DocViewer({ doc, onClose, agents }) {
   const [state, setState] = useState({ text: null, err: '' });
   const [raw, setRaw] = useState(false);
   const md = /\.(md|markdown)$/i.test(doc.name);
+  const ext = /\.([\w]+)$/.exec(doc.name)?.[1]?.toLowerCase() ?? '';
   useEffect(() => {
     if (doc.size > MAX_VIEW_BYTES)
       return setState({ text: null, err: 'This file is too big to show here. Download it instead.' });
-    fetch(doc.url, { headers: { 'x-conclave-login': '1' } })
-      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
-      .then((text) => setState({ text, err: '' }))
+    const wsApi = `api/workspaces/${enc(doc.ws)}/code`;
+    const readWs = (path) =>
+      api(`${wsApi}/file-content?path=${enc(path)}`).then((r) =>
+        r.ok ? { text: String(r.json?.data?.content ?? ''), path } : Promise.reject(new Error(errorText(r)))
+      );
+    // A path not at the workspace root is looked up by its tail (`DESIGN.md` → `docs/DESIGN.md`).
+    const load = doc.wsPath
+      ? readWs(doc.wsPath).catch(() =>
+          api(`${wsApi}/files`).then((r) => {
+            const paths = (r.json?.data?.entries ?? []).filter((e) => e.kind === 'file').map((e) => e.path);
+            const found = resolveWorkspacePath(paths, doc.wsPath);
+            return found ? readWs(found) : Promise.reject(new Error('not found'));
+          })
+        )
+      : fetch(doc.url, { headers: { 'x-conclave-login': '1' } }).then((r) =>
+          r.ok ? r.text().then((text) => ({ text })) : Promise.reject(new Error(String(r.status)))
+        );
+    load
+      .then(({ text, path }) => setState({ text, err: '', path }))
       .catch(() => setState({ text: null, err: 'Could not open the file.' }));
-  }, [doc.url]);
+  }, [doc.url, doc.wsPath]);
+  const editor =
+    doc.editor && state.path
+      ? `/w/${enc(doc.ws)}/code?file=${enc(state.path)}${doc.line ? `&line=${enc(doc.line)}` : ''}`
+      : doc.editor;
+  const styled = !md && state.text !== null && state.text.length <= MAX_STYLED_CHARS && !/^(txt|log)$/.test(ext);
   return html`<div
     class="lightbox doc"
     role="dialog"
@@ -1320,7 +1358,7 @@ function DocViewer({ doc, onClose, agents }) {
     aria-label=${'File: ' + doc.name}
     onClick=${(e) => e.target === e.currentTarget && onClose()}
   >
-    <${ViewerHead} item=${doc} agents=${agents} onClose=${onClose} />
+    <${ViewerHead} item=${state.path ? { ...doc, path: state.path } : doc} agents=${agents} onClose=${onClose} />
     <div class="doc-stage" onClick=${(e) => e.target === e.currentTarget && onClose()}>
       <article class="doc-page">
         <div class="doc-bar">
@@ -1332,14 +1370,27 @@ function DocViewer({ doc, onClose, agents }) {
             <button type="button" aria-pressed=${!raw} onClick=${() => setRaw(false)}>Preview</button>
             <button type="button" aria-pressed=${raw} onClick=${() => setRaw(true)}>Source</button>
           </div>`}
+          ${doc.editor &&
+          html`<a class="btn small" href=${BASE + editor.slice(1)} onClick=${(e) => (onClose(), link(editor)(e))}
+            >Open in code editor</a
+          >`}
         </div>
         ${state.err
           ? html`<p class="error" role="alert">${state.err}</p>`
           : state.text === null
             ? html`<p class="meta">Loading…</p>`
             : md && !raw
-              ? html`<div class="msg-text md"><${Blocks} blocks=${mdBlocks(state.text)} agents=${agents} /></div>`
-              : html`<pre class="doc-raw">${state.text}</pre>`}
+              ? html`<div class="msg-text md">
+                  <${Blocks} blocks=${mdBlocks(stripHtmlComments(state.text))} agents=${agents} />
+                </div>`
+              : styled
+                ? html`<div class="msg-text doc-code">
+                    <${Blocks}
+                      blocks=${[{ kind: 'code', text: state.text.replace(/\n$/, ''), lang: ext, open: true }]}
+                      agents=${agents}
+                    />
+                  </div>`
+                : html`<pre class="doc-raw">${state.text}</pre>`}
       </article>
     </div>
   </div>`;
@@ -3951,6 +4002,15 @@ export function ChatPage({ id, channel, me, shell, view }) {
   const searchBox = useRef(null);
   const [viewer, setViewer] = useState(-1);
   const [doc, setDoc] = useState(null);
+  // A workspace path in a message (chat-format.js) opens here first; the viewer links on to the Code editor.
+  useEffect(() => {
+    const open = (e) => {
+      const { path, line, editor } = e.detail;
+      setDoc({ ws: id, wsPath: path, path, line, name: path.split('/').pop(), editor });
+    };
+    window.addEventListener('conclave:open-file', open);
+    return () => window.removeEventListener('conclave:open-file', open);
+  }, [id]);
   const [jumpTo, setJumpTo] = useState(() => new URLSearchParams(location.search).get('m'));
   const [pins, setPins] = useState([]);
   const [flash, setFlash] = useState('');
@@ -5205,7 +5265,11 @@ export function ChatPage({ id, channel, me, shell, view }) {
                   <button
                     type="button"
                     class=${'side-btn side-link' + (side?.kind === k || (k === 'code' && view === 'code') ? ' on' : '')}
-                    onClick=${fn}
+                    onClick=${() => {
+                      // The editor and settings are pages: leave them for the channel before opening a panel.
+                      if (view && k !== 'code') navigate(`/w/${enc(id)}/c/${enc(channel)}`);
+                      fn();
+                    }}
                   >
                     <span class="grow">${label}</span>
                     ${k === 'saved' && saved.length > 0 && html`<span class="side-meta">${saved.length}</span>`}
@@ -5345,15 +5409,17 @@ export function ChatPage({ id, channel, me, shell, view }) {
               />
             </div>`
           : view === 'code'
-            ? html`<div class="chat-main ws-settings-main">
-                <main class="page wide">
-                  <${PageHead}
-                    title="Code editor"
-                    lead="Edit workspace repository files with Monaco (Cmd/Ctrl+S saves) and send selections to your agent."
-                  />
-                  ${ws && html`<${WorkspaceCodeEditor} key=${id} ws=${ws} />`}
-                </main>
-              </div>`
+            ? html`<main class="chat-main ws-code-main" aria-label="Code editor">
+                ${ws &&
+                html`<${WorkspaceCodeEditor}
+                  key=${id}
+                  ws=${ws}
+                  renderMarkdown=${(text) =>
+                    html`<div class="msg-text md">
+                      <${Blocks} blocks=${mdBlocks(stripHtmlComments(text))} agents=${agents} />
+                    </div>`}
+                />`}
+              </main>`
             : html`<main class="chat-main" aria-labelledby="ch-title">
                 <header class="chat-head">
                   <button class="btn menu-btn" aria-expanded=${menu} onClick=${() => setMenu(!menu)}>Channels</button>
