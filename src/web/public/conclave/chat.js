@@ -20,6 +20,7 @@ import { AddAgentsDialog, WorkspacePage, noteOpened } from './workspaces.js';
 import { WorkspaceLogo } from './workspace-logo.js';
 import { useDismiss, useMenu } from './page-controls.js';
 import { WorkspaceCodeEditor } from './monaco-editor.js';
+import { PreviewPage } from './preview-pane.js';
 import { AgentPanel } from './agent-panel.js';
 import { SafetyNetPill } from './safety.js';
 import { LiveCard, ThreadTokenBudget, liveRoomId, threadKey, useThreadLive } from './thread-live.js';
@@ -4237,9 +4238,9 @@ export function ChatPage({ id, channel, me, shell, view }) {
     return subscribe('agent:meeting', ({ meeting }) => meeting.workspace === id && load());
   }, [id]);
 
-  // Workspace settings / code editor are pages of their own: close side panels on entry.
+  // Workspace settings, the code editor and the preview are pages of their own: close side panels on entry.
   useEffect(() => {
-    if (view === 'settings' || view === 'code') setSide(null);
+    if (view) setSide(null);
   }, [view]);
 
   useEffect(() => {
@@ -4448,6 +4449,19 @@ export function ChatPage({ id, channel, me, shell, view }) {
     if (r.ok) setMsgs((s) => ({ ...s, messages: [...r.json.data.messages, ...s.messages], more: r.json.data.more }));
   }
   const post = (body) => api(`${base}/channels/${enc(channel)}/messages`, { method: 'POST', body });
+  // Comments made in the preview go back where it was opened from.
+  const previewPath = (t) => `/w/${enc(id)}/preview?channel=${enc(channel)}${t ? `&thread=${enc(t)}` : ''}`;
+  const previewBtn = (t) =>
+    html`<button
+      type="button"
+      class="head-tool-btn"
+      title="See the app and comment on it for an agent"
+      aria-label="Preview the app"
+      onClick=${() => navigate(previewPath(t))}
+    >
+      <span class="head-tool-icon" aria-hidden="true">▶</span>
+      <span class="head-tool-label">Preview</span>
+    </button>`;
   async function addChannel(e) {
     e.preventDefault();
     const r = await api(base + '/channels', { method: 'POST', body: { id: newCh.trim().toLowerCase() } });
@@ -4972,7 +4986,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
       canEdit=${amAdmin}
     />`}`;
   const threadHeaderActions = () =>
-    !threadMsgs[0]?.taskId &&
+    html`${previewBtn(thread)}${!threadMsgs[0]?.taskId &&
     html`<${DiscussBar}
       key=${`d-header-${thread}`}
       mode="header"
@@ -4985,7 +4999,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
       lead=${ws.lead}
       seen=${threadMsgs.length}
       onWatch=${(discussion) => setSide({ kind: 'thread', id: thread, live: true, discussion })}
-    />`;
+    />`}`;
   const renderThread = ({ noteTo, clearNote, onPublished, inlineControls = true } = {}) =>
     html`${inlineControls && threadControls('inline')}
       <div class="thread-stage">
@@ -5256,6 +5270,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
               ['threads', 'Threads', () => openWide('threads')],
               ['wsfiles', 'All files', () => openWide('wsfiles')],
               ['code', 'Code editor', () => (setMenu(false), navigate(`/w/${enc(id)}/code`))],
+              ['preview', 'Preview', () => (setMenu(false), navigate(previewPath()))],
               ['drafts', 'Drafts', openDrafts],
               ['scheduled', 'Scheduled', openScheduled],
               ['saved', 'Saved', () => (setMenu(false), setSide({ kind: 'saved' }))],
@@ -5264,10 +5279,10 @@ export function ChatPage({ id, channel, me, shell, view }) {
                 html`<li key=${k}>
                   <button
                     type="button"
-                    class=${'side-btn side-link' + (side?.kind === k || (k === 'code' && view === 'code') ? ' on' : '')}
+                    class=${'side-btn side-link' + (side?.kind === k || k === view ? ' on' : '')}
                     onClick=${() => {
                       // The editor and settings are pages: leave them for the channel before opening a panel.
-                      if (view && k !== 'code') navigate(`/w/${enc(id)}/c/${enc(channel)}`);
+                      if (view && k !== 'code' && k !== 'preview') navigate(`/w/${enc(id)}/c/${enc(channel)}`);
                       fn();
                     }}
                   >
@@ -5408,361 +5423,384 @@ export function ChatPage({ id, channel, me, shell, view }) {
                 onLogoChange=${(logo) => setWs((current) => (current?.id === id ? { ...current, logo } : current))}
               />
             </div>`
-          : view === 'code'
-            ? html`<main class="chat-main ws-code-main" aria-label="Code editor">
+          : view === 'preview'
+            ? html`<main class="chat-main ws-preview-main" aria-label="Preview">
                 ${ws &&
-                html`<${WorkspaceCodeEditor}
-                  key=${id}
+                html`<${PreviewPage}
+                  key=${id + location.search}
                   ws=${ws}
-                  renderMarkdown=${(text) =>
-                    html`<div class="msg-text md">
-                      <${Blocks} blocks=${mdBlocks(stripHtmlComments(text))} agents=${agents} />
-                    </div>`}
+                  ...${Object.fromEntries(
+                    ['file', 'channel', 'thread'].map((k) => [k, new URLSearchParams(location.search).get(k) ?? ''])
+                  )}
                 />`}
               </main>`
-            : html`<main class="chat-main" aria-labelledby="ch-title">
-                <header class="chat-head">
-                  <button class="btn menu-btn" aria-expanded=${menu} onClick=${() => setMenu(!menu)}>Channels</button>
-                  <span class="row-menu-wrap" ref=${nameMenuRef}>
-                    <h1 id="ch-title">
-                      <button
-                        type="button"
-                        class="ch-name-btn"
-                        aria-haspopup="menu"
-                        aria-expanded=${nameMenu}
-                        onClick=${() => setNameMenu(!nameMenu)}
-                      >
-                        ${title} <span aria-hidden="true">⌄</span>
-                      </button>
-                    </h1>
-                    ${nameMenu &&
-                    html`<div class="pop menu-pop name-pop" role="menu" onClick=${() => setNameMenu(false)}>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick=${() => (dm ? setSide({ kind: 'agent', id: dm.agentId }) : setSide({ kind: 'info' }))}
-                      >
-                        ${dm ? `About ${dm.name}` : 'View info'}
-                      </button>
-                      ${ch &&
-                      !ch.archived &&
-                      !guest &&
-                      html`<button type="button" role="menuitem" onClick=${() => renameChannel(channel)}>
-                          Rename channel…
+            : view === 'code'
+              ? html`<main class="chat-main ws-code-main" aria-label="Code editor">
+                  ${ws &&
+                  html`<${WorkspaceCodeEditor}
+                    key=${id}
+                    ws=${ws}
+                    renderMarkdown=${(text) =>
+                      html`<div class="msg-text md">
+                        <${Blocks} blocks=${mdBlocks(stripHtmlComments(text))} agents=${agents} />
+                      </div>`}
+                  />`}
+                </main>`
+              : html`<main class="chat-main" aria-labelledby="ch-title">
+                  <header class="chat-head">
+                    <button class="btn menu-btn" aria-expanded=${menu} onClick=${() => setMenu(!menu)}>Channels</button>
+                    <span class="row-menu-wrap" ref=${nameMenuRef}>
+                      <h1 id="ch-title">
+                        <button
+                          type="button"
+                          class="ch-name-btn"
+                          aria-haspopup="menu"
+                          aria-expanded=${nameMenu}
+                          onClick=${() => setNameMenu(!nameMenu)}
+                        >
+                          ${title} <span aria-hidden="true">⌄</span>
                         </button>
-                        <button type="button" role="menuitem" onClick=${() => editTopic(channel)}>Edit topic…</button>
-                        ${sideApi.canArchive(channel) &&
-                        html`<button type="button" role="menuitem" onClick=${() => setReadOnly(channel, !ch.readOnly)}>
-                          ${ch.readOnly ? 'Let agents post here' : 'Make read-only…'}
-                        </button>`}`}
-                      <button type="button" role="menuitem" onClick=${() => (setNameMenu(false), setNotifyCh(channel))}>
-                        Notification preferences…
-                      </button>
-                      <button type="button" role="menuitem" onClick=${() => sideApi.toggleMute(channel)}>
-                        ${muted(channel) ? 'Unmute' : 'Mute'} ${dm ? 'conversation' : 'channel'}
-                      </button>
-                      <button type="button" role="menuitem" onClick=${() => toggleFav(channel)}>
-                        ${isFav ? 'Remove from favorites' : 'Add to favorites'}
-                      </button>
-                      <button type="button" role="menuitem" onClick=${() => sideApi.copyLink(channel)}>
-                        Copy link
-                      </button>
-                      ${ch &&
-                      !ch.archived &&
-                      html`<button type="button" role="menuitem" onClick=${() => sideApi.leave(channel)}>
-                        Leave channel
-                      </button>`}
-                      ${ch &&
-                      (ch.archived
-                        ? html`<button type="button" role="menuitem" onClick=${() => setArchived(channel, false)}>
-                            Unarchive channel
-                          </button>`
-                        : sideApi.canArchive(channel) &&
+                      </h1>
+                      ${nameMenu &&
+                      html`<div class="pop menu-pop name-pop" role="menu" onClick=${() => setNameMenu(false)}>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick=${() => (dm ? setSide({ kind: 'agent', id: dm.agentId }) : setSide({ kind: 'info' }))}
+                        >
+                          ${dm ? `About ${dm.name}` : 'View info'}
+                        </button>
+                        ${ch &&
+                        !ch.archived &&
+                        !guest &&
+                        html`<button type="button" role="menuitem" onClick=${() => renameChannel(channel)}>
+                            Rename channel…
+                          </button>
+                          <button type="button" role="menuitem" onClick=${() => editTopic(channel)}>Edit topic…</button>
+                          ${sideApi.canArchive(channel) &&
                           html`<button
                             type="button"
                             role="menuitem"
-                            class="danger"
-                            onClick=${() => setArchived(channel, true)}
+                            onClick=${() => setReadOnly(channel, !ch.readOnly)}
                           >
-                            Archive channel
-                          </button>`)}
-                    </div>`}
-                  </span>
-                  ${ch?.archived && html`<span class="tag">Archived</span>`}
-                  ${ch?.readOnly &&
-                  !ch.archived &&
-                  html`<span class="tag" title="Only you post here. Agents read it but never answer.">Read-only</span>`}
-                  <button
-                    class=${'fav-btn' + (isFav ? ' on' : '')}
-                    aria-pressed=${isFav}
-                    onClick=${() => toggleFav(channel)}
-                    title=${isFav ? 'Remove from favorites' : 'Add to favorites'}
-                    aria-label=${isFav ? 'Remove from favorites' : 'Add to favorites'}
-                  >
-                    ${isFav ? '★' : '☆'}
-                  </button>
-                  <span class="meta">
-                    ${dm
-                      ? html`<${StatusDot} state=${dmState} /> ${STATUS_LABEL[dmState]}`
-                      : ch?.topic
-                        ? html`<span class="ch-topic">${inline(ch.topic, agents, meName)}</span>`
-                        : ch &&
-                          !ch.archived &&
-                          !guest &&
-                          html`<button type="button" class="linkish small" onClick=${() => editTopic(channel)}>
-                            Add a topic
-                          </button>`}
-                  </span>
-                  <span class="spacer"></span>
-                  ${!dm &&
-                  (() => {
-                    const canWatch = Boolean(
-                      channelRoom && (channelRoom.live || channelRoom.needs || channelRoom.tasks?.length > 0)
-                    );
-                    const cls = 'head-tool-btn' + (channelRoom?.needs ? ' is-warn' : canWatch ? ' is-live' : '');
-                    return html`<button
-                      type="button"
-                      class=${cls}
-                      disabled=${!canWatch}
-                      title=${canWatch
-                        ? 'Watch live agent sessions in this channel'
-                        : 'Nothing active to watch in this channel'}
-                      aria-label=${channelRoom?.needs ? 'Watch all, needs your approval' : 'Watch all'}
-                      onClick=${() => canWatch && setSide({ kind: 'channel-live' })}
-                    >
-                      <span class="head-tool-icon" aria-hidden="true">
-                        <svg
-                          width="16"
-                          height="16"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          stroke-width="2"
-                          stroke-linecap="round"
-                          stroke-linejoin="round"
-                        >
-                          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
-                          <circle cx="12" cy="12" r="3" />
-                        </svg>
-                      </span>
-                      <span class="head-tool-label">Watch all</span>
-                      ${(channelRoom?.needs || canWatch) &&
-                      html`<span class="head-tool-dot" aria-hidden="true"></span>`}
-                    </button>`;
-                  })()}
-                  ${!dm &&
-                  amAdmin &&
-                  html`<a
-                    class="head-count"
-                    href=${`${BASE}w/${enc(id)}/settings`}
-                    onClick=${link(`/w/${enc(id)}/settings`)}
-                    title="Team"
-                    aria-label=${`${ws.agents.length} agents in this workspace`}
-                    ><${Icon} d=${ICON.team} size=${16} />${ws.agents.length}</a
-                  >`}
-                  ${dm &&
-                  html`<button class="btn small" onClick=${() => setSide({ kind: 'agent', id: dm.agentId })}>
-                    About ${dm.name}
-                  </button>`}
-                </header>
-                <div class="ch-tabs" role="toolbar" aria-label="Channel views">
-                  ${[
-                    ['', 'Messages', () => setSide(null)],
-                    ['files', 'Files', () => setSide({ kind: 'files' })],
-                    ['pins', `Pins${pins.length ? ` (${pins.length})` : ''}`, openPins],
-                    ...(dm ? [] : [['notes', 'Meeting notes', () => setSide({ kind: 'notes' })]]),
-                  ].map(
-                    ([k, label, fn]) =>
-                      html`<button
-                        key=${k}
-                        type="button"
-                        class=${(side?.kind ?? '') === k || (!k && !['files', 'pins', 'notes'].includes(side?.kind))
-                          ? 'on'
-                          : ''}
-                        aria-pressed=${(side?.kind ?? '') === k}
-                        onClick=${fn}
-                      >
-                        ${label}
-                      </button>`
-                  )}
-                </div>
-                ${!dm &&
-                meetings
-                  .filter((mt) => mt.channel === channel && ['running', 'paused'].includes(mt.state))
-                  .slice(0, 1)
-                  .map(
-                    (mt) =>
-                      html`<div class="live-banner" key=${mt.id}>
-                        <span class=${'live-banner-dot ' + mt.state} aria-hidden="true"></span>
-                        <span class="grow"
-                          ><strong>${mt.topic}</strong> · ${mt.state === 'paused' ? 'paused' : 'live'} ·
-                          ${mt.participants.length} agents in the room</span
-                        >
-                        <a
-                          class="btn small primary"
-                          href=${`${BASE}w/${enc(id)}/m/${enc(mt.id)}`}
-                          onClick=${link(`/w/${enc(id)}/m/${enc(mt.id)}`)}
-                          >Join</a
-                        >
-                      </div>`
-                  )}
-                <${DecisionGatesBanner} workspaceId=${id} compact=${true} />
-                ${CH_VIEWS.has(side?.kind)
-                  ? html`<div
-                      class="ch-view"
-                      role="region"
-                      aria-label=${side.kind === 'pins'
-                        ? 'Pinned messages'
-                        : side.kind === 'files'
-                          ? 'Files and links'
-                          : 'Meeting notes'}
-                    >
-                      ${side.kind === 'pins' &&
-                      html`<${ResultList}
-                        items=${results}
-                        c=${c}
-                        lists=${lists}
-                        empty="Nothing pinned yet. Use a message's ⋯ menu to pin it."
-                      />`}
-                      ${side.kind === 'files' &&
-                      html`<${FileLinks}
-                        items=${[...msgs.messages].reverse()}
-                        c=${c}
-                        lists=${lists}
-                        channel=${channel}
-                        empty="No files or links in this channel yet."
-                      />`}
-                      ${side.kind === 'notes' &&
-                      html`<${MeetingNotes}
-                        meetings=${meetings.filter(
-                          (mt) => mt.channel === channel && mt.state === 'ended' && (mt.summary || mt.decisions?.length)
-                        )}
-                        wsId=${id}
-                      />`}
-                    </div>`
-                  : html`<${PinBar} key=${channel} pins=${pins} onJump=${c.jump} onList=${openPins} />`}
-                ${err &&
-                html`<div class="error chat-err" role="alert">
-                  <span>${err}</span>
-                  <button type="button" class="icon-btn" aria-label="Dismiss error" onClick=${() => setErr('')}>
-                    ×
-                  </button>
-                </div>`}
-                ${!CH_VIEWS.has(side?.kind) &&
-                html`${!msgs.loaded && !err
-                  ? html`<p class="hint chat-loading">Loading messages…</p>`
-                  : msgs.loaded && msgs.messages.length === 0
-                    ? html`<div class="ch-intro">
-                        <h2>${dm ? dm.name : `Beginning of ${title}`}</h2>
-                        <p>
-                          ${dm
-                            ? `This is your direct message with ${dm.name}. Anything you write here goes to them.`
-                            : channel === 'agent-chat'
-                              ? 'Work agents hand to each other shows up here, one thread per task.'
-                              : ch?.readOnly
-                                ? 'Only you post here. Agents can read it but never answer or write.'
-                                : `Write here to talk to the team. ${ws.lead ? 'Messages without a mention go to the lead; ' : ''}@mention an agent to ask them directly.`}
-                        </p>
-                        ${!dm &&
-                        !ch?.archived &&
-                        html`<div class="row-btns start">
-                          ${amAdmin &&
-                          html`<a
-                            class="btn small"
-                            href=${`${BASE}w/${enc(id)}/settings`}
-                            onClick=${link(`/w/${enc(id)}/settings`)}
-                            >Add agents</a
-                          >`}
-                          ${!guest &&
-                          html`<button type="button" class="btn small" onClick=${() => editTopic(channel)}>
-                            ${ch?.topic ? 'Edit topic' : 'Set a topic'}
-                          </button>`}
-                        </div>`}
-                        ${!dm &&
-                        !ch?.archived &&
-                        !ch?.readOnly &&
-                        channel !== 'agent-chat' &&
-                        ws.agents.length > 0 &&
-                        html`<div class="starter-prompts" aria-label="Suggested prompts">
-                          ${[
-                            'Summarize this workspace and recent files',
-                            'List open tasks and suggest next steps',
-                            'Run a quick status check with the team',
-                          ].map(
-                            (prompt) =>
-                              html`<button
-                                key=${prompt}
-                                type="button"
-                                class="starter-chip"
-                                onClick=${() => send({ text: prompt })}
-                              >
-                                ${prompt}
-                              </button>`
-                          )}
-                        </div>`}
-                        ${dm &&
-                        html`<button
+                            ${ch.readOnly ? 'Let agents post here' : 'Make read-only…'}
+                          </button>`}`}
+                        <button
                           type="button"
-                          class="btn small"
-                          onClick=${() => setSide({ kind: 'agent', id: dm.agentId })}
+                          role="menuitem"
+                          onClick=${() => (setNameMenu(false), setNotifyCh(channel))}
                         >
-                          About ${dm.name}
+                          Notification preferences…
+                        </button>
+                        <button type="button" role="menuitem" onClick=${() => sideApi.toggleMute(channel)}>
+                          ${muted(channel) ? 'Unmute' : 'Mute'} ${dm ? 'conversation' : 'channel'}
+                        </button>
+                        <button type="button" role="menuitem" onClick=${() => toggleFav(channel)}>
+                          ${isFav ? 'Remove from favorites' : 'Add to favorites'}
+                        </button>
+                        <button type="button" role="menuitem" onClick=${() => sideApi.copyLink(channel)}>
+                          Copy link
+                        </button>
+                        ${ch &&
+                        !ch.archived &&
+                        html`<button type="button" role="menuitem" onClick=${() => sideApi.leave(channel)}>
+                          Leave channel
                         </button>`}
+                        ${ch &&
+                        (ch.archived
+                          ? html`<button type="button" role="menuitem" onClick=${() => setArchived(channel, false)}>
+                              Unarchive channel
+                            </button>`
+                          : sideApi.canArchive(channel) &&
+                            html`<button
+                              type="button"
+                              role="menuitem"
+                              class="danger"
+                              onClick=${() => setArchived(channel, true)}
+                            >
+                              Archive channel
+                            </button>`)}
+                      </div>`}
+                    </span>
+                    ${ch?.archived && html`<span class="tag">Archived</span>`}
+                    ${ch?.readOnly &&
+                    !ch.archived &&
+                    html`<span class="tag" title="Only you post here. Agents read it but never answer."
+                      >Read-only</span
+                    >`}
+                    <button
+                      class=${'fav-btn' + (isFav ? ' on' : '')}
+                      aria-pressed=${isFav}
+                      onClick=${() => toggleFav(channel)}
+                      title=${isFav ? 'Remove from favorites' : 'Add to favorites'}
+                      aria-label=${isFav ? 'Remove from favorites' : 'Add to favorites'}
+                    >
+                      ${isFav ? '★' : '☆'}
+                    </button>
+                    <span class="meta">
+                      ${dm
+                        ? html`<${StatusDot} state=${dmState} /> ${STATUS_LABEL[dmState]}`
+                        : ch?.topic
+                          ? html`<span class="ch-topic">${inline(ch.topic, agents, meName)}</span>`
+                          : ch &&
+                            !ch.archived &&
+                            !guest &&
+                            html`<button type="button" class="linkish small" onClick=${() => editTopic(channel)}>
+                              Add a topic
+                            </button>`}
+                    </span>
+                    <span class="spacer"></span>
+                    ${!dm && !guest && previewBtn()}
+                    ${!dm &&
+                    (() => {
+                      const canWatch = Boolean(
+                        channelRoom && (channelRoom.live || channelRoom.needs || channelRoom.tasks?.length > 0)
+                      );
+                      const cls = 'head-tool-btn' + (channelRoom?.needs ? ' is-warn' : canWatch ? ' is-live' : '');
+                      return html`<button
+                        type="button"
+                        class=${cls}
+                        disabled=${!canWatch}
+                        title=${canWatch
+                          ? 'Watch live agent sessions in this channel'
+                          : 'Nothing active to watch in this channel'}
+                        aria-label=${channelRoom?.needs ? 'Watch all, needs your approval' : 'Watch all'}
+                        onClick=${() => canWatch && setSide({ kind: 'channel-live' })}
+                      >
+                        <span class="head-tool-icon" aria-hidden="true">
+                          <svg
+                            width="16"
+                            height="16"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          >
+                            <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+                            <circle cx="12" cy="12" r="3" />
+                          </svg>
+                        </span>
+                        <span class="head-tool-label">Watch all</span>
+                        ${(channelRoom?.needs || canWatch) &&
+                        html`<span class="head-tool-dot" aria-hidden="true"></span>`}
+                      </button>`;
+                    })()}
+                    ${!dm &&
+                    amAdmin &&
+                    html`<a
+                      class="head-count"
+                      href=${`${BASE}w/${enc(id)}/settings`}
+                      onClick=${link(`/w/${enc(id)}/settings`)}
+                      title="Team"
+                      aria-label=${`${ws.agents.length} agents in this workspace`}
+                      ><${Icon} d=${ICON.team} size=${16} />${ws.agents.length}</a
+                    >`}
+                    ${dm &&
+                    html`<button class="btn small" onClick=${() => setSide({ kind: 'agent', id: dm.agentId })}>
+                      About ${dm.name}
+                    </button>`}
+                  </header>
+                  <div class="ch-tabs" role="toolbar" aria-label="Channel views">
+                    ${[
+                      ['', 'Messages', () => setSide(null)],
+                      ['files', 'Files', () => setSide({ kind: 'files' })],
+                      ['pins', `Pins${pins.length ? ` (${pins.length})` : ''}`, openPins],
+                      ...(dm ? [] : [['notes', 'Meeting notes', () => setSide({ kind: 'notes' })]]),
+                    ].map(
+                      ([k, label, fn]) =>
+                        html`<button
+                          key=${k}
+                          type="button"
+                          class=${(side?.kind ?? '') === k || (!k && !['files', 'pins', 'notes'].includes(side?.kind))
+                            ? 'on'
+                            : ''}
+                          aria-pressed=${(side?.kind ?? '') === k}
+                          onClick=${fn}
+                        >
+                          ${label}
+                        </button>`
+                    )}
+                  </div>
+                  ${!dm &&
+                  meetings
+                    .filter((mt) => mt.channel === channel && ['running', 'paused'].includes(mt.state))
+                    .slice(0, 1)
+                    .map(
+                      (mt) =>
+                        html`<div class="live-banner" key=${mt.id}>
+                          <span class=${'live-banner-dot ' + mt.state} aria-hidden="true"></span>
+                          <span class="grow"
+                            ><strong>${mt.topic}</strong> · ${mt.state === 'paused' ? 'paused' : 'live'} ·
+                            ${mt.participants.length} agents in the room</span
+                          >
+                          <a
+                            class="btn small primary"
+                            href=${`${BASE}w/${enc(id)}/m/${enc(mt.id)}`}
+                            onClick=${link(`/w/${enc(id)}/m/${enc(mt.id)}`)}
+                            >Join</a
+                          >
+                        </div>`
+                    )}
+                  <${DecisionGatesBanner} workspaceId=${id} compact=${true} />
+                  ${CH_VIEWS.has(side?.kind)
+                    ? html`<div
+                        class="ch-view"
+                        role="region"
+                        aria-label=${side.kind === 'pins'
+                          ? 'Pinned messages'
+                          : side.kind === 'files'
+                            ? 'Files and links'
+                            : 'Meeting notes'}
+                      >
+                        ${side.kind === 'pins' &&
+                        html`<${ResultList}
+                          items=${results}
+                          c=${c}
+                          lists=${lists}
+                          empty="Nothing pinned yet. Use a message's ⋯ menu to pin it."
+                        />`}
+                        ${side.kind === 'files' &&
+                        html`<${FileLinks}
+                          items=${[...msgs.messages].reverse()}
+                          c=${c}
+                          lists=${lists}
+                          channel=${channel}
+                          empty="No files or links in this channel yet."
+                        />`}
+                        ${side.kind === 'notes' &&
+                        html`<${MeetingNotes}
+                          meetings=${meetings.filter(
+                            (mt) =>
+                              mt.channel === channel && mt.state === 'ended' && (mt.summary || mt.decisions?.length)
+                          )}
+                          wsId=${id}
+                        />`}
                       </div>`
-                    : html`<${MessageList}
-                        messages=${withEphemeral(msgs.messages, ephemeral, channel)}
-                        c=${{ ...c, flash, active: thread }}
-                        label=${'Messages in ' + title}
-                        newIndex=${newIndex}
-                        follow=${!jumpTo}
-                        more=${msgs.more}
-                        onTop=${older}
-                      />`}
-                ${typing.length > 0 &&
-                html`<p class="typing typing-live" aria-live="polite">
-                  <span class="typing-dot" aria-hidden="true"></span>
-                  <span>
-                    ${typing
-                      .map((a) => {
-                        const ag = agents.get(a);
-                        const cli = status[a]?.cli || ag?.preferredCli;
-                        return (ag?.name ?? a) + (cli ? ` (${cli})` : '');
-                      })
-                      .join(', ')}
-                    ${typing.length === 1 ? ' is working on your request…' : ' are working on your request…'}
-                  </span>
-                </p>`}
-                ${ch?.archived
-                  ? html`<p class="archived-note" role="status">
-                      You are viewing an archived channel. New messages cannot be posted.
-                      <button type="button" class="btn small" onClick=${() => setArchived(channel, false)}>
-                        Unarchive
-                      </button>
-                    </p>`
-                  : html`<${Composer}
-                      id="compose-main"
-                      placeholder=${dm
-                        ? `Message ${dm.name}`
-                        : ch?.readOnly
-                          ? `Announce in #${chName(channel)} (agents read, never reply)`
-                          : !amAdmin && (guest || !ws.membersWakeAgents)
-                            ? `Message #${chName(channel)} (agents answer only admins here)`
-                            : `Message #${chName(channel)}`}
-                      wsId=${id}
-                      agents=${agents}
-                      key=${'c-' + channel}
-                      draftKey=${draftPrefix(id) + channel}
-                      onEditLast=${() => {
-                        const last = [...msgs.messages]
-                          .reverse()
-                          .find((m) => !m.deleted && m.author.kind === 'human' && m.author.id === meName);
-                        if (last) setEditId(last.id);
-                      }}
-                      channels=${lists.channels.map((x) => x.id)}
-                      slash=${slashList}
-                      onSend=${(text, files, o) => send({ text, ...(files.length ? { files } : {}), ...o })}
-                    />`}`}
-              </main>`}
+                    : html`<${PinBar} key=${channel} pins=${pins} onJump=${c.jump} onList=${openPins} />`}
+                  ${err &&
+                  html`<div class="error chat-err" role="alert">
+                    <span>${err}</span>
+                    <button type="button" class="icon-btn" aria-label="Dismiss error" onClick=${() => setErr('')}>
+                      ×
+                    </button>
+                  </div>`}
+                  ${!CH_VIEWS.has(side?.kind) &&
+                  html`${!msgs.loaded && !err
+                    ? html`<p class="hint chat-loading">Loading messages…</p>`
+                    : msgs.loaded && msgs.messages.length === 0
+                      ? html`<div class="ch-intro">
+                          <h2>${dm ? dm.name : `Beginning of ${title}`}</h2>
+                          <p>
+                            ${dm
+                              ? `This is your direct message with ${dm.name}. Anything you write here goes to them.`
+                              : channel === 'agent-chat'
+                                ? 'Work agents hand to each other shows up here, one thread per task.'
+                                : ch?.readOnly
+                                  ? 'Only you post here. Agents can read it but never answer or write.'
+                                  : `Write here to talk to the team. ${ws.lead ? 'Messages without a mention go to the lead; ' : ''}@mention an agent to ask them directly.`}
+                          </p>
+                          ${!dm &&
+                          !ch?.archived &&
+                          html`<div class="row-btns start">
+                            ${amAdmin &&
+                            html`<a
+                              class="btn small"
+                              href=${`${BASE}w/${enc(id)}/settings`}
+                              onClick=${link(`/w/${enc(id)}/settings`)}
+                              >Add agents</a
+                            >`}
+                            ${!guest &&
+                            html`<button type="button" class="btn small" onClick=${() => editTopic(channel)}>
+                              ${ch?.topic ? 'Edit topic' : 'Set a topic'}
+                            </button>`}
+                          </div>`}
+                          ${!dm &&
+                          !ch?.archived &&
+                          !ch?.readOnly &&
+                          channel !== 'agent-chat' &&
+                          ws.agents.length > 0 &&
+                          html`<div class="starter-prompts" aria-label="Suggested prompts">
+                            ${[
+                              'Summarize this workspace and recent files',
+                              'List open tasks and suggest next steps',
+                              'Run a quick status check with the team',
+                            ].map(
+                              (prompt) =>
+                                html`<button
+                                  key=${prompt}
+                                  type="button"
+                                  class="starter-chip"
+                                  onClick=${() => send({ text: prompt })}
+                                >
+                                  ${prompt}
+                                </button>`
+                            )}
+                          </div>`}
+                          ${dm &&
+                          html`<button
+                            type="button"
+                            class="btn small"
+                            onClick=${() => setSide({ kind: 'agent', id: dm.agentId })}
+                          >
+                            About ${dm.name}
+                          </button>`}
+                        </div>`
+                      : html`<${MessageList}
+                          messages=${withEphemeral(msgs.messages, ephemeral, channel)}
+                          c=${{ ...c, flash, active: thread }}
+                          label=${'Messages in ' + title}
+                          newIndex=${newIndex}
+                          follow=${!jumpTo}
+                          more=${msgs.more}
+                          onTop=${older}
+                        />`}
+                  ${typing.length > 0 &&
+                  html`<p class="typing typing-live" aria-live="polite">
+                    <span class="typing-dot" aria-hidden="true"></span>
+                    <span>
+                      ${typing
+                        .map((a) => {
+                          const ag = agents.get(a);
+                          const cli = status[a]?.cli || ag?.preferredCli;
+                          return (ag?.name ?? a) + (cli ? ` (${cli})` : '');
+                        })
+                        .join(', ')}
+                      ${typing.length === 1 ? ' is working on your request…' : ' are working on your request…'}
+                    </span>
+                  </p>`}
+                  ${ch?.archived
+                    ? html`<p class="archived-note" role="status">
+                        You are viewing an archived channel. New messages cannot be posted.
+                        <button type="button" class="btn small" onClick=${() => setArchived(channel, false)}>
+                          Unarchive
+                        </button>
+                      </p>`
+                    : html`<${Composer}
+                        id="compose-main"
+                        placeholder=${dm
+                          ? `Message ${dm.name}`
+                          : ch?.readOnly
+                            ? `Announce in #${chName(channel)} (agents read, never reply)`
+                            : !amAdmin && (guest || !ws.membersWakeAgents)
+                              ? `Message #${chName(channel)} (agents answer only admins here)`
+                              : `Message #${chName(channel)}`}
+                        wsId=${id}
+                        agents=${agents}
+                        key=${'c-' + channel}
+                        draftKey=${draftPrefix(id) + channel}
+                        onEditLast=${() => {
+                          const last = [...msgs.messages]
+                            .reverse()
+                            .find((m) => !m.deleted && m.author.kind === 'human' && m.author.id === meName);
+                          if (last) setEditId(last.id);
+                        }}
+                        channels=${lists.channels.map((x) => x.id)}
+                        slash=${slashList}
+                        onSend=${(text, files, o) => send({ text, ...(files.length ? { files } : {}), ...o })}
+                      />`}`}
+                </main>`}
         ${ask && html`<${AskText} ...${ask} onClose=${() => setAsk(null)} />`}
         ${notifyCh &&
         html`<${ChannelNotify}

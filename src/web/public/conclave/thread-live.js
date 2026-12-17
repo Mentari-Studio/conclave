@@ -144,27 +144,14 @@ export function learnedInThread(learned, summary) {
 const modelName = (m) => m.split('/').pop();
 
 /**
- * Opens the thread's HTML page inside Conclave's embedded sandboxed Live Canvas modal (so
- * `window.parent.postMessage({ type: 'conclave-canvas-action', ... })` reaches the host), falling back
- * to a detached tab if the host modal isn't mounted.
+ * Opens the workspace Preview page (preview-pane.js), the same one the header's Preview button opens, with
+ * comments going back to this thread. Navigates through history + popstate (router.js listens) so this
+ * module loads without a document.
  */
-async function openPreview(workspace, path) {
-  const r = await api(`api/workspaces/${encodeURIComponent(workspace)}/html-view`, { method: 'POST', body: { path } });
-  if (!r.ok) {
-    return r.json?.error || 'Could not open the preview.';
-  }
-  // The app's base path (router.js BASE), read here so this module loads without a document.
-  const url = new URL(document.baseURI).pathname + r.json.data.url.replace(/^\//, '');
-  const ev = new CustomEvent('conclave:open-canvas', {
-    cancelable: true,
-    detail: { url, title: path, workspaceId: workspace },
-  });
-  const handled = !window.dispatchEvent(ev);
-  if (!handled) {
-    const tab = window.open(url, '_blank');
-    if (tab) tab.opener = null;
-  }
-  return '';
+function openPreview({ workspace, channel, thread }) {
+  const q = new URLSearchParams({ channel, ...(thread ? { thread } : {}) });
+  history.pushState(null, '', `${new URL(document.baseURI).pathname}w/${encodeURIComponent(workspace)}/preview?${q}`);
+  dispatchEvent(new PopStateEvent('popstate'));
 }
 
 /** The room id the server knows (src/web/live-room.ts `liveRoomId`). */
@@ -554,7 +541,6 @@ function Recap({ summary, agents, onAgent }) {
   const workspace = origin?.workspace;
   const [tokens, setTokens] = useState(null);
   const [learned, setLearned] = useState(null);
-  const [error, setError] = useState('');
   useEffect(() => {
     if (!origin) return;
     let live = true;
@@ -606,16 +592,10 @@ function Recap({ summary, agents, onAgent }) {
       </span>
       ${page &&
       workspace &&
-      html`<button
-        type="button"
-        class="btn small primary"
-        title=${page}
-        onClick=${async () => setError(await openPreview(workspace, page))}
-      >
+      html`<button type="button" class="btn small primary" title=${page} onClick=${() => openPreview(origin)}>
         Preview
       </button>`}
-    </div>
-    ${error && html`<p class="live-error" role="alert">${error}</p>`}`;
+    </div>`;
 }
 
 /**

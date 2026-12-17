@@ -500,7 +500,9 @@ describe('install.sh preflight', () => {
 
   it('lists every agent of the catalogue, in its order, and never the shell', () => {
     const ids = JSON.parse(preflight(['--no-admin']).stdout).clis.map((c: { id: string }) => c.id);
-    const agents = STOCK_CLIS.filter((c) => c.discovery.binaries.length > 0).sort((a, b) => a.order - b.order);
+    const agents = STOCK_CLIS.filter((c) => c.enabled && c.discovery.binaries.length > 0).sort(
+      (a, b) => a.order - b.order
+    );
     expect(ids).toEqual(agents.map((c) => c.id));
   });
 

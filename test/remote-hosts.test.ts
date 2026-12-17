@@ -132,7 +132,12 @@ describe('remote-hosts domain', () => {
   });
 
   describe('per-mode command overrides', () => {
-    const modes = ['shell', ...listClis().map((cli) => cli.id)];
+    const modes = [
+      'shell',
+      ...listClis()
+        .filter((cli) => cli.enabled !== false)
+        .map((cli) => cli.id),
+    ];
     const host = { id: 'h', label: 'H', host: '10.0.0.1', username: 'u' };
 
     // `.strict()` refuses an unknown key, so a mode missing here cannot take an override, and

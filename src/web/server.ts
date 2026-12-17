@@ -67,6 +67,7 @@ import { registerMessagingRoutes } from './routes/messaging-routes.js';
 import { registerMcpHttpRoutes } from './routes/mcp-http-routes.js';
 import { registerBrowserRoutes } from './routes/browser-routes.js';
 import { registerWorkspaceEditorRoutes } from './routes/workspace-editor-routes.js';
+import { registerWorkspacePreviewRoutes } from './routes/workspace-preview-routes.js';
 import { isExternalCliTranscriptMode } from './response-viewer-transcript.js';
 import { stopHostSensors } from '../host-sensors.js';
 import type { WebhookUrgency } from '../types/push.js';
@@ -2275,6 +2276,7 @@ export class WebServer extends EventEmitter {
     registerWebviewRoutes(this.app, ctx, this.basePath);
     registerBrowserRoutes(this.app);
     registerWorkspaceEditorRoutes(this.app);
+    registerWorkspacePreviewRoutes(this.app);
     registerTabLayoutRoutes(this.app, ctx);
     registerMcpSyncRoutes(this.app);
     registerConfigBackupRoutes(this.app, { reloadDiscord: () => this.discordBridge.reload() });

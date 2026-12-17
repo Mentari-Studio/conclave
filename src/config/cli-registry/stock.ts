@@ -2331,7 +2331,9 @@ function byoaAgentCli(spec: {
     label: spec.label,
     shortBadge: spec.shortBadge,
     accent: spec.accent,
-    enabled: true,
+    // Owner decision 2026-12-17: off until each one is tried for real and wired into install.sh, the Docker
+    // agent image, the docs and the remote-host overrides like the other CLIs (the CI guards cover enabled ones).
+    enabled: false,
     stock: true,
     order: spec.order,
     kind: 'agent',

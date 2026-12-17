@@ -168,13 +168,13 @@ describe('voice-routes', () => {
     it('reports disabled when the setting is off, without touching credentials', async () => {
       voiceEnabled = false;
       const res = await app.inject({ method: 'GET', url: '/api/voice/status' });
-      expect(res.json().data).toEqual({ available: false, reason: 'disabled' });
+      expect(res.json().data).toEqual({ available: false, reason: 'disabled', ttsConfigured: false });
     });
 
     it('reports no-credentials when nothing is signed in', async () => {
       removeCredentials();
       const res = await app.inject({ method: 'GET', url: '/api/voice/status' });
-      expect(res.json().data).toEqual({ available: false, reason: 'no-credentials' });
+      expect(res.json().data).toEqual({ available: false, reason: 'no-credentials', ttsConfigured: false });
     });
 
     it('reports expired separately, so the UI can say how to fix it', async () => {

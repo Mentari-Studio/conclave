@@ -187,7 +187,9 @@ describe('install.sh CLI detection parity', () => {
     // `shell` declares no binaries, so it has nothing to detect and no array. Everything
     // else must be pinned above, or a new CLI could land with no installer coverage — which
     // is the omp bug (upstream b6d0f1fa) restated as a test.
-    const detectable = STOCK_CLIS.filter((e) => e.discovery.binaries.length > 0).map((e) => e.id as string);
+    const detectable = STOCK_CLIS.filter((e) => e.enabled !== false && e.discovery.binaries.length > 0).map(
+      (e) => e.id as string
+    );
     expect(detectable.sort()).toEqual(Object.values(ARRAY_PREFIX_TO_CLI_ID).sort());
   });
 });

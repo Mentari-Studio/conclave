@@ -187,6 +187,7 @@ export function createMockRouteContext(options?: {
     // -- OrchestratorPort --
     orchestratorLoop: null,
     initOrchestratorLoop: vi.fn(),
+    shutdownServer: vi.fn(async () => {}),
 
     // Convenience accessors (not part of any port interface)
     _session: session,

@@ -55,7 +55,7 @@ describe('resolveRegistry (pure)', () => {
     expect(byId.get('grok')?.enabled).toBe(false);
     // The override touched one key; everything else about grok, and every other CLI, stands.
     expect(byId.get('grok')?.launch.variants[0].args[0]).toEqual({ lit: 'grok' });
-    expect(entries.filter((e) => e.enabled).length).toBe(STOCK_CLIS.length - 1);
+    expect(entries.filter((e) => e.enabled).length).toBe(STOCK_CLIS.filter((e) => e.enabled).length - 1);
   });
 
   it('replaces arrays wholesale rather than merging them element-wise', () => {

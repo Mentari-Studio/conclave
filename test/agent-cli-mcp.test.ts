@@ -102,13 +102,13 @@ describe('agent PATCH', () => {
 describe('conclave tool approvals', () => {
   it('adds every agent tool to permissions.allow, keeps the user entries, and removes only ours', async () => {
     const { withAgentAllow } = await import('../src/agents/cli-mcp.js');
-    const { AGENT_TOOL_NAMES } = await import('../src/mcp-server.js');
+    const { ALL_CONCLAVE_MCP_TOOL_NAMES } = await import('../src/mcp-server.js');
     const entry = getCli('antigravity')!.capabilities.agentMcpRegister!.allow!.entry;
     const on = withAgentAllow({ colorScheme: 'dark', permissions: { allow: ['mcp(gh/x)'], deny: ['y'] } }, entry, true);
     const allow = (on.permissions as { allow: string[] }).allow;
     expect(allow).toContain('mcp(gh/x)');
     expect(allow).toContain('mcp(conclave/report_result)');
-    expect(allow).toHaveLength(1 + AGENT_TOOL_NAMES.length);
+    expect(allow).toHaveLength(1 + ALL_CONCLAVE_MCP_TOOL_NAMES.length);
     expect(withAgentAllow(on, entry, true)).toEqual(on); // idempotent
     expect(withAgentAllow(on, entry, false)).toEqual({
       colorScheme: 'dark',

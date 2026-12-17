@@ -155,6 +155,11 @@ const AgentPostSchema = PostSchema.omit({ files: true, priority: true, requestAc
     // A worker may name its task's #agent-chat thread by the task id.
     thread: z.union([z.string().regex(MESSAGE_ID_PATTERN), z.string().regex(/^t-[a-z0-9-]{8,40}$/)]).optional(),
     discussionTurn: z.string().min(1).max(120).optional(),
+    /** Files the agent hands over with the message (post_message `attachments`), base64; chat file types only. */
+    attachments: z
+      .array(z.object({ name: z.string().min(1).max(120), data: z.string().max(14_000_000) }).strict())
+      .max(4)
+      .optional(),
   })
   .strict();
 const MAX_REMIND_AHEAD_MS = 365 * 24 * 3600_000;
@@ -1332,7 +1337,7 @@ export function registerChatRoutes(
     }
   });
 
-  app.post('/api/agents/self/post', async (req, reply) => {
+  app.post('/api/agents/self/post', { bodyLimit: 60 * 1024 * 1024 }, async (req, reply) => {
     if (!agentGate(req, reply)) return;
     try {
       const who = await asker(req);
@@ -1346,7 +1351,41 @@ export function registerChatRoutes(
       if (body.channel.startsWith('dm-') && body.channel !== `dm-${who.id}`)
         throw new AgentStoreError('You can only post in your own DM with the user', 'forbidden');
       const agent = await getAgent(who.id);
-      const msg = await chat.postAgent(ws, { id: who.id, name: agent?.name ?? who.id, sessionId: who.sessionId }, body);
+      const { attachments, ...post } = body;
+      const files = [];
+      if (attachments?.length) {
+        const folder = await workspaceFolder(ws);
+        // saveChatFile keeps only the chat's file types and checks that the bytes match the name.
+        for (const img of attachments) {
+          const n = await saveChatFile(folder, img.name, Buffer.from(img.data, 'base64'), Date.now(), {
+            ws: ws.id,
+            uploader: who.id,
+          });
+          const info = await chatFileInfo(folder, n);
+          if (!info) throw new AgentStoreError(`Could not keep ${img.name}`, 'refused');
+          files.push({
+            name: img.name,
+            path: info.relPath,
+            size: info.size,
+            mime: chatFileMime(n),
+            stored: n,
+            ...(info.width ? { width: info.width } : {}),
+            ...(info.height ? { height: info.height } : {}),
+          });
+        }
+      }
+      const msg = await chat.postAgent(
+        ws,
+        { id: who.id, name: agent?.name ?? who.id, sessionId: who.sessionId },
+        { ...post, ...(files.length ? { files: files.map(({ stored, ...f }) => f) } : {}) }
+      );
+      if (files.length)
+        attachChatFiles(
+          ws.id,
+          msg.channel,
+          msg.id,
+          files.map((f) => f.stored)
+        );
       reply.code(201);
       return { success: true, data: { id: msg.id, channel: msg.channel, thread: msg.thread } };
     } catch (err) {

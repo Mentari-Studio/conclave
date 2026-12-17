@@ -33,6 +33,8 @@
  */
 import { createInterface } from 'node:readline';
 import { randomBytes } from 'node:crypto';
+import { readFile, realpath, stat } from 'node:fs/promises';
+import { basename, resolve as resolvePath } from 'node:path';
 import { runAfterToolPlugins, runBeforeToolPipeline } from './agents/plugin-runtime.js';
 import {
   buildInterruptBody,
@@ -55,6 +57,7 @@ import { credentialsFrom, readConclaveEnvFile } from './conclave-credentials.js'
 import { listClis } from './config/cli-registry/registry.js';
 import { getErrorMessage } from './types.js';
 import { readAgentToken } from './web/conclave-auth.js';
+import { isSensitivePath } from './web/sensitive-path.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Protocol constants
@@ -679,7 +682,8 @@ const AGENT_TOOL_DEFINITIONS: ToolDefinition[] = [
     description:
       'Post a message in your workspace chat, which is where the user reads you (they do not see your ' +
       'terminal). Use the channel and thread named in the message you are answering. Markdown supports paragraphs, ' +
-      'headings, lists, and fenced code blocks.',
+      'headings, lists, and fenced code blocks. To hand the user a file you made (a screenshot, chart, PDF, slide ' +
+      'deck, spreadsheet, document), put its path in `attachments`: they see it in the chat, not in your terminal.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -699,6 +703,13 @@ const AGENT_TOOL_DEFINITIONS: ToolDefinition[] = [
           description: 'The exact turn ID supplied in a Discuss prompt',
         },
         text: { type: 'string', minLength: 1, maxLength: 8000 },
+        attachments: {
+          type: 'array',
+          items: { type: 'string', maxLength: 1000 },
+          maxItems: 4,
+          description:
+            'Paths of files to attach (each up to 10 MB): images (PNG, JPEG, GIF, WebP), PDF, DOCX, PPTX, XLSX, ZIP or text',
+        },
       },
       required: ['channel', 'text'],
       additionalProperties: false,
@@ -1267,6 +1278,27 @@ export interface ToolResult {
 
 /** A refusal or failure the model can act on: becomes an `isError` result, never a JSON-RPC error. */
 export class ToolError extends Error {}
+
+const MAX_ATTACHMENTS = 4;
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+/**
+ * Reads the files an agent attaches to post_message here, on the agent's machine (it may be a container or
+ * another host), and sends their bytes; the server keeps only the chat's file types, checked by content.
+ * Credential files (~/.ssh, .env, cloud keys: sensitive-path.ts) are refused by their real path.
+ */
+export async function readAttachments(paths: unknown[]): Promise<Array<{ name: string; data: string }>> {
+  const out = [];
+  for (const p of paths.slice(0, MAX_ATTACHMENTS)) {
+    if (typeof p !== 'string' || !p.trim()) throw new ToolError('attachments: each entry must be a file path');
+    const file = await realpath(resolvePath(p.trim())).catch(() => '');
+    const st = file ? await stat(file).catch(() => undefined) : undefined;
+    if (!st?.isFile()) throw new ToolError(`attachments: ${p} does not exist`);
+    if (isSensitivePath(file)) throw new ToolError(`attachments: ${basename(file)} may hold secrets and is not sent`);
+    if (st.size > MAX_ATTACHMENT_BYTES) throw new ToolError(`attachments: ${basename(file)} is over 10 MB`);
+    out.push({ name: basename(file), data: (await readFile(file)).toString('base64') });
+  }
+  return out;
+}
 
 interface SessionRow {
   id: string;
@@ -1931,6 +1963,8 @@ export function createToolRunner(deps: ToolRunnerDeps) {
         ...(thread ? { thread } : {}),
         ...(discussionTurn ? { discussionTurn } : {}),
       };
+      if (Array.isArray(args.attachments) && args.attachments.length)
+        body.attachments = await readAttachments(args.attachments);
       return agentCall({ method: 'POST', path: '/api/agents/self/post', body }, signal);
     },
     async meeting_say(args, signal) {

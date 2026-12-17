@@ -36,6 +36,7 @@ import { Readable } from 'node:stream';
 import { z } from 'zod';
 import { browserScreenshot } from '../../agents/browser-runner.js';
 import { getWorkspace } from '../../agents/workspace-store.js';
+import { injectMarkScript } from '../preview-mark.js';
 import { resolveCasePath } from './case-routes.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { WebSocket as WsClient } from 'ws';
@@ -713,7 +714,12 @@ async function proxyRequest(
     // document, and buffering an unbounded upstream body is a memory hazard.
     const html = await response.text();
     return reply.send(
-      html.length <= MAX_WEBVIEW_HTML_REWRITE_BYTES ? rewriteHtml(html, cap, basePath, wildcard) : html
+      html.length <= MAX_WEBVIEW_HTML_REWRITE_BYTES
+        ? // A sandboxed (untrusted) tab is the Code editor's Preview: it gets Mark mode (preview-mark.ts).
+          webview.trusted
+          ? rewriteHtml(html, cap, basePath, wildcard)
+          : injectMarkScript(rewriteHtml(html, cap, basePath, wildcard))
+        : html
     );
   }
 

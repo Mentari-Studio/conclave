@@ -9,6 +9,7 @@
 import { FastifyInstance } from 'fastify';
 import { existsSync, lstatSync, mkdirSync, writeFileSync, readdirSync, readFileSync, createReadStream } from 'node:fs';
 import { exec, execFileSync } from 'node:child_process';
+import { gitSpawnAllowed } from '../../utils/git-availability.js';
 import fs from 'node:fs/promises';
 import { join, resolve, basename, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -566,13 +567,14 @@ export function registerCaseRoutes(
       made.push(join(casePath, 'CLAUDE.md'));
       made.push(join(casePath, '.claude')); // before the write, so a half-written one is undone too
       await writeHooksConfig(casePath);
-      initCaseGitRepo(casePath);
 
       // The check above ran before the scaffold; a case linked since then wins and this call is undone.
       await mutateLinkedCases((current) => {
         if (current[name]) throw linkedConflict(`Case "${name}" was just linked`);
         return { ...current, [name]: casePath };
       });
+      // Last: once linked nothing is undone, so a refused link never leaves a .git in the user's folder.
+      initCaseGitRepo(casePath);
 
       ctx.broadcast(SseEvent.CaseCreated, { name, path: casePath });
       return { success: true, data: { case: { name, path: casePath } } };
@@ -598,7 +600,7 @@ export function registerCaseRoutes(
    * workspace-write sandbox, Orca Parallel Git Worktrees, and Monaco Git Diff work from second zero.
    */
   function initCaseGitRepo(casePath: string): void {
-    if (!isGitAvailable() || existsSync(join(casePath, '.git'))) return;
+    if (!gitSpawnAllowed() || !isGitAvailable() || existsSync(join(casePath, '.git'))) return;
     try {
       // Skip if the chosen folder is already inside an enclosing Git repository.
       execFileSync('git', ['rev-parse', '--is-inside-work-tree'], {

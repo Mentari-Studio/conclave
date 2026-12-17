@@ -11,7 +11,7 @@ import { html, useEffect, useRef, useState } from './vendor/htm-preact-standalon
 import { api, errorText } from './api.js';
 import { uiConfirm } from './modal.js';
 import { ActionStatus, actionRequest, usePageAction } from './page-controls.js';
-import { BASE } from './router.js';
+import { BASE, navigate } from './router.js';
 
 const enc = encodeURIComponent;
 
@@ -224,6 +224,8 @@ export function WorkspaceCodeEditor({ ws, renderMarkdown }) {
     const r = await api(`api/workspaces/${enc(ws.id)}/code/git/status`);
     if (r.ok) setGitState(r.json?.data ?? null);
   };
+
+  const isHtml = /\.html?$/i.test(activePath);
 
   const loadPrs = async () => {
     if (!ws?.id) return;
@@ -796,6 +798,14 @@ export function WorkspaceCodeEditor({ ws, renderMarkdown }) {
       html`<div class="code-crumbs">
         <span class="code-path mono">${activePath.split('/').join(' › ')}</span>
         <span class="code-actions">
+          ${isHtml &&
+          html`<button
+            type="button"
+            class="btn small md-toggle"
+            onClick=${() => navigate(`/w/${enc(ws.id)}/preview?file=${enc(activePath)}`)}
+          >
+            Preview
+          </button>`}
           ${isMd &&
           viewMode !== 'diff' &&
           html`<button type="button" class="btn small md-toggle" onClick=${() => setMdSource(!mdSource)}>

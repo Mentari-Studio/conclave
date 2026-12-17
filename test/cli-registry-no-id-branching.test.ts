@@ -99,7 +99,10 @@ const ALLOWED_BRANCHES: Record<string, Allowance> = {
   "web/routes/session-routes.ts::mode === 'deepseek'": allow(2, 'legacy <Mode>Config plumbing'),
   "web/routes/session-routes.ts::mode === 'jcode'": allow(2, 'legacy <Mode>Config plumbing'),
   "web/server.ts::mode === 'opencode'": allow(1, 'legacy <Mode>Config plumbing (session recovery)'),
-  "web/server.ts::mode === 'codex'": allow(1, 'legacy <Mode>Config plumbing (session recovery)'),
+  "web/server.ts::mode === 'codex'": allow(
+    2,
+    'legacy <Mode>Config plumbing (session recovery), and the agent launch over a custom endpoint skips Codex approvals'
+  ),
   "web/server.ts::mode === 'gemini'": allow(1, 'legacy <Mode>Config plumbing (session recovery)'),
   "web/server.ts::mode === 'antigravity'": allow(1, 'legacy <Mode>Config plumbing (session recovery)'),
   "web/server.ts::mode === 'pi'": allow(1, 'legacy <Mode>Config plumbing (session recovery)'),
@@ -198,6 +201,21 @@ const ALLOWED_BRANCHES: Record<string, Allowance> = {
   "web/routes/session-routes.ts::mode !== 'pi'": allow(1, 'scaffolded-case hooks (see the opencode entry)'),
   "web/routes/session-routes.ts::mode !== 'grok'": allow(1, 'scaffolded-case hooks (see the opencode entry)'),
   "web/routes/session-routes.ts::mode !== 'jcode'": allow(1, 'scaffolded-case hooks (see the opencode entry)'),
+
+  // --- Agent launch defaults and per-CLI model discovery (added with the agents feature, 2026-12) ---
+  "web/cli-models-discovery.ts::case 'claude':": allow(1, 'each CLI keeps its model list in its own place'),
+  "web/cli-models-discovery.ts::case 'codex':": allow(1, 'each CLI keeps its model list in its own place'),
+  "web/cli-models-discovery.ts::case 'antigravity':": allow(1, 'each CLI keeps its model list in its own place'),
+  "web/cli-models-discovery.ts::case 'opencode':": allow(1, 'each CLI keeps its model list in its own place'),
+  "web/cli-models-discovery.ts::case 'gemini':": allow(1, 'each CLI keeps its model list in its own place'),
+  "web/cli-models-discovery.ts::case 'pi':": allow(1, 'each CLI keeps its model list in its own place'),
+  "web/delegation-deps.ts::mode === 'codex'": allow(1, 'delegated agents over a custom endpoint skip Codex approvals'),
+  "web/routes/agent-org-routes.ts::mode !== 'codex'": allow(1, 'worker chain keeps only small Codex models'),
+  "web/routes/agent-routes.ts::mode === 'codex'": allow(1, 'agent launch skips Codex approvals (legacy codexConfig)'),
+  "web/routes/agent-routes.ts::mode === 'antigravity'": allow(
+    1,
+    'agent launch skips agy approvals (legacy antigravityConfig)'
+  ),
 };
 
 /** Every stock CLI id, derived rather than restated so a new entry is covered automatically. */

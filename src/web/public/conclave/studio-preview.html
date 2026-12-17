@@ -30,7 +30,11 @@
         overflow: hidden;
         background: var(--bg-night);
         color: var(--text);
-        font-family: 'DM Sans', system-ui, -apple-system, sans-serif;
+        font-family:
+          'DM Sans',
+          system-ui,
+          -apple-system,
+          sans-serif;
         -webkit-font-smoothing: antialiased;
       }
       #canvas-wrap {
@@ -538,7 +542,9 @@
       <div class="hud-controls" aria-label="Camera mode">
         <button id="btn-room" class="seg-btn" type="button">⌂ Room</button>
         <button id="btn-island" class="seg-btn active" type="button">✦ Island</button>
-        <button id="btn-orbit" class="seg-btn icon-pill active" type="button" title="Toggle gentle auto-orbit">↻</button>
+        <button id="btn-orbit" class="seg-btn icon-pill active" type="button" title="Toggle gentle auto-orbit">
+          ↻
+        </button>
         <button id="btn-theme" class="seg-btn icon-pill" type="button" title="Toggle Twilight / Daylight">☾</button>
         <a id="app-back" class="seg-btn" href="/" title="Return to Conclave Workspace">← App</a>
       </div>
@@ -718,7 +724,9 @@
 
         // REAL LIVE MODE: only populate the room when jobs or active sessions are actually running!
         const runningTasks = tasks.filter((t) => t.state === 'running' || t.state === 'in_progress');
-        const busySessions = sessions.filter((s) => s.status === 'busy' || s.status === 'working' || s.status === 'running');
+        const busySessions = sessions.filter(
+          (s) => s.status === 'busy' || s.status === 'working' || s.status === 'running'
+        );
 
         const activeMap = new Map();
         for (const t of runningTasks) {
@@ -1339,7 +1347,9 @@
             const ws = currentWorkspace();
             const sess = workspaceSessions(ws);
             if (!sess.length) {
-              return [{ title: 'No live CLI sessions', badge: 'standby', meta: 'Monitors dim automatically when idle.' }];
+              return [
+                { title: 'No live CLI sessions', badge: 'standby', meta: 'Monitors dim automatically when idle.' },
+              ];
             }
             return sess.slice(0, 6).map((s) => ({
               title: s.name || s.id,
@@ -1502,7 +1512,9 @@
               .map((k) => latestObj[k])
               .filter(Boolean);
             if (!featured.length) {
-              return [{ title: 'No daemon runs yet', badge: 'idle', meta: 'Run Dreaming from Settings → Automations.' }];
+              return [
+                { title: 'No daemon runs yet', badge: 'idle', meta: 'Run Dreaming from Settings → Automations.' },
+              ];
             }
             return featured.map((r) => ({
               title: `${r.daemon}${r.agentId ? ` (${r.agentId})` : ''}`,
@@ -1645,7 +1657,9 @@
 
       function highlightSelected() {
         for (const entry of labelEntries) entry.el.classList.toggle('selected', entry.id === selectedId);
-        document.querySelectorAll('.legend-btn').forEach((b) => b.classList.toggle('active', b.dataset.zone === selectedId));
+        document
+          .querySelectorAll('.legend-btn')
+          .forEach((b) => b.classList.toggle('active', b.dataset.zone === selectedId));
       }
 
       function openZone(zoneId, moveCamera = true) {

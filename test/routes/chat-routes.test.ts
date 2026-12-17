@@ -221,3 +221,62 @@ describe('chat routes', () => {
     expect((await app.inject({ url: '/api/workspaces/shop/agents/outsider/session' })).statusCode).toBe(404);
   });
 });
+
+describe('agent post attachments', () => {
+  // 1×1 PNG
+  const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+  it('shows a real image with the message and refuses anything that is not one', async () => {
+    const r = await agentPost('sess-coder-0001', {
+      channel: 'general',
+      text: 'Here is the page',
+      attachments: [{ name: 'shot.png', data: PNG }],
+    });
+    expect(r.statusCode).toBe(201);
+    const list = (await app.inject({ url: '/api/workspaces/shop/channels/general/messages' })).json().data;
+    expect(list.messages.at(-1)).toMatchObject({
+      text: 'Here is the page',
+      files: [{ name: 'shot.png', mime: 'image/png', width: 1, height: 1 }],
+    });
+    const fake = Buffer.from('-----BEGIN OPENSSH PRIVATE KEY-----').toString('base64');
+    expect(
+      (
+        await agentPost('sess-coder-0001', {
+          channel: 'general',
+          text: 'x',
+          attachments: [{ name: 'key.png', data: fake }],
+        })
+      ).statusCode
+    ).toBe(400);
+    expect(
+      (
+        await agentPost('sess-coder-0001', {
+          channel: 'general',
+          text: 'x',
+          attachments: [{ name: 'notes.pdf', data: PNG }],
+        })
+      ).statusCode
+    ).toBe(400);
+    const pdf = Buffer.from('%PDF-1.4\n%%EOF\n').toString('base64');
+    const ok = await agentPost('sess-coder-0001', {
+      channel: 'general',
+      text: 'The report',
+      attachments: [{ name: 'report.pdf', data: pdf }],
+    });
+    expect(ok.statusCode).toBe(201);
+    const last = (await app.inject({ url: '/api/workspaces/shop/channels/general/messages' }))
+      .json()
+      .data.messages.at(-1);
+    expect(last.files).toMatchObject([{ name: 'report.pdf', mime: 'application/pdf' }]);
+    const script = Buffer.from('rm -rf /').toString('base64');
+    expect(
+      (
+        await agentPost('sess-coder-0001', {
+          channel: 'general',
+          text: 'x',
+          attachments: [{ name: 'run.sh', data: script }],
+        })
+      ).statusCode
+    ).toBe(400);
+  });
+});

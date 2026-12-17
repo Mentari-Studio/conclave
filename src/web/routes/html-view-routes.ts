@@ -38,6 +38,7 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import { ApiErrorCode, createErrorResponse } from '../../types.js';
 import { isBlockedAttachmentPath, isUnderTree, loadAttachmentGuardConfig } from '../../config/attachment-guard.js';
 import { HTML_VIEW_PREFIX, htmlViewCapabilities } from '../../html-view-capabilities.js';
+import { injectMarkScript } from '../preview-mark.js';
 import {
   CASES_DIR,
   findSessionOrFail,
@@ -369,6 +370,9 @@ export function registerHtmlViewRoutes(app: FastifyInstance, ctx: SessionPort): 
     // The file routes' body sender: Content-Length, and `Range` answered with 206
     // (or 416), so a page's own <video>/<audio> can seek. It hijacks the reply, and
     // carries every header set above across to it.
+    // A page gets Mark mode (preview-mark.ts): the Code editor's Preview picks its elements through it.
+    if (contentType.startsWith('text/html') && stat.size <= 2 * 1024 * 1024)
+      return reply.send(injectMarkScript(await fs.readFile(resolvedPath, 'utf8')));
     sendFileBody(reply, stat.size, req.headers.range, localFileSource(resolvedPath));
     return reply;
   });

@@ -6,6 +6,7 @@
  * Port: N/A (app.inject doesn't open ports)
  */
 
+import { injectMarkScript } from '../../src/web/preview-mark.js';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import Fastify from 'fastify';
@@ -114,7 +115,8 @@ describe('html-view routes', () => {
     const csp = String(res.headers['content-security-policy']);
     expect(csp).toMatch(/^sandbox /);
     expect(csp).not.toContain('allow-same-origin');
-    expect(res.body).toBe('<h1>hi</h1>');
+    // The page itself, with the Mark script (preview-mark.ts) in front.
+    expect(res.body).toBe(injectMarkScript('<h1>hi</h1>'));
   });
 
   it("serves exactly the sandbox CSP with open network, replacing Conclave's own policy (owner decision)", async () => {
@@ -303,7 +305,7 @@ describe('html-view routes', () => {
       const url = JSON.parse(res.body).data.url as string;
       const page = await harness.app.inject({ method: 'GET', url });
       expect(page.statusCode).toBe(200);
-      expect(page.body).toBe('<p>feature</p>');
+      expect(page.body).toBe(injectMarkScript('<p>feature</p>'));
       // Minted as outside the workspace, so the serve route's per-request confinement check covers it.
       expect(htmlViewCapabilities.resolve(capabilityFromHtmlViewPath(url) as string)?.outsideWorkspace).toBe(true);
     });

@@ -16,18 +16,19 @@ const skillNames = fs.readdirSync('roles/skills');
 
 describe('shipped role packs', () => {
   it('has the approved catalogue', () => {
-    expect(catalog.size).toBe(75);
+    expect(catalog.size).toBe(79);
     const per = Object.fromEntries(
       ROLE_GROUPS.map((g) => [g, [...catalog.values()].filter((r) => r.group === g).length])
     );
-    expect(per).toEqual({ Core: 8, Software: 4, Research: 24, General: 5, Game: 33, Personal: 1 });
+    expect(per).toEqual({ Core: 8, Software: 5, Research: 24, General: 8, Game: 33, Personal: 1 });
   });
 
   it.each([...catalog.keys()])('role %s is complete and points at real roles and skills', (id) => {
     const r = catalog.get(id)!;
     for (const k of ['label', 'does', 'needs', 'produces', 'done', 'soul'] as const) expect(r[k], k).not.toBe('');
     expect(`${r.label}: ${r.does}`.length).toBeLessThanOrEqual(200);
-    expect(r.soul.length).toBeLessThanOrEqual(1200);
+    // The Lead also carries the orchestration rules (who works, which tier, when to delegate).
+    expect(r.soul.length).toBeLessThanOrEqual(id === 'lead' ? 2400 : 1200);
     for (const ref of [...r.handsOff, ...r.fallback]) expect(catalog.has(ref), ref).toBe(true);
     expect(r.fallback).not.toContain(id);
     expect(r.skills.length).toBeGreaterThan(0);

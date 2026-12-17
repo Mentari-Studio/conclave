@@ -873,7 +873,7 @@ export function createChatService(deps: ChatDeps) {
     async postAgent(
       ws: Workspace,
       agent: { id: string; name: string; sessionId?: string },
-      input: { channel: string; thread?: string; text: string; discussionTurn?: string }
+      input: { channel: string; thread?: string; text: string; discussionTurn?: string; files?: ChatMessage['files'] }
     ): Promise<ChatMessage> {
       if (!ws.agents.includes(agent.id)) throw new Error('not in workspace');
       if (input.channel.startsWith('dm-') && input.channel !== dmChannel(agent.id))

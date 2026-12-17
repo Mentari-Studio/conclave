@@ -231,6 +231,8 @@ describe('protocol: both eras', () => {
       'dream_view',
       'memory_graph_query',
       'ask_user',
+      'resolve_decision',
+      'escalate_decision',
     ];
     expect(legacy.tools.map((t) => t.name)).toEqual(names);
     expect(modern.tools.map((t) => t.name)).toEqual(names);

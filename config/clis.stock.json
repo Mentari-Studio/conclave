@@ -339,7 +339,7 @@
     "id": "aider",
     "label": "Aider",
     "shortBadge": "AI",
-    "enabled": true,
+    "enabled": false,
     "order": 200,
     "kind": "agent",
     "discovery": {
@@ -366,7 +366,7 @@
     "id": "goose",
     "label": "Goose",
     "shortBadge": "GS",
-    "enabled": true,
+    "enabled": false,
     "order": 210,
     "kind": "agent",
     "discovery": {
@@ -393,7 +393,7 @@
     "id": "cline",
     "label": "Cline CLI",
     "shortBadge": "CL",
-    "enabled": true,
+    "enabled": false,
     "order": 220,
     "kind": "agent",
     "discovery": {
@@ -420,7 +420,7 @@
     "id": "qwen-code",
     "label": "Qwen Code",
     "shortBadge": "QW",
-    "enabled": true,
+    "enabled": false,
     "order": 230,
     "kind": "agent",
     "discovery": {
@@ -447,7 +447,7 @@
     "id": "kimi",
     "label": "Kimi CLI",
     "shortBadge": "KM",
-    "enabled": true,
+    "enabled": false,
     "order": 240,
     "kind": "agent",
     "discovery": {
@@ -474,7 +474,7 @@
     "id": "crush",
     "label": "Crush",
     "shortBadge": "CR",
-    "enabled": true,
+    "enabled": false,
     "order": 250,
     "kind": "agent",
     "discovery": {
@@ -501,7 +501,7 @@
     "id": "amp",
     "label": "Amp",
     "shortBadge": "AM",
-    "enabled": true,
+    "enabled": false,
     "order": 260,
     "kind": "agent",
     "discovery": {
@@ -528,7 +528,7 @@
     "id": "roo",
     "label": "Roo CLI",
     "shortBadge": "RO",
-    "enabled": true,
+    "enabled": false,
     "order": 270,
     "kind": "agent",
     "discovery": {
@@ -555,7 +555,7 @@
     "id": "kilocode",
     "label": "Kilo Code",
     "shortBadge": "KL",
-    "enabled": true,
+    "enabled": false,
     "order": 280,
     "kind": "agent",
     "discovery": {
@@ -583,7 +583,7 @@
     "id": "cursor-agent",
     "label": "Cursor Agent",
     "shortBadge": "CA",
-    "enabled": true,
+    "enabled": false,
     "order": 290,
     "kind": "agent",
     "discovery": {
@@ -610,7 +610,7 @@
     "id": "windsurf-cli",
     "label": "Windsurf CLI",
     "shortBadge": "WS",
-    "enabled": true,
+    "enabled": false,
     "order": 300,
     "kind": "agent",
     "discovery": {
@@ -638,7 +638,7 @@
     "id": "continue-cli",
     "label": "Continue CLI",
     "shortBadge": "CN",
-    "enabled": true,
+    "enabled": false,
     "order": 310,
     "kind": "agent",
     "discovery": {
@@ -666,7 +666,7 @@
     "id": "plandex",
     "label": "Plandex",
     "shortBadge": "PX",
-    "enabled": true,
+    "enabled": false,
     "order": 320,
     "kind": "agent",
     "discovery": {
@@ -694,7 +694,7 @@
     "id": "mentat",
     "label": "Mentat",
     "shortBadge": "MT",
-    "enabled": true,
+    "enabled": false,
     "order": 330,
     "kind": "agent",
     "discovery": {

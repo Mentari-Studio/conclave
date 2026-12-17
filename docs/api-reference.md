@@ -129,12 +129,13 @@ are required according to the selected prompt and schedule:
 | `promptText` | Required for `inline_text`; nonempty single-line string, at most 100000 characters |
 | `promptFilePath` | Required for `prompt_file_path`; absolute path inside `workingDir` to a regular file, at most 1 MiB, read when the job fires |
 | `inputMode` | `paste` or `typed` |
-| `scheduleType` | `once`, `interval`, `daily`, or `weekly` |
+| `scheduleType` | `once`, `interval`, `daily`, `weekly`, or `cron` |
 | `runAt` | Required for `once`; positive integer Unix timestamp in milliseconds |
 | `intervalMinutes` | Required for `interval`; integer from 1 to 525600 |
 | `dailyTime` | Required for `daily`; `HH:MM` in server-local time |
 | `weeklyDays` | Required for `weekly`; 1–7 weekday integers, 0 (Sunday) through 6 (Saturday) |
 | `weeklyTime` | Required for `weekly`; `HH:MM` in server-local time |
+| `cronExpr` | Required for `cron`; a 5-field cron expression in server-local time, e.g. `0 9 * * 1-5` |
 | `enabled` | Boolean |
 | `concurrencyPolicy` | `warn_only` or `skip_if_same_agent_running`; scheduled runs only |
 | `autoClosePreviousSession` | Optional boolean, default `true`; ignored for `once` |

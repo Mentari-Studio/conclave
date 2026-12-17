@@ -11,10 +11,16 @@ import { AgentStoreError } from '../../agents/agent-store.js';
 import { getWorkspace } from '../../agents/workspace-store.js';
 import { isBlockedAttachmentPath, isUnderTree, loadAttachmentGuardConfig } from '../../config/attachment-guard.js';
 import { getAuthUser } from '../route-helpers.js';
+import { gitMissingError, gitSpawnAllowed } from '../../utils/git-availability.js';
 import { agentErrorReply, agentGate } from './agent-routes.js';
 import { resolveCasePath } from './case-routes.js';
 
 const execFileAsync = promisify(execFile);
+/** Every git this file starts goes through the gate (test/git-spawn-gate.test.ts). */
+const execGit = (args: string[], opts: { cwd: string; timeout: number; maxBuffer?: number }) => {
+  if (!gitSpawnAllowed()) return Promise.reject(gitMissingError());
+  return execFileAsync('git', args, opts);
+};
 const SKIP_DIRS = new Set([
   '.git',
   'node_modules',
@@ -28,7 +34,7 @@ const SKIP_DIRS = new Set([
 ]);
 const MAX_EDITOR_BYTES = 2 * 1024 * 1024;
 
-async function resolveWorkspaceRoot(wsId: string, req: Parameters<typeof getAuthUser>[0]): Promise<string> {
+export async function resolveWorkspaceRoot(wsId: string, req: Parameters<typeof getAuthUser>[0]): Promise<string> {
   const ws = await getWorkspace(wsId);
   if (!ws) throw new AgentStoreError('Workspace not found', 'not_found');
   if (!ws.caseName) throw new AgentStoreError('Workspace has no linked local folder', 'invalid');
@@ -51,7 +57,7 @@ async function resolveSafeFile(rootDir: string, relPath: string): Promise<string
 async function gitStatusMap(rootDir: string): Promise<Map<string, string>> {
   const map = new Map<string, string>();
   try {
-    const { stdout } = await execFileAsync('git', ['status', '--porcelain=v1'], {
+    const { stdout } = await execGit(['status', '--porcelain=v1'], {
       cwd: rootDir,
       timeout: 3000,
       maxBuffer: 256 * 1024,
@@ -350,7 +356,7 @@ export function registerWorkspaceEditorRoutes(app: FastifyInstance): void {
         let original = '';
         let hasHead = false;
         try {
-          const { stdout } = await execFileAsync('git', ['show', `HEAD:${rel}`], {
+          const { stdout } = await execGit(['show', `HEAD:${rel}`], {
             cwd: rootDir,
             timeout: 3000,
             maxBuffer: MAX_EDITOR_BYTES,
@@ -375,12 +381,12 @@ export function registerWorkspaceEditorRoutes(app: FastifyInstance): void {
       const rootDir = await resolveWorkspaceRoot(req.params.id, req);
       let branch = '';
       try {
-        const b = await execFileAsync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: rootDir, timeout: 3000 });
+        const b = await execGit(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: rootDir, timeout: 3000 });
         branch = b.stdout.trim();
       } catch {
         return { success: true, data: { isGitRepo: false, branch: '', staged: [], unstaged: [], untracked: [] } };
       }
-      const { stdout } = await execFileAsync('git', ['status', '--porcelain=v1'], {
+      const { stdout } = await execGit(['status', '--porcelain=v1'], {
         cwd: rootDir,
         timeout: 3000,
         maxBuffer: 256 * 1024,
@@ -416,10 +422,10 @@ export function registerWorkspaceEditorRoutes(app: FastifyInstance): void {
         .strict()
         .parse(req.body ?? {});
       if (b.all) {
-        await execFileAsync('git', ['add', '-A'], { cwd: rootDir, timeout: 5000 });
+        await execGit(['add', '-A'], { cwd: rootDir, timeout: 5000 });
       } else if (b.paths?.length) {
         for (const p of b.paths) await resolveSafeFile(rootDir, p);
-        await execFileAsync('git', ['add', '--', ...b.paths], { cwd: rootDir, timeout: 5000 });
+        await execGit(['add', '--', ...b.paths], { cwd: rootDir, timeout: 5000 });
       }
       return { success: true };
     } catch (err) {
@@ -437,7 +443,7 @@ export function registerWorkspaceEditorRoutes(app: FastifyInstance): void {
         .strict()
         .parse(req.body ?? {});
       for (const p of b.paths) await resolveSafeFile(rootDir, p);
-      await execFileAsync('git', ['reset', 'HEAD', '--', ...b.paths], { cwd: rootDir, timeout: 5000 });
+      await execGit(['reset', 'HEAD', '--', ...b.paths], { cwd: rootDir, timeout: 5000 });
       return { success: true };
     } catch (err) {
       return agentErrorReply(reply, err);
@@ -453,7 +459,7 @@ export function registerWorkspaceEditorRoutes(app: FastifyInstance): void {
         .object({ message: z.string().trim().min(1).max(2000) })
         .strict()
         .parse(req.body ?? {});
-      const { stdout } = await execFileAsync('git', ['commit', '-m', b.message], { cwd: rootDir, timeout: 8000 });
+      const { stdout } = await execGit(['commit', '-m', b.message], { cwd: rootDir, timeout: 8000 });
       return { success: true, data: { output: stdout.trim().slice(0, 1000) } };
     } catch (err) {
       return agentErrorReply(reply, err);
