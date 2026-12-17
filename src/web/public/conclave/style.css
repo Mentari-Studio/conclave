@@ -503,6 +503,9 @@ fieldset.bare {
   flex-direction: column;
   gap: 10px;
 }
+fieldset.bare > .hint {
+  margin: 0;
+}
 fieldset.bare legend {
   font-size: 14px;
   padding: 0;
@@ -935,6 +938,38 @@ h2.sub {
 }
 .bare.ws-logo-picker {
   gap: 8px;
+}
+/* Workspace settings: name, then logo, stacked so neither pushes the other around. */
+.ws-identity {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-5);
+}
+.ws-identity-name {
+  max-width: 560px;
+}
+.ws-identity-row {
+  display: flex;
+  gap: var(--ui-space-2);
+}
+.ws-identity-row > input {
+  flex: 1;
+  min-width: 0;
+}
+.ws-identity-row > .btn {
+  flex: none;
+  height: var(--ui-control-h);
+}
+.ws-identity-logo {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ui-space-3);
+  padding-top: var(--ui-space-5);
+  border-top: 1px solid var(--border);
+}
+.ws-identity-logo legend {
+  font-weight: 600;
 }
 .ws-logo-options {
   display: flex;
@@ -3924,6 +3959,24 @@ button.side-ws {
   border-radius: 8px;
   background: var(--ui-surface);
 }
+/* Team topology preset: same order in every card, the button on the card's floor. */
+.topo-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.topo-card > p {
+  margin: 0;
+}
+.topo-card > .badge {
+  align-self: flex-start;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.topo-card > .topo-foot {
+  margin-top: auto;
+  padding-top: 4px;
+}
 .pg-card-head {
   display: flex;
   flex-wrap: wrap;
@@ -4227,12 +4280,31 @@ button.side-ws {
   color: var(--muted);
 }
 
-/* Workspace settings: org chart tree. */
-.org-tree,
-.org-tree ul {
-  list-style: none;
+/* Workspace settings: org chart as one wrapping card grid per manager. */
+.org-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-5);
+}
+.org-group-title {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.org-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 10px;
   margin: 0;
   padding: 0;
+  list-style: none;
+}
+.org-grid .org-card {
+  width: 100%;
+  height: 100%;
 }
 .org-card {
   display: flex;
@@ -4271,6 +4343,228 @@ button.side-ws {
   align-items: center;
   flex-wrap: wrap;
   gap: 2px 6px;
+}
+.org-card {
+  position: relative;
+}
+/* The card's ⋯ menu: in the corner, shown on hover, focus or while open (always on touch screens). */
+.org-card-menu {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+}
+.org-card-more {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.org-card:hover .org-card-more,
+.org-card-more:focus-visible,
+.org-card-menu.open .org-card-more {
+  opacity: 1;
+}
+@media (hover: none) {
+  .org-card-more {
+    opacity: 1;
+  }
+}
+.org-card-more:hover,
+.org-card-menu.open .org-card-more {
+  color: var(--text);
+  background: var(--surface-2);
+}
+.org-card-menu .menu-pop {
+  min-width: 220px;
+  z-index: 30;
+  text-align: start;
+  white-space: nowrap;
+}
+.menu-hint {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+}
+.org-card-menu .menu-pop button:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+  background: none;
+}
+.org-card-add {
+  border-style: dashed;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.org-card-add:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.org-card-add .org-card-avatar {
+  font-size: 22px;
+}
+dialog.add-agents {
+  width: min(620px, 94vw);
+  padding: 0;
+}
+dialog.add-agents form {
+  display: flex;
+  flex-direction: column;
+  max-height: min(80dvh, 720px);
+}
+.aa-head {
+  padding: 20px 24px 12px;
+}
+.aa-head h2 {
+  margin: 0 0 4px;
+  font-size: 20px;
+}
+.aa-head .meta {
+  margin: 0;
+}
+.aa-search {
+  margin: 0 24px 12px;
+  height: var(--ui-control-h);
+  padding: 0 var(--ui-space-3);
+  border: 1px solid var(--ui-border-strong);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 14px;
+}
+.aa-grid {
+  list-style: none;
+  margin: 0;
+  padding: 4px 24px 16px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 10px;
+  overflow-y: auto;
+}
+.aa-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 64px;
+  padding: 10px 36px 10px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.aa-card:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+}
+.aa-card[aria-pressed='true'] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.aa-card .av {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--ui-avatar-bg);
+}
+.aa-info {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.aa-info strong,
+.aa-info .meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.aa-card .tag {
+  flex: none;
+}
+.aa-tick {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ui-accent-ink);
+}
+.aa-card[aria-pressed='true'] .aa-tick {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.aa-none {
+  grid-column: 1 / -1;
+  padding: 16px 0;
+  text-align: center;
+}
+.aa-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 4px 24px 16px;
+}
+.aa-empty p {
+  margin: 0;
+}
+dialog.add-agents .error {
+  margin: 0 24px 8px;
+}
+.aa-foot .btn {
+  white-space: nowrap;
+}
+.aa-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 24px;
+  border-top: 1px solid var(--border);
+}
+/* Sidebar: "Add agents" lines up with the direct-message rows above it (a 20px round avatar slot). */
+.chat-side .side-add-agent {
+  gap: 8px;
+}
+.side-add-av {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border-radius: 50%;
+  border: 1px dashed currentColor;
+  font-size: 14px;
+  line-height: 1;
+  opacity: 0.8;
+}
+.side-add-agent:hover .side-add-av {
+  border-style: solid;
+  opacity: 1;
 }
 .org-card .org-card-lead {
   color: var(--accent);
@@ -6242,75 +6536,9 @@ dialog.ask input {
   container-type: inline-size;
 }
 .org-box {
-  overflow-x: auto;
   margin: 0;
   border: 0;
   background: var(--surface-2);
-}
-.org-box .org-tree,
-.org-box .org-tree ul {
-  display: flex;
-  justify-content: center;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.org-box .org-tree {
-  width: max-content;
-  min-width: 100%;
-}
-.org-box .org-tree ul {
-  position: relative;
-  padding-top: 22px;
-}
-.org-box .org-tree li {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 22px 8px 0;
-}
-.org-box .org-tree > li {
-  padding-top: 0;
-}
-/* Connectors: a bar across siblings with a line down to each card, and one line down from the parent. */
-.org-box .org-tree ul > li::before,
-.org-box .org-tree ul > li::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: auto;
-  right: 50%;
-  width: 50%;
-  height: 22px;
-  border-top: 2px solid var(--border-strong);
-}
-.org-box .org-tree ul > li::after {
-  right: auto;
-  left: 50%;
-  border-left: 2px solid var(--border-strong);
-}
-.org-box .org-tree ul > li:only-child {
-  padding-top: 0;
-}
-.org-box .org-tree ul > li:only-child::before,
-.org-box .org-tree ul > li:only-child::after {
-  display: none;
-}
-.org-box .org-tree ul > li:first-child::before,
-.org-box .org-tree ul > li:last-child::after {
-  border: 0;
-}
-.org-box .org-tree ul > li:last-child::before {
-  border-right: 2px solid var(--border-strong);
-}
-.org-box .org-tree ul::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 50%;
-  height: 22px;
-  border-left: 2px solid var(--border-strong);
 }
 @container (max-width: 540px) {
   :is(.org-section, .workspace-folders) .pg-sec-head {
@@ -6333,26 +6561,6 @@ dialog.ask input {
   .workspace-folders .folder-add > .grow {
     flex-basis: 100%;
     min-width: 0;
-  }
-  .org-box .org-tree {
-    width: 100%;
-  }
-  .org-box .org-tree ul {
-    width: 100%;
-    flex-direction: column;
-    gap: 8px;
-    padding: 8px 0 0 12px;
-    border-inline-start: 1px solid var(--border-strong);
-  }
-  .org-box .org-tree li {
-    width: 100%;
-    align-items: flex-start;
-    padding: 0;
-  }
-  .org-box .org-tree ul::before,
-  .org-box .org-tree ul > li::before,
-  .org-box .org-tree ul > li::after {
-    content: none;
   }
 }
 
@@ -9199,7 +9407,7 @@ a.chat-path:hover .chat-path-name {
   display: none;
 }
 
-@media (max-width: 1024px) {
+@media (max-width: 1024px) and (orientation: portrait), (max-width: 900px) {
   .meet-bar {
     grid-template-columns: auto auto;
     justify-content: center;
@@ -9397,7 +9605,7 @@ a.chat-path:hover .chat-path-name {
 .meet-pop-mobile-share {
   display: none;
 }
-@media (max-width: 1024px) {
+@media (max-width: 1024px) and (orientation: portrait), (max-width: 900px) {
   .meet-pop-mobile {
     display: inline-flex;
   }
@@ -9673,7 +9881,7 @@ a.chat-path:hover .chat-path-name {
   align-content: center;
 }
 .gallery.call-focus.has-focus-pages {
-  --focus-pager-track: 44px;
+  --focus-pager-track: 34px;
   --focus-pager-space: calc(var(--focus-pager-track) + var(--focus-gap));
 }
 .gallery.call-focus.n1 {
@@ -9695,10 +9903,14 @@ a.chat-path:hover .chat-path-name {
   place-items: center;
 }
 .focus-page-nav {
-  display: flex;
+  /* One quiet pill under the tiles: round arrows either side of the dots or the page count. */
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.07);
   color: var(--muted);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
@@ -9707,9 +9919,27 @@ a.chat-path:hover .chat-path-name {
 .focus-page-nav .btn {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
   padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ui-white);
+}
+.focus-page-nav .btn:hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.14);
+}
+.focus-page-nav .btn:disabled {
+  opacity: 0.3;
+}
+.focus-page-nav .btn svg {
+  width: 14px;
+  height: 14px;
+}
+.focus-page-nav > [role='status']:not(.grid-dots) {
+  padding: 0 6px;
 }
 .focus-page-next svg {
   rotate: 180deg;
@@ -9751,6 +9981,12 @@ a.chat-path:hover .chat-path-name {
 .gallery.call-focus .tile:not(.spotlight) .call-thought {
   display: none;
 }
+/* The phone's strip under the speaker is too narrow for warning chips beside the name; tapping it shows them. */
+@media (max-width: 640px) {
+  .gallery.call-focus .tile:not(.spotlight) :is(.hud-pass, .hud-warn) {
+    display: none;
+  }
+}
 .gallery.call-focus .tile:not(.spotlight) .tile-state {
   font-size: 11px;
   padding: 2px 8px;
@@ -9766,7 +10002,8 @@ a.chat-path:hover .chat-path-name {
 }
 .focus-side:not(.n1) .tile.spotlight {
   grid-area: 1 / 1 / -1 / 2;
-  align-self: start;
+  /* Centred against the column beside it (tiles and pager), not hung from the top. */
+  align-self: center;
   width: 100%;
   height: min(100%, var(--focus-main-width) * 3 / 4);
 }
@@ -9775,7 +10012,15 @@ a.chat-path:hover .chat-path-name {
   aspect-ratio: auto;
 }
 .focus-side.focus-odd-row .tile:not(.spotlight):nth-last-child(1 of .tile:not([hidden])) {
+  /* The odd one out stays one column wide, centred under the pair above. */
   grid-column: 2 / -1;
+  justify-self: center;
+  width: calc((100% - var(--focus-gap)) / 2);
+}
+@media (max-height: 520px) {
+  .gallery.call-focus .tile:not(.spotlight) .tile-state {
+    display: none;
+  }
 }
 .focus-side .focus-carousel {
   grid-column-start: 2;
@@ -9828,26 +10073,43 @@ a.chat-path:hover .chat-path-name {
   }
 }
 
+/* The 3D avatar is loading: its still (or the 2D avatar) shows dimmed under a slow skeleton sheen, and
+   the live character fades in over it once ready (CharacterTile). */
 .tile-avatar-loading {
   position: absolute;
   z-index: 1;
-  inset: 50% auto auto 50%;
-  translate: -50% -50%;
-  width: 28px;
-  height: 28px;
-  border: 3px solid rgb(255 255 255 / 0.4);
-  border-top-color: white;
-  border-right-color: white;
-  border-radius: 50%;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.tile-avatar-loading::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 0.16) 50%, transparent 70%);
+  translate: -100% 0;
+}
+.tile-character-poster {
+  opacity: 0.75;
+  filter: saturate(0.7);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .meeting .tile-avatar-loading {
-    animation: tile-avatar-spin 700ms linear infinite;
+  .meeting .tile-avatar-loading::after {
+    animation: tile-avatar-sheen 1.6s ease-in-out infinite;
+  }
+  .meeting canvas.tile-character:not([hidden]) {
+    animation: tile-avatar-in 400ms ease-out;
   }
 }
-@keyframes tile-avatar-spin {
+@keyframes tile-avatar-sheen {
   to {
-    rotate: 1turn;
+    translate: 100% 0;
+  }
+}
+@keyframes tile-avatar-in {
+  from {
+    opacity: 0;
   }
 }
 
@@ -9881,6 +10143,52 @@ a.chat-path:hover .chat-path-name {
     width: calc((100% - 8px) / 2);
   }
 }
+/* Speaker grid (desktop): meeting.js picks the column count and 16:9 tile width that fill the room
+   (galleryLayout), so short screens (laptops, 1080p monitors with browser chrome) get smaller or single-row
+   tiles instead of stretched letterboxes. Flex-wrap centres a short last row. Phones keep the full-bleed grid. */
+@media (min-width: 769px) {
+  .gallery.fit:not(.small, .call-focus) {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-content: center;
+    grid-template: none;
+    box-sizing: border-box;
+    max-width: none;
+    /* Side padding (not max-width, which would feed back into the measured width) keeps rows at --fit-cols. */
+    padding-inline: max(
+      0px,
+      (100% - var(--fit-cols, 2) * var(--tile-w, 320px) - (var(--fit-cols, 2) - 1) * var(--gallery-gap)) / 2 - 1px
+    );
+  }
+  .gallery.fit:not(.small, .call-focus) .tile,
+  .gallery.fit.n1:not(.small, .call-focus) .tile,
+  .gallery.fit.n3:not(.small, .call-focus) .tile:last-child,
+  .gallery.fit.n5:not(.small, .call-focus) .tile:is(:last-child, :nth-child(4)) {
+    flex: 0 0 var(--tile-w, 320px);
+    width: var(--tile-w, 320px);
+    height: auto;
+    max-width: 100%;
+    aspect-ratio: 16 / 9;
+    grid-column: auto;
+  }
+}
+/* Short desktop screens: trim the chrome around the grid so the tiles get the height. */
+@media (min-width: 769px) and (max-height: 820px) {
+  .gallery.fit:not(.small, .call-focus) {
+    --gallery-gap: 10px;
+  }
+  .gallery.fit:not(.small, .call-focus) .tile {
+    padding: 28px 10px 40px;
+  }
+  .meeting .meet-note {
+    padding-block: 4px 0;
+  }
+  .meeting .meet-bar {
+    padding-block: 6px 8px;
+  }
+}
+
 .tile.is-human.speaking {
   border-color: var(--ok);
   box-shadow:
@@ -10904,6 +11212,40 @@ body.msg-compact .msg-text > :first-child {
   .hud-tr {
     max-width: 58%;
   }
+  /* Small tiles (phones, crowded grids; the grid pages before they get smaller) keep every badge, a size
+     down: model, step timer and test result stay, and approval becomes an icon. */
+  .hud-chip {
+    height: 16px;
+    padding: 0 4px;
+    font-size: 8.5px;
+  }
+  .hud-agent > .hud-model {
+    padding: 0 5px 0 3px;
+  }
+  .hud-logo {
+    font-size: 7.5px;
+  }
+  .hud-test-mark {
+    margin-inline-end: 2px;
+    font-weight: 800;
+  }
+  .tile-state.st-needs {
+    display: inline-grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    font-size: 0;
+  }
+  .tile-state.st-needs::before {
+    content: '!';
+    font-size: 13px;
+    font-weight: 800;
+  }
+}
+.hud-test-mark {
+  margin-inline-end: 4px;
+  font-style: normal;
 }
 .mod-star {
   display: inline-grid;
@@ -10916,31 +11258,60 @@ body.msg-compact .msg-text > :first-child {
   background: var(--ui-amber);
   color: var(--ui-on-amber);
 }
-/* The caption lives in the name bar: one line between the name and the state, cut with an ellipsis. */
-.tile-bar .call-bubble,
-.tile:has(.tile-activity).speaking .tile-bar .call-bubble {
-  position: static;
-  inset: auto;
-  margin: 0;
-  flex: 0 1 auto;
-  min-width: 0;
-  width: auto;
-  max-width: none;
-  height: 27px;
-  line-height: 27px;
-  padding: 0 10px;
-  border-radius: 5px;
-  font-size: 12.5px;
-  box-shadow: 0 2px 8px rgb(0 0 0 / 0.2);
+/* The caption lives in the name bar (TileCaption): its box fills the whole gap between the name and the
+   host, and the chip inside sits centred in that gap, on the name's own row (same height, centred). */
+.tile-bar:has(.call-bubble) > .spacer {
+  display: none;
 }
 .tile-bar:has(.call-bubble) :is(.name, .badge) {
   flex: none;
   max-width: 40%;
 }
-/* A phone-sized tile has no room for the caption; the subtitle under the gallery shows it whole. */
-@container (max-width: 300px) {
-  .tile-bar .call-bubble {
-    display: none;
+.tile-bar .call-bubble,
+.tile:has(.tile-activity).speaking .tile-bar .call-bubble {
+  position: static;
+  inset: auto;
+  display: flex;
+  justify-content: center;
+  flex: 1 1 0;
+  align-self: center;
+  min-width: 0;
+  width: auto;
+  max-width: none;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.tile-bar .call-bubble > span {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0 8px;
+  border-radius: 5px;
+  background: var(--surface);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.2);
+  color: var(--text);
+  font-size: 11px;
+  line-height: 21px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tile-bar .call-words > span {
+  font-weight: 600;
+  animation: capWordIn 0.22s ease-out;
+}
+@keyframes capWordIn {
+  from {
+    opacity: 0;
+    transform: translateY(60%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tile-bar .call-words > span {
+    animation: none;
   }
 }
 
@@ -11568,7 +11939,7 @@ body.msg-compact .msg-text > :first-child {
   width: 80px;
   height: 8px;
 }
-@media (max-width: 1024px) {
+@media (max-width: 1024px) and (orientation: portrait), (max-width: 900px) {
   .meeting .meet-pop-mobile-react {
     display: flex;
     gap: 2px;
@@ -12224,8 +12595,55 @@ body.msg-compact .msg-text > :first-child {
 }
 .live-actions {
   display: flex;
+  align-items: center;
   gap: 8px;
   margin-top: 10px;
+}
+.live-actions .btn {
+  margin-left: auto;
+}
+/* Finished card: one row of stat chips, then the team and Preview. */
+.live-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.live-stat {
+  padding: 3px 9px;
+  border-radius: 4px;
+  background: var(--ui-hover);
+  color: var(--ui-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.live-stat strong {
+  color: var(--ui-text);
+  font-weight: 600;
+}
+.live-team {
+  display: flex;
+  align-items: center;
+}
+.live-team-av {
+  padding: 0;
+  border: 2px solid var(--ui-surface);
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+.live-team-av + .live-team-av {
+  margin-left: -6px;
+}
+.live-team-av .av {
+  display: block;
+  border-radius: 50%;
+}
+.live-team .meta {
+  margin-left: 4px;
+}
+.live-card .live-badge {
+  background: none;
 }
 
 /* Live Room uses the meeting canvas and a thread drawer inside the workspace. */
@@ -12654,6 +13072,8 @@ body.msg-compact .msg-text > :first-child {
     padding-block: var(--ui-space-2);
   }
   .chat-thread.is-live .gallery.fit:not(.small, .call-focus) {
+    display: grid;
+    max-width: none;
     grid-template: minmax(0, 1fr) / none;
     grid-auto-flow: column;
     grid-auto-columns: minmax(108px, 1fr);
@@ -12663,6 +13083,8 @@ body.msg-compact .msg-text > :first-child {
   .chat-thread.is-live .gallery.fit:not(.small, .call-focus) .tile {
     grid-column: auto;
     width: 100%;
+    height: 100%;
+    aspect-ratio: auto;
   }
   .chat-thread.is-live .live-thread-panel > .chat-head {
     min-height: 44px;
@@ -12929,4 +13351,704 @@ body.msg-compact .msg-text > :first-child {
 .discuss-form :is(input, select):focus-visible {
   outline: 2px solid var(--ui-cobalt);
   outline-offset: -1px;
+}
+
+/* #tasks: a hand-off's live card under the sender's chat line, and its brief in a sheet. */
+.task-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 6px;
+  padding: 8px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-surface-2);
+  font-size: 13px;
+}
+.task-card.bare {
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.task-card.bare .task-card-brief {
+  margin-inline-start: 0;
+}
+.task-card-title {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.task-card-brief {
+  margin-inline-start: auto;
+}
+.task-card-why {
+  flex-basis: 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+dialog.task-brief {
+  width: min(760px, 94vw);
+}
+.task-brief-sec h3 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ui-text-2);
+}
+.task-brief-list {
+  margin: 0;
+  padding-inline-start: 18px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+/* Meeting held sideways on a phone: too short for the tiles, so it asks to be held upright
+   (meeting.js / live-meeting.js also lock portrait where the browser allows). */
+.meet-rotate {
+  display: none;
+}
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 950px) {
+  .meeting > .meet-rotate {
+    position: fixed;
+    inset: 0;
+    z-index: 1250;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 8px;
+    padding: 24px;
+    background: var(--ui-chrome);
+    color: var(--ui-white);
+    text-align: center;
+  }
+}
+
+/* Grid pages (meeting-logic.js gridPageSize): tiles stop at a minimum height; the rest wait on further
+   pages, reached by a sideways swipe or the arrows. The pager sits in the gallery's bottom padding. */
+.gallery.fit.grid-paged:not(.small, .call-focus) {
+  position: relative;
+  box-sizing: border-box;
+  padding-bottom: 38px; /* GRID_PAGER_H: the 34px pill and a 4px gap above it */
+}
+.grid-pager {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  justify-content: center;
+  list-style: none;
+}
+.grid-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+}
+.grid-dots i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.35);
+}
+.grid-dots i.on {
+  background: var(--ui-white);
+}
+
+/* Meeting toolbar, grouped as Google Meet does: the view on the left (Layout and avatars, named, as
+   Zoom's View), what you do to the room in the middle (round controls, then End in red), the side panels
+   on the right (plain icons, lit when open), and the emergency stop last, set apart. Every control says
+   what it is under its icon, as Zoom does; the circle carries the state, the button itself stays clear. */
+.meeting .meet-bar :is(.meet-bar-mid, .meet-bar-end) .mbtn {
+  display: grid;
+  grid-auto-flow: column;
+  justify-items: center;
+  align-content: start;
+  row-gap: 4px;
+  min-width: 52px;
+  border-radius: 0;
+  background: none;
+  color: rgb(var(--calls-btn) / 0.9);
+  list-style: none;
+}
+.meeting .meet-bar :is(.meet-bar-mid, .meet-bar-end) .mbtn::-webkit-details-marker {
+  display: none;
+}
+.meeting .meet-bar :is(.meet-bar-mid, .meet-bar-end) .mbtn .mbtn-ic {
+  border-radius: 50%;
+  background: rgb(var(--calls-btn) / 0.12);
+}
+.meeting .meet-bar .meet-bar-end .mbtn .mbtn-ic {
+  background: none;
+}
+.meeting .meet-bar :is(.meet-bar-mid, .meet-bar-end) .mbtn:hover:not(:disabled),
+.meeting .meet-bar :is(.meet-bar-mid, .meet-bar-end) .mpop[open] > .mbtn {
+  background: none;
+  color: var(--ui-white);
+}
+.meeting .meet-bar :is(.meet-bar-mid, .meet-bar-end) .mbtn:hover:not(:disabled) .mbtn-ic,
+.meeting .meet-bar :is(.meet-bar-mid, .meet-bar-end) .mpop[open] > .mbtn .mbtn-ic {
+  background: rgb(var(--calls-btn) / 0.22);
+}
+.meeting .meet-bar :is(.meet-bar-mid, .meet-bar-end) .mbtn:is(.on, .go) {
+  background: none;
+  color: var(--ui-online);
+}
+.meeting .meet-bar .meet-bar-mid .mbtn:is(.on, .go) .mbtn-ic {
+  background: rgb(61 184 135 / 0.2);
+}
+.meeting .meet-bar .meet-bar-end .mbtn.on {
+  color: var(--ui-white);
+}
+.meeting .meet-bar .meet-bar-end .mbtn.on .mbtn-ic {
+  background: rgb(var(--calls-btn) / 0.18);
+}
+/* The label: under the icon, never a tooltip, so a first-time user reads what each one does. */
+.meeting .meet-bar :is(.meet-bar-mid, .meet-bar-end) .mbtn .mbtn-l {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  position: static;
+  opacity: 1;
+  padding: 0;
+  transform: none;
+  background: none;
+  color: rgb(var(--calls-btn) / 0.72);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 14px;
+}
+.meeting .meet-bar :is(.meet-bar-mid, .meet-bar-end) .mbtn:is(:hover, .on, .armed) .mbtn-l {
+  color: inherit;
+}
+/* People: the count sits in the circle's pill. */
+.meeting .meet-bar .mbtn:has(.mbtn-n) .mbtn-ic {
+  border-radius: 22px 0 0 22px;
+}
+.meeting .meet-bar .mbtn-n {
+  display: grid;
+  place-items: center;
+  height: 44px;
+  margin: 0;
+  padding-inline-end: 12px;
+  border-radius: 0 22px 22px 0;
+}
+.meeting .meet-bar .mbtn:hover:not(:disabled) .mbtn-n,
+.meeting .meet-bar .mbtn.on .mbtn-n {
+  background: rgb(var(--calls-btn) / 0.18);
+}
+/* End: the one red control. */
+.meeting .meet-bar .meet-bar-mid .mbtn.end {
+  margin-inline-start: 8px;
+  background: none;
+  color: var(--ui-error-on-dark);
+}
+.meeting .meet-bar .meet-bar-mid .mbtn.end .mbtn-ic {
+  width: 64px;
+  border-radius: var(--ui-radius-pill);
+  background: var(--ui-error);
+  color: var(--ui-white);
+}
+.meeting .meet-bar .meet-bar-mid .mbtn.end:hover:not(:disabled) .mbtn-ic {
+  background: var(--ui-error-strong);
+}
+.meeting .meet-bar .meet-bar-end .mbtn.warn {
+  background: none;
+  color: var(--ui-error-on-dark);
+}
+.meeting .meet-bar .meet-bar-end .mbtn.warn .mbtn-ic {
+  box-shadow: inset 0 0 0 1px rgb(var(--calls-btn) / 0.22);
+}
+.meeting .meet-bar .meet-bar-end .mbtn.warn.armed .mbtn-ic {
+  background: var(--ui-error);
+  color: var(--ui-white);
+}
+.meet-bar-rule {
+  align-self: start;
+  width: 1px;
+  height: 28px;
+  margin: 8px 4px 0;
+  background: rgb(var(--calls-btn) / 0.18);
+}
+.meet-bar-rule:last-child {
+  display: none;
+}
+.meeting .meet-bar :is(.meet-bar-start, .meet-bar-mid, .meet-bar-end) {
+  align-items: start;
+}
+/* Short windows keep the room: the labels go back to tooltips. */
+@media (max-height: 560px) and (min-width: 641px) {
+  .meeting .meet-bar :is(.meet-bar-mid, .meet-bar-end) .mbtn .mbtn-l {
+    position: absolute;
+    opacity: 0;
+  }
+}
+
+/* View: an icon with the current layout's name and a caret, opening Layout and Avatars switches. */
+.meeting .meet-bar .meet-view-btn {
+  padding-inline-end: 14px;
+  border-radius: var(--ui-radius-pill);
+  background: none;
+  box-shadow: inset 0 0 0 1px rgb(var(--calls-btn) / 0.18);
+  color: rgb(var(--calls-btn) / 0.9);
+  list-style: none;
+}
+.meeting .meet-bar .meet-view-btn::-webkit-details-marker {
+  display: none;
+}
+.meeting .meet-bar .meet-view-btn .mbtn-ic {
+  width: 38px;
+}
+.meet-view-name {
+  font-size: 14px;
+  font-weight: 600;
+}
+.meet-view-name::after {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-inline-start: 8px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  rotate: 45deg;
+  translate: 0 -3px;
+}
+.mpop-menu.meet-view-menu {
+  left: 0;
+  min-width: 240px;
+  transform: none;
+  display: grid;
+  gap: 8px;
+}
+.meet-view-h {
+  color: var(--ui-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.meet-seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 3px;
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-hover);
+}
+.meet-seg button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: none;
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.meet-seg button[aria-pressed='true'] {
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow-card);
+  font-weight: 600;
+}
+.meet-view-key {
+  color: var(--ui-muted);
+  font-size: 12px;
+}
+@media (max-width: 1024px) and (orientation: portrait), (max-width: 900px) {
+  .meet-view {
+    display: none;
+  }
+}
+.mpop-menu.meet-view-menu {
+  min-width: 280px;
+  padding: 12px 14px;
+  white-space: nowrap;
+}
+.meeting .meet-bar .mpop[open] > .mbtn .mbtn-l {
+  opacity: 0;
+}
+@media (max-width: 1024px) and (orientation: portrait), (max-width: 900px) {
+  .meet-bar-rule {
+    display: none;
+  }
+}
+/* Tablets and phones: no View chip (Layout lives in More), so the room controls and the panels sit as
+   one centred row; replay controls, when shown, wrap onto their own line above. */
+@media (max-width: 1024px) and (orientation: portrait), (max-width: 900px) {
+  .meeting .meet-bar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    column-gap: 14px;
+  }
+  .meeting .meet-bar-start:not(:has(> :not(.meet-view))) {
+    display: none;
+  }
+}
+@media (max-width: 400px) {
+  .meeting .meet-bar {
+    column-gap: 6px;
+    padding-inline: 8px;
+  }
+}
+
+/* More carries Share and Reactions on every screen now that the bar does not. */
+.meet-pop-mobile-share {
+  display: flex;
+}
+.meet-pop-mobile-react {
+  display: grid;
+}
+/* Safety Net and the account menu always sit in the top right corner, phones and tablets included. */
+.g-right {
+  margin-inline-start: auto;
+}
+/* The View menu is a small panel, not a list of rows: it keeps its own inset. */
+.meeting .meet-bar .mpop-menu.meet-view-menu {
+  gap: 6px;
+  min-width: 280px;
+  padding: 14px 16px 12px;
+}
+.meeting .meet-bar .meet-view-menu .meet-view-h:not(:first-child) {
+  margin-top: 8px;
+}
+.meeting .meet-bar .meet-view-menu .meet-view-key {
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--ui-border);
+}
+/* More, top to bottom: a quick row of reactions, then what to put on stage, then the menu rows. */
+.meeting .meet-controls-pop .meet-react-grid.meet-pop-mobile-react {
+  order: -1;
+  display: flex;
+  justify-content: space-between;
+  gap: 2px;
+  padding: 0 10px 8px;
+  border-bottom: 1px solid rgb(63 67 80 / 0.12);
+}
+.meeting .meet-controls-pop .meet-pop-mobile-react .meet-react-btn {
+  width: 34px;
+  height: 34px;
+  font-size: 19px;
+}
+.meeting .meet-controls-pop .meet-pop-mobile-share {
+  padding: 8px 16px 0;
+}
+/* Tablets and phones: the labelled buttons above must still leave out what lives in More there. */
+@media (max-width: 1024px) and (orientation: portrait), (max-width: 900px) {
+  .meeting .meet-bar .mbtn.mbtn-desk-only {
+    display: none;
+  }
+}
+/* Phones: one row of seven (Pause, Sound, Captions, More, End, People, Chat), the Log and Stop are in More. */
+@media (max-width: 640px) {
+  .meeting:not(.replaying) .meet-bar .mbtn.meet-log-control {
+    display: none;
+  }
+  .meeting .meet-bar {
+    column-gap: 4px;
+    padding-inline: 6px;
+  }
+  .meeting .meet-bar :is(.meet-bar-mid, .meet-bar-end) {
+    gap: 2px;
+  }
+  .meeting .meet-bar :is(.meet-bar-mid, .meet-bar-end) .mbtn {
+    min-width: 46px;
+  }
+  .meeting .meet-bar .meet-bar-mid .mbtn.end {
+    margin-inline: 2px;
+  }
+  .meeting .meet-bar .meet-bar-mid .mbtn.end .mbtn-ic {
+    width: 52px;
+  }
+  .meeting .meet-bar .mbtn-n {
+    padding-inline-end: 8px;
+  }
+}
+@media (max-width: 380px) {
+  .meeting .meet-bar :is(.meet-bar-mid, .meet-bar-end) .mbtn {
+    min-width: 40px;
+  }
+  .meeting .meet-bar :is(.meet-bar-mid, .meet-bar-end) .mbtn .mbtn-ic {
+    width: 40px;
+    height: 40px;
+  }
+  .meeting .meet-bar .meet-bar-mid .mbtn.end .mbtn-ic {
+    width: 48px;
+  }
+  .meeting .meet-bar .mbtn-n {
+    display: none;
+  }
+  .meeting .meet-bar .mbtn:has(.mbtn-n) .mbtn-ic {
+    border-radius: 50%;
+  }
+  .meeting .meet-bar :is(.meet-bar-mid, .meet-bar-end) .mbtn .mbtn-l {
+    font-size: 10.5px;
+  }
+}
+/* Meeting dialogs (shortcuts, settings) open in the middle of the screen. */
+.meeting dialog.dialog:modal {
+  margin: auto;
+}
+/* A two-tile page of a bigger room (gridPageSize) sits side by side on a phone, not stacked. */
+@media (max-width: 768px) {
+  .gallery.fit.grid-paged.n2:not(.small, .call-focus) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr);
+  }
+}
+/* Menus that open from the bar (More, View) lie over the caption and the tiles. */
+.meeting .meet-bar {
+  position: relative;
+  z-index: 30;
+}
+
+/* Captions on: one fixed slot under the tiles holds the line, empty or not, so the tiles never move when
+   someone starts or stops talking; the bubbles inside the tiles give way to it. Off: the bubbles speak. */
+.meeting .call-subtitle[hidden] {
+  display: none;
+}
+.meeting.captions-on .call-subtitle:not([hidden]) {
+  display: block;
+  visibility: hidden;
+  position: static;
+  align-self: center;
+  flex: none;
+  box-sizing: border-box;
+  width: min(680px, 100%);
+  height: calc(2 * 1.45em + 16px);
+  min-height: 0;
+  max-height: none;
+  overflow: auto;
+  margin-top: 6px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgb(var(--calls-btn) / 0.08);
+  box-shadow: none;
+  color: var(--ui-white);
+  font-size: 13.5px;
+  line-height: 1.45;
+  text-align: center;
+}
+.meeting.captions-on .call-subtitle.has-text {
+  visibility: visible;
+}
+.meeting.captions-on .call-bubble[aria-hidden='true'] {
+  display: none;
+}
+@media (max-width: 768px), (hover: none) and (orientation: portrait) {
+  .meeting.captions-on .call-subtitle:not([hidden]) {
+    height: 4.9em;
+  }
+}
+
+/* Captions: one "now speaking" card, avatar, name and role, then two lines of what is said. It keeps one
+   fixed height, empty or not, so nothing above or below it moves. */
+:is(.call-subtitle, .live-meeting-caption) :is(.cap-av, .cap-role) {
+  display: none;
+}
+.meeting.captions-on .call-subtitle:not([hidden]),
+.chat-thread.is-live .meeting.captions-on .live-meeting-caption:not([hidden]) {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  column-gap: 8px;
+  row-gap: 0;
+  align-content: start;
+  width: min(680px, 100%);
+  /* 6 + 16 (name) + 2 x 18 (two lines) + 6: exactly two lines, never a cut third. */
+  height: 64px;
+  margin-top: 4px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgb(var(--calls-btn) / 0.1);
+  text-align: start;
+  overflow: hidden;
+}
+:is(.call-subtitle, .live-meeting-caption) .cap-av {
+  display: block;
+  grid-row: 1 / 3;
+  width: 28px;
+  height: 28px;
+  margin-top: 2px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+:is(.call-subtitle, .live-meeting-caption) .cap-who {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-size: 11.5px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+:is(.call-subtitle, .live-meeting-caption) .cap-who strong {
+  flex: none;
+  margin: 0;
+  color: var(--brand);
+}
+:is(.call-subtitle, .live-meeting-caption) .cap-role {
+  display: inline;
+  overflow: hidden;
+  color: var(--ui-muted);
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+:is(.call-subtitle, .live-meeting-caption) .cap-line {
+  grid-column: 2;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 18px;
+}
+@media (max-width: 768px), (hover: none) and (orientation: portrait) {
+  .meeting.captions-on .call-subtitle:not([hidden]),
+  .chat-thread.is-live .live-meeting-caption:not([hidden]) {
+    width: 100%;
+  }
+}
+/* Captions on hide the tile's caption, so the name gets its whole width back. */
+.meeting.captions-on .tile-bar:has(.call-bubble[aria-hidden='true']) :is(.tile-who, .name, .badge) {
+  flex: 0 1 auto;
+  max-width: none;
+}
+
+/* Tight room: the tiles take every pixel the header and toolbar leave; the pager, the caption card and
+   the toolbar sit close under them with small, even gaps. */
+.meeting .meet-main {
+  gap: 6px;
+  padding-bottom: 6px;
+}
+.meeting.captions-on .call-subtitle:not([hidden]) {
+  margin-top: 0;
+}
+.gallery.call-focus {
+  --focus-gap: 8px;
+}
+/* The name bar hugs the tile's bottom corners as the badges hug the top ones: 8px from the outer edge,
+   which is 6px inside the tile's 2px border. */
+.meeting .gallery .tile .tile-bar {
+  left: 6px;
+  right: 6px;
+  bottom: 6px;
+  padding: 0;
+}
+/* Phones in speaker view: the spotlight is not held to 16:9; it fills the height the strip leaves. */
+@media (max-width: 640px) {
+  .gallery.call-focus:not(.n1) {
+    grid-template-rows: minmax(0, 1fr) var(--focus-strip) var(--focus-pager-track,);
+  }
+  .gallery.call-focus .tile.spotlight {
+    width: 100%;
+    aspect-ratio: auto;
+  }
+}
+
+/* Tile text at the badges' scale: the name one step above the 11px chips, the caption at the chips' own
+   11px, so more of the line fits in the bar. */
+.meeting .gallery .tile .tile-bar .name {
+  /* One height with the caption chip (21px), star or not, so the two sit on one row. */
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 21px;
+  min-height: 0;
+  padding: 0 8px;
+  font-size: 12.5px;
+  line-height: 1;
+}
+.meeting .gallery .tile .tile-bar .name .mod-star {
+  width: 15px;
+  height: 15px;
+  margin-inline-end: 5px;
+}
+@container (max-width: 300px) {
+  .meeting .gallery .tile .tile-bar .name {
+    height: 18px;
+    padding: 0 6px;
+    font-size: 11px;
+  }
+  .meeting .gallery .tile .tile-bar .name .mod-star {
+    width: 13px;
+    height: 13px;
+  }
+  .meeting .gallery .tile .tile-bar .call-bubble > span {
+    padding: 0 6px;
+    font-size: 9.5px;
+    line-height: 18px;
+  }
+  /* No room for the role chip: the name opens it in a popover instead. */
+  .tile .hud-role {
+    display: none;
+  }
+}
+/* The role, short, in the top-left corner. */
+.hud-role {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  background: rgb(0 0 0 / 0.55);
+  font-weight: 500;
+  line-height: 21px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.meeting .tile .tile-who {
+  position: relative;
+}
+.tile-role-pop {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 5;
+  display: grid;
+  gap: 4px;
+  width: max-content;
+  max-width: min(260px, 100cqw - 16px); /* the tile clips: stay inside it */
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--ui-chrome);
+  box-shadow: var(--ui-shadow-card);
+  color: var(--ui-white);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: normal;
+}
+.tile-role-pop > span {
+  color: rgb(var(--calls-btn) / 0.75);
+}
+.tile-role-pop .btn {
+  justify-self: start;
+  min-height: 0;
+  padding: 3px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: rgb(var(--calls-btn) / 0.16);
+  color: var(--ui-white);
+  font-size: 12px;
+}
+/* The state pill over the name and the test result over the host float above the bar's row, so the row
+   is only name, caption, host and the caption centres between exactly those two. */
+.meeting .gallery .tile .tile-bar:has(.call-bubble) .tile-who > .tile-state {
+  position: absolute;
+  bottom: calc(100% + 3px);
+  left: 0;
+}
+.meeting .gallery .tile .tile-bar:has(.call-bubble) .tile-net {
+  position: relative;
+}
+.meeting .gallery .tile .tile-bar:has(.call-bubble) .tile-net > :not(.net-row) {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  right: 0;
+  white-space: nowrap;
 }

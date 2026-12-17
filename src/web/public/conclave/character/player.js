@@ -368,7 +368,8 @@ export async function create(
     const resize = () => {
       const { clientWidth, clientHeight } = cameraFrame;
       if (!clientWidth || !clientHeight) return;
-      const height = Math.max(1, Math.min(S, Math.round(clientHeight * devicePixelRatio)));
+      // Sprites are drawn at 1 CSS pixel per pixel: on a 2x screen that is a quarter of the work.
+      const height = Math.max(1, Math.min(S, Math.round(clientHeight)));
       const width = Math.max(
         1,
         Math.round(height * Math.min(clientWidth / clientHeight, projectedWidth(layers[1]) / S))

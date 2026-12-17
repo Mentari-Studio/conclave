@@ -78,14 +78,14 @@ beforeEach(async () => {
 });
 
 describe('chat store', () => {
-  it('has #general, #tasks and one DM per agent; refuses others', async () => {
-    expect(ws.channels.map((c) => c.id)).toEqual(['general', 'tasks']);
+  it('has #general, #agent-chat and one DM per agent; refuses others', async () => {
+    expect(ws.channels.map((c) => c.id)).toEqual(['general', 'agent-chat']);
     await appendMessage(ws, { channel: 'dm-coder', author: human, text: 'hi' });
     await expect(appendMessage(ws, { channel: 'random', author: human, text: 'x' })).rejects.toThrow(/No channel/);
     await expect(appendMessage(ws, { channel: 'dm-ghost', author: human, text: 'x' })).rejects.toThrow(/No channel/);
     await expect(appendMessage(ws, { channel: '../x', author: human, text: 'x' })).rejects.toThrow();
     await expect(appendMessage(ws, { channel: 'general', author: human, text: '  ' })).rejects.toThrow(/Empty/);
-    await expect(updateWorkspace(ws.id, { channels: [{ id: 'general', topic: '' }] })).rejects.toThrow(/#tasks/);
+    await expect(updateWorkspace(ws.id, { channels: [{ id: 'general', topic: '' }] })).rejects.toThrow(/#agent-chat/);
     await expect(updateWorkspace(ws.id, { channels: [{ id: 'dm-x', topic: '' }] })).rejects.toThrow();
   });
 
@@ -98,9 +98,9 @@ describe('chat store', () => {
     expect(messages).toHaveLength(1);
     expect(messages[0].replies).toEqual({ count: 2, lastTs: 3000, authors: [mira, human] });
     expect((await readThread(ws.id, 'general', root.id)).map((m) => m.text)).toEqual(['plan?', 'yes', 'ok']);
-    await expect(appendMessage(ws, { channel: 'tasks', thread: root.id, author: human, text: 'x' })).rejects.toThrow(
-      /thread/
-    );
+    await expect(
+      appendMessage(ws, { channel: 'agent-chat', thread: root.id, author: human, text: 'x' })
+    ).rejects.toThrow(/thread/);
   });
 
   it('pages older messages with before + limit', async () => {
@@ -115,7 +115,7 @@ describe('chat store', () => {
 
   it('redacts secrets in agent posts only, and finds the task thread', async () => {
     const key = 'sk-or-v1-' + 'a'.repeat(64);
-    const a = await appendMessage(ws, { channel: 'tasks', author: mira, text: `key ${key}`, taskId: 't-1' });
+    const a = await appendMessage(ws, { channel: 'agent-chat', author: mira, text: `key ${key}`, taskId: 't-1' });
     expect(a.text).not.toContain(key);
     expect((await taskThreadRoot(ws.id, 't-1'))?.id).toBe(a.id);
     expect(await taskThreadRoot(ws.id, 't-2')).toBeUndefined();
@@ -403,7 +403,7 @@ describe('search filters (C7)', () => {
     expect(
       (await searchMessages(ws.id, '', 50, { from: [], in: ['general'], after: t + 3_600_000 })).map((m) => m.text)
     ).toContain('deploy again');
-    expect(await searchMessages(ws.id, 'deploy', 50, { from: [], in: ['tasks'] })).toEqual([]);
+    expect(await searchMessages(ws.id, 'deploy', 50, { from: [], in: ['agent-chat'] })).toEqual([]);
   });
 });
 

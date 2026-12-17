@@ -1870,7 +1870,7 @@ export class WebServer extends EventEmitter {
       rt.deps.refreshThreadUsage = usage.refresh;
       this.closeThreadTokenSession = usage.close;
       // Conclave chat (BRAINSTORM L step 4): agents get messages in their chat session, and
-      // delegation shows up as threads in #tasks.
+      // delegation shows up as threads in #agent-chat.
       const injectJson = async (url: string, payload: unknown) => {
         const res = await this.app.inject({
           method: 'POST',

@@ -24,7 +24,12 @@ import {
   BREATH_MS,
   SETTLE_MS,
   enqueueSpeech,
-  galleryFit,
+  focusSideFit,
+  GRID_PAGER_H,
+  gridPageSize,
+  swipeEnd,
+  swipeStart,
+  galleryLayout,
   stepSpotlight,
   tileState,
   urgencyOrder,
@@ -38,7 +43,14 @@ import {
   TileTests,
   useMeetingActivity,
 } from './meeting-activity.js';
-import { CharacterTile, confetti, useTileVisibility } from './meeting-motion.js';
+import {
+  CharacterTile,
+  confetti,
+  TileCaption,
+  useCaptionsForced,
+  useStickySpeaker,
+  useTileVisibility,
+} from './meeting-motion.js';
 import { SharedScreen, useSharedScreen } from './meeting-screen.js';
 import { createMeetingAudio } from './meeting-audio.js';
 import {
@@ -83,7 +95,8 @@ const SHORTCUTS = [
   ['T', 'Toggle transcript'],
   ['R', 'Toggle recap after the meeting'],
   ['L', 'Toggle agents list'],
-  ['G', 'Switch gallery and focus'],
+  ['G', 'Switch grid and speaker layout'],
+  ['C', 'Captions on or off'],
   ['J / K', 'Spotlight next or previous agent'],
   ['?', 'Show shortcuts'],
 ];
@@ -131,6 +144,7 @@ const ICON = {
   send: 'M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z',
   copy: 'M9 9h11v11H9zM5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1',
   cube: 'M12 2l8.5 5v10L12 22l-8.5-5V7L12 2zM12 22V12M20.5 7L12 12 3.5 7',
+  captions: 'M3 5h18v14H3zM10 10a2 2 0 1 0 0 4m7-4a2 2 0 1 0 0 4',
   avatar2d: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20a8 8 0 0 1 16 0',
 };
 const Icon = ({ d, size = 20 }) =>
@@ -149,6 +163,8 @@ const Icon = ({ d, size = 20 }) =>
   </svg>`;
 
 const AVATAR_MODE_KEY = 'conclave-meeting-avatar-mode';
+// Shared with the Live Room, so captions follow the person between the two.
+const CAPTIONS_KEY = 'conclave-live-meeting-captions';
 
 function initialsSvg(name = 'U') {
   const letters =
@@ -266,6 +282,21 @@ function Tile({
   const avatar2dSrc = isHuman ? ag.avatarUrl || initialsSvg(ag.name) : ag.still ? BASE + ag.still : agentAvatar(ag);
   const [shownThought, setShownThought] = useState(false);
   const [reveal, setReveal] = useState(false);
+  // The role, short (the part before its colon), as a chip in the top-left corner; a tile too small for
+  // the chip shows it in a popover when the name is clicked.
+  const roleShort = ag.role?.split(':')[0].trim();
+  const [rolePop, setRolePop] = useState(false);
+  useEffect(() => {
+    if (!rolePop) return;
+    const close = (e) => !e.target.closest?.('.tile-role-pop, .tile-who .name') && setRolePop(false);
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
+  }, [rolePop]);
+  const openName = (e) => {
+    const chip = e.currentTarget.closest('.tile')?.querySelector('.hud-role');
+    if (roleShort && (!chip || getComputedStyle(chip).display === 'none')) setRolePop((open) => !open);
+    else onDetail(a);
+  };
   useEffect(() => {
     if (replaying || !thought || !visible || leaving) return;
     setShownThought(true);
@@ -351,6 +382,7 @@ function Tile({
       delegated=${delegatedTo}
       stalled=${mood === 'stuck'}
       actions=${tileBtns}
+      role=${roleShort}
     />`}
     ${use3D
       ? html`<${CharacterTile}
@@ -382,9 +414,7 @@ function Tile({
               ? 'idle'
               : mood}
         />`}
-    ${leaving
-      ? html`<span class="call-particles" aria-hidden="true"></span>`
-      : !talking && ag.role && html`<span class="tile-doing">${ag.role}</span>`}
+    ${leaving ? html`<span class="call-particles" aria-hidden="true"></span>` : null}
     ${thought &&
     (shownThought || mood === 'waiting') &&
     visible &&
@@ -402,21 +432,23 @@ function Tile({
         </span>
         ${replaying || isHuman
           ? html`<strong class="name">${moderatorStar}${ag.name}</strong>`
-          : html`<button
-              type="button"
-              class="name"
-              aria-label=${'Activity for ' + ag.name}
-              onClick=${() => onDetail(a)}
-            >
+          : html`<button type="button" class="name" aria-label=${'Activity for ' + ag.name} onClick=${openName}>
               ${moderatorStar}${ag.name}
             </button>`}
+        ${rolePop &&
+        html`<span class="tile-role-pop" role="dialog" aria-label=${ag.name + ' role'}>
+          <strong>${roleShort}</strong>
+          ${ag.role !== roleShort && html`<span>${ag.role.slice(roleShort.length + 1).trim()}</span>`}
+          <button type="button" class="btn small" onClick=${() => (setRolePop(false), onDetail(a))}>Activity</button>
+        </span>`}
       </span>
       ${leaving
-        ? html`<span class="call-bubble">Goodbye</span>`
+        ? html`<span class="call-bubble"><span>Goodbye</span></span>`
         : talking &&
-          html`<span class="call-bubble" aria-hidden="true"
-            >${isHuman ? humanBubble || 'Talking…' : inlineMarkdown(speech.text)}</span
-          >`}
+          html`<${TileCaption}
+            text=${isHuman ? humanBubble || 'Talking…' : speech.text}
+            rich=${isHuman ? humanBubble || 'Talking…' : inlineMarkdown(speech.text)}
+          />`}
       <span class="spacer"></span>
       ${isHuman && ag.isSelf && html`<span class="badge human-badge">You</span>`}
       ${isHuman && !ag.isSelf && html`<span class="badge human-badge">Member</span>`} ${isHuman && tileBtns}
@@ -432,6 +464,14 @@ function Tile({
       </span>`}
     </span>
   </li>`;
+}
+
+/** One caption: who and what. On phones it is the "now speaking" card, so it carries the avatar and role. */
+function CaptionLine({ who, ag, text }) {
+  const role = ag?.role?.split(':')[0];
+  return html`<img class="cap-av" src=${ag ? ag.avatarUrl || agentAvatar(ag) : initialsSvg(who)} alt="" />
+    <span class="cap-who"><strong>${who}</strong>${role && html`<small class="cap-role">${role}</small>`}</span>
+    <span class="cap-line">${inlineMarkdown(text)}</span>`;
 }
 
 /** Minutes and seconds since the meeting started, ticking once a second. */
@@ -462,6 +502,23 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
   const [text, setText] = useState('');
   const [to, setTo] = useState('');
   const [invite, setInvite] = useState('');
+  const [captions, setCaptions] = useState(() => {
+    try {
+      return localStorage.getItem(CAPTIONS_KEY) !== 'off';
+    } catch {
+      return true;
+    }
+  });
+  const toggleCaptions = () => {
+    setCaptions((enabled) => {
+      try {
+        localStorage.setItem(CAPTIONS_KEY, enabled ? 'off' : 'on');
+      } catch {}
+      return !enabled;
+    });
+  };
+  // Captions or speech bubbles, one or the other: captions put the line in a fixed slot under the tiles.
+  const captionsForced = useCaptionsForced();
   const [avatarMode, setAvatarMode] = useState(() => {
     try {
       const saved = localStorage.getItem(AVATAR_MODE_KEY);
@@ -507,8 +564,18 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
   const recapControl = useRef(null);
   const [panel, setPanel] = useState(false);
   const [focus, setFocus] = useState(false);
+  // Speaker view never shows the card: the spotlight is wide enough for the line in its own tile.
+  const captionsOn = (captions || captionsForced) && !focus;
   const [focusSide, setFocusSide] = useState(false);
+  const [focusFit, setFocusFit] = useState({ cols: 1, rows: 3 });
   const [participantPage, setParticipantPage] = useState(0);
+  const [gridPer, setGridPer] = useState(100);
+  const [gridPage, setGridPage] = useState(0);
+  const swipe = useRef(null);
+  // Phones show the meeting upright only; where the browser allows it (installed app, fullscreen), hold it there.
+  useEffect(() => {
+    window.screen?.orientation?.lock?.('portrait').catch(() => {});
+  }, []);
   const [pin, setPin] = useState(null);
   const [toast, setToast] = useState(null);
   const [reaction, setReaction] = useState(null);
@@ -872,11 +939,12 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
   const pinned = allParticipantIds.includes(pin?.id) ? pin.id : '';
   const presenter = screen?.kind === 'live' ? screen.agent : null;
   const activeSpeaker = speaker === 'human' && !replaying ? selfId : speaker;
+  const lastSpeaker = useStickySpeaker(activeSpeaker, (id) => allParticipantIds.includes(id) && !humanById.has(id));
   const spotlight =
     presenter ||
     pinned ||
-    (allParticipantIds.includes(activeSpeaker) && activeSpeaker) ||
-    (focus && allParticipantIds[0]) ||
+    (allParticipantIds.includes(lastSpeaker) && lastSpeaker) ||
+    (focus && (allParticipantIds.find((id) => !humanById.has(id)) ?? allParticipantIds[0])) ||
     '';
   const leavingIds =
     !replaying && motion && m
@@ -892,27 +960,44 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
   }
   const focusLayout = focus && !screen && order.length > 0;
   const otherCount = Math.max(0, order.length - 1);
-  const focusColumns = focusSide && !panel && otherCount > 3 ? 2 : 1;
-  const participantsPerPage = focusColumns * 3;
+  const focusColumns = focusSide && !panel ? Math.min(focusFit.cols, otherCount || 1) : 1;
+  const participantsPerPage = focusColumns * (focusSide ? focusFit.rows : 3);
   const pageCount = Math.max(1, Math.ceil(otherCount / participantsPerPage));
   const page = Math.min(participantPage, pageCount - 1);
   const pageStart = page * participantsPerPage + 1;
   const pageEnd = Math.min(order.length, pageStart + participantsPerPage);
   const showPager = focusLayout && pageCount > 1;
+  // Grid view pages instead of shrinking tiles under their minimum height (gridPageSize); swipe or arrows turn.
+  const gridLayout = !focus && !screen && order.length > 0;
+  const gridPages = gridLayout ? Math.max(1, Math.ceil(order.length / gridPer)) : 1;
+  const gridPageNow = Math.min(gridPage, gridPages - 1);
+  const gridStart = gridPageNow * gridPer;
+  const gridEnd = Math.min(order.length, gridStart + gridPer);
+  const shownCount = gridPages > 1 ? gridEnd - gridStart : order.length;
+  const turnPage = (step) => {
+    if (gridPages > 1) setGridPage(Math.max(0, Math.min(gridPages - 1, gridPageNow + step)));
+    else if (showPager) setParticipantPage(Math.max(0, Math.min(pageCount - 1, page + step)));
+  };
 
   useLayoutEffect(() => {
     if (!focusLayout) return;
     const el = gallery.current;
     const measure = () => {
       const minSideWidth = panel && window.innerWidth > 900 ? 560 : 800;
-      setFocusSide(el.clientWidth >= minSideWidth);
-      el.style.setProperty('--focus-camera-width', `${(el.clientHeight * 16) / 9}px`);
+      // A wide or landscape box puts the others beside the camera; a phone landscape is short, not narrow.
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      setFocusSide(w >= minSideWidth || (w >= 480 && w > h * 1.6));
+      const gap = parseFloat(getComputedStyle(el).getPropertyValue('--focus-gap')) || 0;
+      const fit = focusSideFit(otherCount, w, h, gap, panel ? 1 : 2);
+      setFocusFit((old) => (old.cols === fit.cols && old.rows === fit.rows ? old : fit));
+      el.style.setProperty('--focus-camera-width', `${fit.camera}px`);
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [focusLayout, panel]);
+  }, [focusLayout, panel, otherCount]);
   useEffect(() => {
     setParticipantPage((current) => (focus ? Math.min(current, pageCount - 1) : 0));
   }, [focus, pageCount]);
@@ -927,20 +1012,34 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
     return () => clearInterval(timer);
   }, [speaker, motion, m?.state]);
 
-  const layout = JSON.stringify([order, spotlight, focus, panel, !!screen, leavingIds, page, focusSide]);
+  const layout = JSON.stringify([
+    order,
+    spotlight,
+    focus,
+    panel,
+    !!screen,
+    leavingIds,
+    page,
+    focusSide,
+    gridPageNow,
+    gridPer,
+  ]);
   // Zoom-style gallery: tiles take the size that fills the room for this many people. Runs before the FLIP effect below.
   useLayoutEffect(() => {
     const el = gallery.current;
     if (!el?.classList.contains('fit')) return;
     const fit = () => {
-      const tile = el.querySelector('.tile');
-      if (!tile) return;
-      const [rw, rh = rw] = getComputedStyle(tile).aspectRatio.split('/').map(Number);
+      const count = el.querySelectorAll(':scope > .tile:not([hidden])').length;
+      if (!count) return;
+      // Tiles keep 16:9, so a short screen gets smaller tiles (or one row) instead of stretched letterboxes.
       const gap = parseFloat(getComputedStyle(el).columnGap) || 0;
-      el.style.setProperty(
-        '--tile-w',
-        `${galleryFit(el.children.length, el.clientWidth, el.clientHeight, gap, rw / rh)}px`
-      );
+      const phone = matchMedia('(max-width: 768px)').matches;
+      const per = gridPageSize(order.length, el.clientWidth, el.clientHeight, gap, phone);
+      setGridPer(per);
+      const height = el.clientHeight - (per < order.length ? GRID_PAGER_H : 0);
+      const { cols, width } = galleryLayout(count, el.clientWidth, height, gap, 16 / 9);
+      el.style.setProperty('--tile-w', `${width}px`);
+      el.style.setProperty('--fit-cols', String(cols));
     };
     fit();
     const observer = new ResizeObserver(fit);
@@ -1002,7 +1101,7 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
     didMountFlight.current ||= !!m;
     if (replaying || (!human && !flightFrom) || !motion || !flight.current?.animate) return;
     const source = human ? header.current : tiles.current.get(flightFrom);
-    const destination = tiles.current.get(flightTo) ?? subtitle.current;
+    const destination = tiles.current.get(flightTo) ?? (subtitle.current?.hidden ? header.current : subtitle.current);
     if (source?.hidden || destination?.hidden) return;
     const from = source?.getBoundingClientRect();
     const to = destination?.getBoundingClientRect();
@@ -1171,6 +1270,7 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
         setPanel(true);
       }
     } else if (key === 'g') setFocus(!focus);
+    else if (key === 'c') toggleCaptions();
     else if (key === '?') help.current?.showModal();
     else if ((key === 'j' || key === 'k') && urgent.length) {
       select(stepSpotlight(urgent, spotlight, key === 'j' ? 1 : -1));
@@ -1370,9 +1470,26 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
   return html`<div
     class=${'meeting' +
     (panel ? ' with-panel' : '') +
+    (captionsOn ? ' captions-on' : '') +
     (!pageVisible ? ' call-hidden' : '') +
     (replaying ? ' replaying' : '')}
   >
+    <div class="meet-rotate" role="status">
+      <svg
+        width="40"
+        height="40"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.6"
+        aria-hidden="true"
+      >
+        <rect x="7" y="2" width="10" height="20" rx="2" />
+        <path d="M11 18h2" />
+      </svg>
+      <strong>Turn your phone upright</strong>
+      <span>The meeting is laid out for a phone held upright.</span>
+    </div>
     <header class="meet-head" ref=${header}>
       <a
         class="btn small meet-back-btn"
@@ -1439,11 +1556,14 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
           (focusLayout && focusSide ? ' focus-side' : '') +
           (focusLayout && focusColumns === 2 && (pageEnd - pageStart) % 2 === 1 ? ' focus-odd-row' : '') +
           (showPager ? ' has-focus-pages' : '') +
-          ` n${Math.min(order.length, 6)}`}
+          (gridPages > 1 ? ' grid-paged' : '') +
+          ` n${Math.min(shownCount, 6)}`}
+          onTouchStart=${(e) => swipeStart(swipe, e)}
+          onTouchEnd=${(e) => swipeEnd(swipe, e, turnPage)}
           style=${{
             '--call-tiles': Math.max(1, focusLayout ? pageEnd - pageStart : otherCount),
-            '--gallery-rows-wide': Math.ceil(order.length / 3),
-            '--gallery-rows-narrow': Math.ceil(order.length / 2),
+            '--gallery-rows-wide': Math.ceil(shownCount / 3),
+            '--gallery-rows-narrow': Math.ceil(shownCount / 2),
             '--focus-columns': focusColumns,
             '--focus-rows': Math.max(1, Math.ceil((pageEnd - pageStart) / focusColumns)),
           }}
@@ -1453,7 +1573,8 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
             (a, i) =>
               html`<${Tile}
                 key=${a}
-                hidden=${focusLayout && i > 0 && (i < pageStart || i >= pageEnd)}
+                hidden=${(focusLayout && i > 0 && (i < pageStart || i >= pageEnd)) ||
+                (gridPages > 1 && (i < gridStart || i >= gridEnd))}
                 a=${a}
                 m=${m}
                 agents=${agents}
@@ -1491,6 +1612,35 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
                 }}
               />`
           )}
+          ${gridPages > 1 &&
+          html`<li class="grid-pager" key="grid-pages">
+            <div class="focus-page-nav" role="group" aria-label="Participant pages">
+              <button
+                type="button"
+                class="btn small"
+                aria-label="Previous participants"
+                disabled=${gridPageNow === 0}
+                onClick=${() => turnPage(-1)}
+              >
+                <${Icon} d=${ICON.back} size=${16} />
+              </button>
+              <span class="grid-dots" role="status" aria-label=${`Page ${gridPageNow + 1} of ${gridPages}`}>
+                ${Array.from(
+                  { length: gridPages },
+                  (_, i) => html`<i key=${i} class=${i === gridPageNow ? 'on' : ''}></i>`
+                )}
+              </span>
+              <button
+                type="button"
+                class="btn small focus-page-next"
+                aria-label="Next participants"
+                disabled=${gridPageNow === gridPages - 1}
+                onClick=${() => turnPage(1)}
+              >
+                <${Icon} d=${ICON.back} size=${16} />
+              </button>
+            </div>
+          </li>`}
           ${showPager &&
           html`<li class="focus-carousel" key="participant-pages">
             <div class="focus-page-nav" role="group" aria-label="Participant pages">
@@ -1519,12 +1669,13 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
         <div
           class=${'call-subtitle' + ((inRoom || replaying) && speech && speech.phase !== 'breath' ? ' has-text' : '')}
           ref=${subtitle}
-          aria-live=${panel && tab === 'Chat' ? 'off' : 'polite'}
+          hidden=${!captionsOn}
+          aria-live=${captionsOn && !(panel && tab === 'Chat') ? 'polite' : 'off'}
         >
           ${(inRoom || replaying) &&
           speech &&
           speech.phase !== 'breath' &&
-          html`<strong>${name(speech.by)}</strong> <span>${inlineMarkdown(speech.text)}</span>`}
+          html`<${CaptionLine} who=${name(speech.by)} ag=${agents.get(speech.by)} text=${speech.text} />`}
         </div>
       </section>
 
@@ -1839,15 +1990,51 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
     <footer class="meet-bar" aria-label="Meeting controls">
       ${replaying && html`<${ReplayControls} replay=${replay} />`}
       <div class="meet-bar-start">
-        <button
-          class=${'mbtn' + (panel && tab === 'Agents' ? ' on' : '')}
-          aria-pressed=${panel && tab === 'Agents'}
-          title="People & Agents (L)"
-          onClick=${(e) => toggleDrawer('Agents', e.currentTarget)}
+        ${html`<details
+          class="mpop meet-view"
+          onToggle=${(e) => {
+            if (!e.currentTarget.open) return;
+            for (const d of document.querySelectorAll('details.mpop[open]')) {
+              if (d !== e.currentTarget) d.open = false;
+            }
+          }}
         >
-          <span class="mbtn-ic"><${Icon} d=${ICON.people} size=${18} /></span>
-          <span class="mbtn-n">${allParticipantIds.length}</span><span class="mbtn-l">People</span>
-        </button>
+          <summary class="mbtn meet-view-btn" title="Layout and avatars">
+            <span class="mbtn-ic"><${Icon} d=${focus ? ICON.focus : ICON.grid} size=${18} /></span>
+            <span class="meet-view-name">${focus ? 'Speaker' : 'Grid'}</span>
+            <span class="mbtn-l">Layout and avatars</span>
+          </summary>
+          <div class="mpop-menu meet-view-menu">
+            <span class="meet-view-h" id="mt-view-layout">Layout</span>
+            <div class="meet-seg" role="group" aria-labelledby="mt-view-layout">
+              <button type="button" aria-pressed=${!focus} onClick=${() => setFocus(false)}>
+                <${Icon} d=${ICON.grid} size=${14} /><span>Grid</span>
+              </button>
+              <button type="button" aria-pressed=${focus} onClick=${() => setFocus(true)}>
+                <${Icon} d=${ICON.focus} size=${14} /><span>Speaker</span>
+              </button>
+            </div>
+            <span class="meet-view-h" id="mt-view-avatar">Avatars</span>
+            <div class="meet-seg" role="group" aria-labelledby="mt-view-avatar">
+              <button
+                type="button"
+                aria-pressed=${avatarMode !== '3d'}
+                onClick=${() => avatarMode === '3d' && toggleAvatarMode()}
+              >
+                <${Icon} d=${ICON.avatar2d} size=${14} /><span>Avatar</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed=${avatarMode === '3d'}
+                onClick=${() => avatarMode !== '3d' && toggleAvatarMode()}
+              >
+                <${Icon} d=${ICON.cube} size=${14} /><span>3D avatar</span>
+              </button>
+            </div>
+
+            <span class="meet-view-key">Press G to switch layout</span>
+          </div>
+        </details>`}
       </div>
       <div class="meet-bar-mid">
         ${ended &&
@@ -1878,67 +2065,23 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
           <span class="mbtn-ic"><${Icon} d=${sound.muted ? ICON.soundOff : ICON.soundOn} size=${18} /></span>
           <span class="mbtn-l">${sound.muted ? 'Muted' : 'Sound'}</span>
         </button>`}
-        ${!ended &&
-        (liveStage
-          ? html`<button class="mbtn mbtn-desk-only on" onClick=${() => shareTerminal(null)}>
-              <span class="mbtn-ic"><${Icon} d=${ICON.share} size=${18} /></span><span class="mbtn-l">Stop share</span>
-            </button>`
-          : pop(
-              ICON.share,
-              'Share',
-              html`<label for="mt-share">View to share</label>
-                <select
-                  id="mt-share"
-                  value=""
-                  onChange=${(e) => {
-                    const v = e.currentTarget.value;
-                    closePop(e);
-                    e.currentTarget.value = '';
-                    if (v === 'tasks') setScreenPin({ kind: 'tasks' });
-                    else if (v) void shareTerminal(v.slice('agent:'.length));
-                  }}
-                >
-                  <option value="">Choose a view</option>
-                  <option value="tasks">Tasks</option>
-                  ${m.participants
-                    .filter((a) => live[a]?.sessionId)
-                    .map((a) => html`<option key=${a} value=${'agent:' + a}>${name(a)} · Harness (view only)</option>`)}
-                </select>`,
-              'mbtn-desk-only'
-            ))}
-        ${!ended &&
-        pop(
-          ICON.react,
-          'React',
-          html`<div role="group" class="meet-react-grid" aria-label="Reactions">
-            ${REACTIONS.map(
-              ([emoji, label]) =>
-                html`<button
-                  type="button"
-                  class="btn small meet-react-btn"
-                  key=${emoji}
-                  aria-label=${label}
-                  title=${label}
-                  onClick=${(e) => {
-                    closePop(e);
-                    act('react', { emoji });
-                  }}
-                >
-                  <span aria-hidden="true">${emoji}</span>
-                </button>`
-            )}
-          </div>`,
-          'mbtn-desk-only'
-        )}
-        <button
-          class=${'mbtn mbtn-desk-only' + (avatarMode === '3d' ? ' on' : '')}
-          aria-pressed=${avatarMode === '3d'}
-          title="Switch between 3D avatars and avatars"
-          onClick=${toggleAvatarMode}
+        ${!captionsForced &&
+        (!ended || replaying) &&
+        html`<button
+          type="button"
+          class=${'mbtn' + (captions ? ' on' : '')}
+          aria-pressed=${captions}
+          title="Captions (C)"
+          onClick=${toggleCaptions}
         >
-          <span class="mbtn-ic"><${Icon} d=${avatarMode === '3d' ? ICON.cube : ICON.avatar2d} size=${18} /></span>
-          <span class="mbtn-l">${avatarMode === '3d' ? '3D avatar' : 'Avatar'}</span>
-        </button>
+          <span class="mbtn-ic"><${Icon} d=${ICON.captions} size=${18} /></span>
+          <span class="mbtn-l">Captions</span>
+        </button>`}
+        ${!ended &&
+        liveStage &&
+        html`<button class="mbtn mbtn-desk-only on" onClick=${() => shareTerminal(null)}>
+          <span class="mbtn-ic"><${Icon} d=${ICON.share} size=${18} /></span><span class="mbtn-l">Stop share</span>
+        </button>`}
         ${pop(
           ICON.more,
           'More',
@@ -1946,7 +2089,7 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
             <div class="meet-pop-quick">
               <button
                 type="button"
-                class=${'btn small meet-icon-btn' + (focus ? ' primary' : '')}
+                class=${'btn small meet-icon-btn meet-pop-mobile' + (focus ? ' primary' : '')}
                 onClick=${(e) => {
                   closePop(e);
                   setFocus(!focus);
@@ -2066,6 +2209,30 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
             </div>
           </div>`
         )}
+        ${!ended &&
+        html`<button
+          class=${'mbtn end' + (armedEnd ? ' armed' : '')}
+          onClick=${() => {
+            if (!armedEnd) return setArmedEnd(true);
+            setArmedEnd(false);
+            act('end');
+          }}
+        >
+          <span class="mbtn-ic"><${Icon} d=${ICON.end} size=${18} /></span>
+          <span class="mbtn-l">${armedEnd ? 'Confirm?' : 'End'}</span>
+        </button>`}
+      </div>
+
+      <div class="meet-bar-end">
+        <button
+          class=${'mbtn' + (panel && tab === 'Agents' ? ' on' : '')}
+          aria-pressed=${panel && tab === 'Agents'}
+          title="People & Agents (L)"
+          onClick=${(e) => toggleDrawer('Agents', e.currentTarget)}
+        >
+          <span class="mbtn-ic"><${Icon} d=${ICON.people} size=${18} /></span>
+          <span class="mbtn-n">${allParticipantIds.length}</span><span class="mbtn-l">People</span>
+        </button>
         ${!replaying &&
         html`<button
           class=${'mbtn' + (panel && tab === 'Chat' ? ' on' : '')}
@@ -2096,11 +2263,10 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
           <span class="mbtn-ic"><${Icon} d=${ICON.recap} size=${18} /></span>
           <span class="mbtn-l">Recap</span>
         </button>`}
-      </div>
-
-      <div class="meet-bar-end">
+        <span class="meet-bar-rule" aria-hidden="true"></span>
         ${!ended &&
-        html` <button
+        html`
+          <button
             class=${'mbtn mbtn-desk-only warn' + (armedStop ? ' armed' : '')}
             title="Stop every agent now"
             onClick=${() => {
@@ -2111,17 +2277,7 @@ export function MeetingPage({ id, mid, language = 'en', me = null, profile = nul
             <span class="mbtn-ic"><${Icon} d=${ICON.stop} size=${18} /></span>
             <span class="mbtn-l">${armedStop ? 'Confirm?' : 'Stop'}</span>
           </button>
-          <button
-            class=${'mbtn end' + (armedEnd ? ' armed' : '')}
-            onClick=${() => {
-              if (!armedEnd) return setArmedEnd(true);
-              setArmedEnd(false);
-              act('end');
-            }}
-          >
-            <span class="mbtn-ic"><${Icon} d=${ICON.end} size=${18} /></span>
-            <span class="mbtn-l">${armedEnd ? 'Confirm?' : 'End'}</span>
-          </button>`}
+        `}
       </div>
     </footer>
   </div>`;

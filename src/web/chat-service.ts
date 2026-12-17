@@ -5,11 +5,20 @@
  * - a DM goes to that agent;
  * - `@mentions` go to the agents named;
  * - a reply in a thread goes to the agents that already spoke in it (so a conversation continues
- *   without repeating the mention); in `#tasks` it also reaches the task's worker;
+ *   without repeating the mention); in `#agent-chat` it also reaches the task's worker;
  * - anything else in a channel goes to the workspace lead, when there is one.
  *
- * Agent posts are never delivered to anyone: two agents cannot set each other off in a loop.
+ * Agent posts are never delivered to anyone, with two bounded exceptions in a task's #agent-chat thread: the
+ * worker's first post of each attempt (its plan) reaches the sender, and the sender's or lead's posts reach the
+ * running worker. A worker's later posts go nowhere, so two agents cannot set each other off in a loop.
  * Agents hand work to each other with delegate_task, which has its own limits.
+ *
+ * #agent-chat shows a hand-off like a chat: the root is the sender's line to the worker and carries a live card
+ * (`task`: state, reason, messages waiting) updated in place, so status changes are not replies. Replies are
+ * what people would say: the worker's plan and result, the checker's verdict, a failure.
+ *
+ * A user message for an agent busy on a task goes to its task session (it acknowledges, and folds it in if it
+ * belongs there) and waits for its chat session until the task ends.
  *
  * Each agent has ONE chat session per workspace and a queue: a message waits until the session
  * is idle, then goes in as one paste plus Enter. The first message starts the session.
@@ -21,17 +30,19 @@ import { AgentStoreError, getAgent, type AgentProfile as Agent } from '../agents
 import {
   appendMessage,
   dmChannel,
+  findMessage,
   hasBroadMention,
   MAX_MESSAGE_CHARS,
   newMessageId,
   parseMentions,
   readThread,
   taskThreadRoot,
+  updateMessage,
   type ChatAuthor,
   type ChatMessage,
 } from '../agents/chat-store.js';
 import { onHumanMessage } from '../agents/chat-access.js';
-import { getTask, listTasks, TERMINAL, type Task, type TaskOrigin } from '../agents/task-store.js';
+import { getTask, listTasks, taskForWorker, TERMINAL, type Task, type TaskOrigin } from '../agents/task-store.js';
 import { THREAD_TOKEN_LIMIT } from '../agents/thread-tokens.js';
 import { endedThreadTasks, recapText } from '../agents/thread-recap.js';
 import {
@@ -44,7 +55,7 @@ import {
   type Discussion,
   type DiscussionOrigin,
 } from '../agents/thread-discussion.js';
-import { workspaceForCase, type Workspace } from '../agents/workspace-store.js';
+import { TASK_CHANNEL, workspaceForCase, type Workspace } from '../agents/workspace-store.js';
 import { ORG_ROOT } from '../agents/org-store.js';
 import { deleteDoc, getDoc, putDoc } from '../agents/conclave-db.js';
 import { isSensitiveFreeTierFile, sanitizeTextForFreeTier } from '../agents/free-providers.js';
@@ -118,6 +129,26 @@ export function resetTurnOriginCacheForTests(): void {
 }
 
 const ONE_LINE = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+const TASK_ID = /^t-[a-z0-9-]{8,40}$/;
+/** Why a task stopped, in words for the chat. */
+const FAIL_WORDS: Record<string, string> = {
+  timeout: 'it ran past its deadline',
+  budget: 'it went over its budget',
+  estop: 'the emergency stop is on',
+};
+
+/** The worker's result as its chat reply: the summary, with the files on one line. */
+export function resultReply(r: NonNullable<Task['result']>): string {
+  const lead = { partial: '**Partly done.** ', blocked: '**Blocked.** ', failed: "**Couldn't finish.** " }[
+    r.status as string
+  ];
+  const shown = r.files.slice(0, 6).map((f) => `\`${f}\``);
+  const files = r.files.length
+    ? `\n\n📎 ${r.files.length === 1 ? '1 file' : `${r.files.length} files`}: ${shown.join(', ')}` +
+      (r.files.length > shown.length ? ` +${r.files.length - shown.length} more` : '')
+    : '';
+  return ONE_LINE((lead ?? '') + r.summary + files, MAX_MESSAGE_CHARS);
+}
 const USER_REPLY_GUIDANCE =
   'Unless the user asks for another format, open with one short sentence stating the outcome. ' +
   'Use short Markdown bullets for evidence, blockers, or next steps when useful. ' +
@@ -174,6 +205,56 @@ export function createChatService(deps: ChatDeps) {
   let checkingLimits = false;
   const queues = new Map<string, Promise<void>>();
   const idleWaiters = new Map<string, Set<() => void>>();
+  /** One #agent-chat write at a time per task: the root is found or made before the next change lands. */
+  const taskChains = new Map<string, Promise<void>>();
+  /**
+   * Task id -> the attempt whose plan already reached the sender (one relay per attempt keeps it bounded).
+   * Stored ('task-plan-relay' doc, dropped when the task ends), so a restart does not relay again.
+   */
+  const relayed = new Map<string, number>();
+  /**
+   * `ws:agent` -> user messages for an agent busy on a task, handed to its chat session once that task ends.
+   * Stored ('chat-deferred' doc), so a restart keeps them.
+   */
+  type Deferred = { taskId: string; prompt: string; msg: ChatMessage };
+  const deferred = new Map<string, Deferred[]>();
+
+  function store(write: () => void): void {
+    if (!persist) return;
+    try {
+      write();
+    } catch {
+      /* DB unavailable in isolated unit tests */
+    }
+  }
+  function readStored<T>(kind: 'chat-deferred' | 'task-plan-relay', id: string): T | undefined {
+    if (!persist) return undefined;
+    try {
+      return getDoc<T>(kind, id);
+    } catch {
+      return undefined;
+    }
+  }
+  function deferredOf(key: string): Deferred[] {
+    return deferred.get(key) ?? readStored<{ items: Deferred[] }>('chat-deferred', key)?.items ?? [];
+  }
+  function setDeferred(key: string, items: Deferred[]): void {
+    if (items.length) deferred.set(key, items);
+    else deferred.delete(key);
+    store(() => (items.length ? putDoc('chat-deferred', key, { items }, now()) : deleteDoc('chat-deferred', key)));
+  }
+  function relayedAttempt(taskId: string): number | undefined {
+    return relayed.get(taskId) ?? readStored<{ attempt: number }>('task-plan-relay', taskId)?.attempt;
+  }
+  function markRelayed(taskId: string, attempt: number | undefined): void {
+    if (attempt === undefined) {
+      relayed.delete(taskId);
+      store(() => deleteDoc('task-plan-relay', taskId));
+      return;
+    }
+    relayed.set(taskId, attempt);
+    store(() => putDoc('task-plan-relay', taskId, { attempt }, now()));
+  }
   type DiscussDelivery = { id: string; active(): boolean };
 
   function getSession(key: string): { id: string; startedAt: number; sawWork: boolean } | undefined {
@@ -536,6 +617,162 @@ export function createChatService(deps: ChatDeps) {
     );
   }
 
+  /** Types a message into a running task's worker session and counts it on the task's card until answered. */
+  async function toWorker(ws: Workspace, task: Task, prompt: string): Promise<void> {
+    const free = await deps.isFreeTier?.(ws, task.to, task.workerSessionId);
+    await deps.send(task.workerSessionId!, free ? sanitizeTextForFreeTier(prompt) : prompt);
+    await bumpWaiting(ws, task.id, (n) => Math.min(999, n + 1));
+  }
+
+  async function bumpWaiting(ws: Workspace, taskId: string, next: (n: number) => number): Promise<void> {
+    const root = await taskThreadRoot(ws.id, taskId);
+    if (!root?.task || next(root.task.waiting ?? 0) === (root.task.waiting ?? 0)) return;
+    const changed = await updateMessage(ws.id, TASK_CHANNEL, root.id, (m) =>
+      m.task ? { ...m, task: { ...m.task, waiting: next(m.task.waiting ?? 0) } } : m
+    );
+    deps.broadcast(ws, changed);
+  }
+
+  /** The running task (with a live worker) each of these agents is busy on in this workspace. */
+  async function busyOn(ws: Workspace, agents: string[]): Promise<Map<string, Task>> {
+    const busy = new Map<string, Task>();
+    if (!agents.length || !ws.caseName) return busy;
+    for (const t of await listTasks()) {
+      if (t.state !== 'running' || t.caseName !== ws.caseName || !agents.includes(t.to) || busy.has(t.to)) continue;
+      if (t.workerSessionId && deps.alive(t.workerSessionId)) busy.set(t.to, t);
+    }
+    return busy;
+  }
+
+  /** The task ended: what the user sent its worker meanwhile now reaches the agent's chat session. */
+  async function flushDeferred(ws: Workspace, task: Task): Promise<void> {
+    const key = `${ws.id}:${task.to}`;
+    const list = deferredOf(key);
+    const now_ = list.filter((d) => d.taskId === task.id);
+    if (!now_.length) return;
+    setDeferred(
+      key,
+      list.filter((d) => d.taskId !== task.id)
+    );
+    const result = task.result ? `Its result: ${ONE_LINE(task.result.summary, 600)}` : `It ended ${task.state}.`;
+    for (const d of now_)
+      void enqueue(
+        ws,
+        task.to,
+        `[Conclave] This message waited while you worked on task "${task.title}". ${result}\n` +
+          'Your task session already acknowledged it and may have handled it: if the task covered it, reply ' +
+          'in a line; otherwise act on it now.\n\n' +
+          d.prompt,
+        d.msg
+      );
+  }
+
+  /** After an agent posts: answered messages leave the card, and the plan or a correction is passed on. */
+  async function afterAgentPost(
+    ws: Workspace,
+    agent: { id: string; name: string; sessionId?: string },
+    msg: ChatMessage
+  ) {
+    const own = agent.sessionId ? await taskForWorker(agent.sessionId) : undefined;
+    if (own && own.to === agent.id) await bumpWaiting(ws, own.id, () => 0);
+    if (msg.channel !== TASK_CHANNEL || !msg.thread) return;
+    const root = await findMessage(ws.id, TASK_CHANNEL, msg.thread);
+    const task = root?.taskId ? await getTask(root.taskId) : undefined;
+    if (!root || !task || task.state !== 'running') return;
+    if (agent.id === task.to) {
+      if (
+        task.from === ORG_ROOT ||
+        task.from === agent.id ||
+        !ws.agents.includes(task.from) ||
+        relayedAttempt(task.id) === task.attempts
+      )
+        return;
+      markRelayed(task.id, task.attempts);
+      const prompt =
+        `[Conclave] ${agent.name} posted in the #agent-chat thread of the task you handed over ("${task.title}"):\n\n` +
+        `${msg.text}\n\n` +
+        `Answer there with post_message (channel "agent-chat", thread "${root.id}") like a teammate, in a line or ` +
+        `two, in the language you handed it over in: a quick ok, or a correction if the plan is off. It reaches ` +
+        `${agent.name} while they work. Then ` +
+        'carry on with what you were doing.';
+      void queued(ws, task.from, prompt, task.origin).catch(() => undefined);
+      return;
+    }
+    if ((agent.id === task.from || agent.id === ws.lead) && task.workerSessionId && deps.alive(task.workerSessionId))
+      await toWorker(
+        ws,
+        task,
+        `[Conclave] ${agent.name} replied in the thread of your task "${task.title}":\n\n${msg.text}\n\n` +
+          'Fold it in if it changes your plan, and acknowledge it in a line with post_message (channel "agent-chat", ' +
+          `thread "${root.id}"). Then keep working.`
+      );
+  }
+
+  /** One task change as #agent-chat shows it: the root's card updated in place, plus a reply when one is due. */
+  async function applyTaskChange(task: Task, change: string): Promise<void> {
+    const ws = await workspaceForCase(task.caseName);
+    if (!ws) return;
+    const nameOf = async (id: string) => (id === ORG_ROOT ? 'You' : ((await getAgent(id))?.name ?? id));
+    const who = async (id: string): Promise<ChatAuthor> =>
+      id === ORG_ROOT ? { kind: 'human', id: ORG_ROOT, name: 'You' } : { kind: 'agent', id, name: await nameOf(id) };
+    const toName = await nameOf(task.to);
+    // "waiting on t-…" reads as the people it waits for.
+    let reason = task.reason;
+    if (reason && task.dependsOn?.length)
+      for (const id of task.dependsOn) {
+        const up = await getTask(id).catch(() => undefined);
+        if (up) reason = reason.replaceAll(id, `${await nameOf(up.to)} (${ONE_LINE(up.title, 40)})`);
+      }
+    const card = (prev: ChatMessage['task'], chat: boolean): NonNullable<ChatMessage['task']> => ({
+      state: task.state,
+      ...(reason ? { reason: ONE_LINE(reason, 300) } : {}),
+      title: ONE_LINE(task.title, 200),
+      to: task.to,
+      toName: ONE_LINE(toName, 60),
+      ...(chat ? { chat: true } : {}),
+      // A new attempt or an ended task has nobody left to answer.
+      ...(prev?.waiting && change !== 'started' && task.state === 'running' ? { waiting: prev.waiting } : {}),
+    });
+    let root = await taskThreadRoot(ws.id, task.id);
+    if (!root) {
+      root = await appendMessage(ws, {
+        channel: TASK_CHANNEL,
+        author: await who(task.from),
+        text: ONE_LINE(`@${task.to} ${task.ask ?? task.title}`, MAX_MESSAGE_CHARS),
+        taskId: task.id,
+        task: card(undefined, true),
+      });
+    } else {
+      // Roots from before the card carry the whole brief as text: no `chat`, so the page shows the title line.
+      root = await updateMessage(ws.id, TASK_CHANNEL, root.id, (m) => ({ ...m, task: card(m.task, !!m.task?.chat) }));
+    }
+    deps.broadcast(ws, root);
+
+    let reply: { author: ChatAuthor; text: string } | undefined;
+    if (task.checkedBy && (change === 'done' || change === 'failed'))
+      reply = {
+        author: await who(task.checkedBy),
+        text:
+          change === 'done'
+            ? task.reason?.trim() || 'Checked, looks good 👍'
+            : `Needs another pass: ${task.reason ?? 'the result was not accepted'}`,
+      };
+    else if (task.result && ['done', 'partial', 'blocked', 'failed', 'review'].includes(change))
+      reply = { author: await who(task.to), text: resultReply(task.result) };
+    else if (change === 'failed')
+      reply = {
+        author: { kind: 'system', id: 'conclave', name: 'Conclave' },
+        text: `${toName} couldn't finish: ${FAIL_WORDS[task.reason ?? ''] ?? task.reason ?? 'no reason given'}.`,
+      };
+    if (reply) {
+      const msg = await appendMessage(ws, { channel: TASK_CHANNEL, thread: root.id, ...reply, taskId: task.id });
+      deps.broadcast(ws, msg);
+    }
+    if (TERMINAL.has(task.state) || task.state === 'review') await flushDeferred(ws, task);
+    if (TERMINAL.has(task.state)) markRelayed(task.id, undefined);
+    if (task.origin && TERMINAL.has(task.state)) await postRecap(ws, task.origin);
+  }
+
   async function recipients(ws: Workspace, msg: ChatMessage): Promise<{ agents: string[]; worker?: Task }> {
     if (msg.channel.startsWith('dm-')) return { agents: [msg.channel.slice(3)] };
     // Read-only channels are announcements: agents read them, nobody is woken to answer.
@@ -593,14 +830,36 @@ export function createChatService(deps: ChatDeps) {
       });
       const { agents, worker } =
         opts.wake === false || limited ? { agents: [] as string[], worker: undefined } : await recipients(ws, draft);
-      if (worker?.workerSessionId && (!worker.origin || !deps.threadBudgetReached?.(worker.origin))) {
-        const rawP = `[Conclave] The user replied in the thread of your task "${worker.title}":\n\n${draft.text}\n\nKeep working on the task; answer in the thread with post_message (channel "tasks", thread "${draft.thread}") if a reply is needed.`;
-        const freeWorker = await deps.isFreeTier?.(ws, worker.to, worker.workerSessionId);
-        void deps
-          .send(worker.workerSessionId, freeWorker ? sanitizeTextForFreeTier(rawP) : rawP)
-          .catch(() => undefined);
+      if (worker?.workerSessionId && (!worker.origin || !deps.threadBudgetReached?.(worker.origin)))
+        void toWorker(
+          ws,
+          worker,
+          `[Conclave] ${author.name} (the user) replied in the thread of your task "${worker.title}":\n\n` +
+            `${draft.text}\n\nFold it in if it changes your plan, and acknowledge it in a line with post_message ` +
+            `(channel "agent-chat", thread "${draft.thread}"). Then keep working.`
+        ).catch(() => undefined);
+      // An agent busy on a task hears the message in that task's session now, and in its chat session after.
+      const busy = await busyOn(ws, agents);
+      const where = draft.channel.startsWith('dm-') ? 'your DM' : `#${draft.channel}`;
+      for (const [a, t] of busy) {
+        if (t.origin && deps.threadBudgetReached?.(t.origin)) continue;
+        void toWorker(
+          ws,
+          t,
+          `[Conclave] While you work on task "${t.title}", ${author.name} (the user) wrote to you in ${where}:\n\n` +
+            `${draft.text}\n\nIf it changes this task, fold it in now. Either way, answer them right away in a ` +
+            `line or two with post_message (channel "${draft.channel}", thread "${draft.thread ?? draft.id}"), ` +
+            'e.g. that you noted it and when you will get to it. You get it again once this task ends.'
+        ).catch(() => undefined);
+        const key = `${ws.id}:${a}`;
+        const freeAgent = !!(await deps.isFreeTier?.(ws, a, sessions.get(key)?.id));
+        setDeferred(key, [
+          ...deferredOf(key).slice(-19),
+          { taskId: t.id, prompt: deliveryPrompt(ws, draft, author.name, { freeTier: freeAgent }), msg: draft },
+        ]);
       }
       for (const a of agents) {
+        if (busy.has(a)) continue;
         const freeAgent = !!(await deps.isFreeTier?.(ws, a, sessions.get(`${ws.id}:${a}`)?.id));
         const recalled = await recallRelevantContext(a, draft.text, { caseName: ws.caseName, limit: 3 }).catch(
           () => [] as string[]
@@ -620,6 +879,17 @@ export function createChatService(deps: ChatDeps) {
       if (input.channel.startsWith('dm-') && input.channel !== dmChannel(agent.id))
         throw new Error("another agent's DM");
       const { discussionTurn, ...post } = input;
+      // A worker posting in #agent-chat with no thread is answering in its own task's thread.
+      if (post.channel === TASK_CHANNEL && !post.thread && agent.sessionId) {
+        const own = await taskForWorker(agent.sessionId);
+        if (own?.to === agent.id) post.thread = own.id;
+      }
+      // A worker knows its task id, not the thread's message id: "thread" may name the task.
+      if (post.thread && TASK_ID.test(post.thread)) {
+        const root = post.channel === TASK_CHANNEL ? await taskThreadRoot(ws.id, post.thread) : undefined;
+        if (!root) throw new AgentStoreError(`No #agent-chat thread for task ${post.thread}`, 'not_found');
+        post.thread = root.id;
+      }
       const author = { kind: 'agent' as const, id: agent.id, name: agent.name };
       const key = post.thread && discussionKey({ workspace: ws.id, channel: post.channel, thread: post.thread });
       const d = key ? discussions.get(key) : undefined;
@@ -666,48 +936,22 @@ export function createChatService(deps: ChatDeps) {
         throw new AgentStoreError('Use the discussion_turn ID from your Discuss prompt', 'conflict');
       const msg = await appendMessage(ws, { ...post, author });
       deps.broadcast(ws, msg);
+      await afterAgentPost(ws, agent, msg).catch((e) => console.warn('[chat] task thread relay:', e));
       return msg;
     },
 
-    /** Delegation shown in #tasks: the hand-off as a thread root, each change as a reply. */
-    async taskChanged(task: Task, change: string): Promise<void> {
-      const ws = await workspaceForCase(task.caseName);
-      if (!ws) return;
-      const who = async (id: string): Promise<ChatAuthor> =>
-        id === ORG_ROOT
-          ? { kind: 'human', id: ORG_ROOT, name: 'You' }
-          : { kind: 'agent', id, name: (await getAgent(id))?.name ?? id };
-      const toName = (await getAgent(task.to))?.name ?? task.to;
-      let root = await taskThreadRoot(ws.id, task.id);
-      if (!root) {
-        root = await appendMessage(ws, {
-          channel: 'tasks',
-          author: await who(task.from),
-          text: ONE_LINE(`@${task.to} ${task.title}\n\n${task.brief}`, 8000),
-          taskId: task.id,
+    /** Delegation shown in #agent-chat (see the file header). Changes of one task apply in order. */
+    taskChanged(task: Task, change: string): Promise<void> {
+      const run = (taskChains.get(task.id) ?? Promise.resolve())
+        .catch(() => {})
+        .then(() => applyTaskChange(task, change));
+      taskChains.set(task.id, run);
+      void run
+        .catch(() => {})
+        .finally(() => {
+          if (taskChains.get(task.id) === run) taskChains.delete(task.id);
         });
-        deps.broadcast(ws, root);
-        if (change === 'created') return;
-      }
-      const text =
-        task.result && ['done', 'partial', 'blocked', 'failed', 'review'].includes(change)
-          ? `**${task.result.status}**${change === 'review' ? ' (needs lead check)' : ''}: ${task.result.summary}` +
-            (task.result.files.length ? `\n\nFiles: ${task.result.files.join(', ')}` : '')
-          : ({
-              created: '',
-              started: `${toName} started.`,
-              rerouted: `Moved to another model${task.reason ? `: ${task.reason}` : ''}.`,
-              held: `On hold${task.reason ? `: ${task.reason}` : ''}.`,
-              failed: `Failed${task.reason ? `: ${task.reason}` : ''}.`,
-              cancelled: 'Cancelled.',
-            }[change] ?? `${change}${task.reason ? `: ${task.reason}` : ''}`);
-      if (!text) return;
-      const author: ChatAuthor = ['started', 'done', 'partial', 'blocked', 'review'].includes(change)
-        ? await who(task.to)
-        : { kind: 'system', id: 'conclave', name: 'Conclave' };
-      const reply = await appendMessage(ws, { channel: 'tasks', thread: root.id, author, text, taskId: task.id });
-      deps.broadcast(ws, reply);
-      if (task.origin && TERMINAL.has(task.state)) await postRecap(ws, task.origin);
+      return run;
     },
 
     /** Discuss (phase 6): the user starts agents taking turns in a thread. Refused while one runs there. */

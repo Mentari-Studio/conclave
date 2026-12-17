@@ -125,6 +125,8 @@ export type DocKind =
   | 'announcement'
   | 'scheduled-post'
   | 'chat-session'
+  | 'chat-deferred'
+  | 'task-plan-relay'
   | 'chat-turn'
   | 'thread-discussion'
   | 'thread-token-usage'
@@ -344,15 +346,28 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS memory_relations_agent ON memory_relations(agent_id, updated_at DESC);
 `;
 
+/** v4: #tasks becomes #agent-chat everywhere a channel id is stored. A fresh database has nothing to move. */
+function renameTasksChannel(d: Db): void {
+  for (const table of ['messages', 'threads', 'channel_reads', 'chat_files', 'meetings'])
+    d.exec(`UPDATE ${table} SET channel = 'agent-chat' WHERE channel = 'tasks'`);
+  d.exec(
+    `UPDATE messages SET doc = replace(doc, '"channel":"tasks"', '"channel":"agent-chat"') WHERE channel = 'agent-chat'`
+  );
+  d.exec(`UPDATE workspaces SET doc = replace(replace(doc, '{"id":"tasks"', '{"id":"agent-chat"'),
+    '"topic":"Work handed between agents"', '"topic":"Where agents hand off work and talk it through"')`);
+}
+
 function initSchema(d: Db): void {
   const version = Number(d.prepare('PRAGMA user_version').get()?.user_version ?? 0);
   // Every statement is IF NOT EXISTS, so a newer version re-runs the whole schema to add its tables.
   // 2: custom_emoji. 3: memory_entities + memory_relations (cross-session entity & user-modeling graph).
-  if (version >= 3) return;
+  // 4: the #tasks channel is renamed #agent-chat (rows, message docs, workspace channel lists).
+  if (version >= 4) return;
   d.exec('BEGIN IMMEDIATE');
   try {
-    d.exec(SCHEMA);
-    d.exec('PRAGMA user_version = 3');
+    if (version < 3) d.exec(SCHEMA);
+    renameTasksChannel(d);
+    d.exec('PRAGMA user_version = 4');
     d.exec('COMMIT');
   } catch (err) {
     d.exec('ROLLBACK');

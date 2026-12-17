@@ -17,7 +17,7 @@ import { AgentStoreError, serialized } from './agent-store.js';
 import { groupsOf } from './chat-access.js';
 import { db, tx } from './conclave-db.js';
 import { redactSecrets } from './text-safety.js';
-import type { Workspace } from './workspace-store.js';
+import { TASK_CHANNEL, type Workspace } from './workspace-store.js';
 
 export const MAX_MESSAGE_CHARS = 8000;
 
@@ -55,6 +55,23 @@ export const MessageSchema = z
     /** Agent ids the message was delivered to (human messages only). */
     to: z.array(z.string()).max(50).optional(),
     taskId: z.string().max(60).optional(),
+    /**
+     * A #agent-chat thread root's live card: the task's state, kept current in place, so status changes are not
+     * replies. `chat` marks a root whose text is the sender's chat line (older roots carry the whole brief).
+     */
+    task: z
+      .object({
+        state: z.string().max(20),
+        reason: z.string().max(300).optional(),
+        title: z.string().max(200),
+        to: z.string().max(64),
+        toName: z.string().max(60),
+        chat: z.boolean().optional(),
+        /** Messages handed to the worker that it has not answered in the thread yet. */
+        waiting: z.number().int().min(0).max(999).optional(),
+      })
+      .strict()
+      .optional(),
     discussionSummary: z.literal(true).optional(),
     files: z.array(ChatFileSchema).max(10).optional(),
     /** Emoji → ids of the people who reacted with it. */
@@ -147,6 +164,7 @@ export interface AppendInput {
   text: string;
   to?: string[];
   taskId?: string;
+  task?: ChatMessage['task'];
   discussionSummary?: true;
   files?: ChatMessage['files'];
   priority?: ChatMessage['priority'];
@@ -264,14 +282,14 @@ export async function findMessage(wsId: string, channel: string, id: string): Pr
   return getMessage(wsId, channel, id);
 }
 
-/** The root of the #tasks thread for a task, if one was posted. */
+/** The root of the #agent-chat thread for a task, if one was posted. */
 export async function taskThreadRoot(wsId: string, taskId: string): Promise<ChatMessage | undefined> {
   return rowsToMessages(
     db()
       .prepare(
-        "SELECT doc FROM messages WHERE ws = ? AND channel = 'tasks' AND thread IS NULL AND json_extract(doc, '$.taskId') = ? ORDER BY seq LIMIT 1"
+        "SELECT doc FROM messages WHERE ws = ? AND channel = ? AND thread IS NULL AND json_extract(doc, '$.taskId') = ? ORDER BY seq LIMIT 1"
       )
-      .all(wsId, taskId)
+      .all(wsId, TASK_CHANNEL, taskId)
   )[0];
 }
 

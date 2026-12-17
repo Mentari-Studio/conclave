@@ -1,4 +1,4 @@
-/** Conclave chat delivery: who gets a message, one session + queue per agent, and #tasks threads. */
+/** Conclave chat delivery: who gets a message, one session + queue per agent, and #agent-chat threads. */
 import { describe, it, expect, beforeEach } from 'vitest';
 import fs from 'node:fs/promises';
 import { dataPath } from '../src/config/instance.js';
@@ -230,30 +230,190 @@ describe('sessions and queue', () => {
   });
 });
 
-describe('#tasks threads', () => {
-  it('a hand-off becomes a thread; changes and the result are replies', async () => {
+describe('#agent-chat threads', () => {
+  const task = {
+    id: 't-12345678',
+    title: 'Fix login',
+    brief: 'The button does nothing',
+    ask: 'Coder, tolong benerin tombol login ya.',
+    from: 'mira',
+    to: 'coder',
+    caseName: 'shop',
+    state: 'queued',
+    attempts: 1,
+  } as Task;
+  const result = { status: 'done' as const, summary: 'Fixed', files: ['a.ts'], evidence: [] };
+
+  it('a hand-off is the sender chat line with a live card; status changes are not replies', async () => {
     const chat = service();
-    const task = {
-      id: 't-1',
+    await chat.taskChanged(task, 'created');
+    await chat.taskChanged({ ...task, state: 'running' }, 'started');
+    await chat.taskChanged({ ...task, state: 'running', reason: 'limit on x' }, 'rerouted');
+    await chat.taskChanged({ ...task, state: 'done', result }, 'done');
+    await chat.taskChanged({ ...task, caseName: 'elsewhere' }, 'created'); // no workspace: ignored
+    const { messages } = await readChannel(ws.id, 'agent-chat');
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toMatchObject({
+      author: { id: 'mira' },
+      taskId: task.id,
+      text: '@coder Coder, tolong benerin tombol login ya.',
+      task: { state: 'done', title: 'Fix login', to: 'coder', toName: 'Coder', chat: true },
+      replies: { count: 1 },
+    });
+    expect(messages[0].text).not.toContain('The button does nothing');
+    const thread = await readThread(ws.id, 'agent-chat', messages[0].id);
+    expect(thread.map((m) => [m.author.id, m.text])).toEqual([
+      ['mira', messages[0].text],
+      ['coder', 'Fixed\n\n📎 1 file: `a.ts`'],
+    ]);
+  });
+
+  it('a blocked card names who it waits for, not task ids', async () => {
+    const chat = service();
+    const { createTask } = await import('../src/agents/task-store.js');
+    const { task: up } = await createTask({
+      title: 'Copy',
+      brief: 'c',
+      from: 'mira',
+      to: 'analyst',
+      caseName: 'shop',
+      depth: 1,
+    });
+    await chat.taskChanged(
+      { ...task, state: 'blocked', dependsOn: [up.id], reason: `waiting on ${up.id}` } as Task,
+      'created'
+    );
+    expect((await readChannel(ws.id, 'agent-chat')).messages[0].task?.reason).toBe('waiting on Analyst (Copy)');
+  });
+
+  it('changes landing at once make one root, in order', async () => {
+    const chat = service();
+    await Promise.all([chat.taskChanged(task, 'created'), chat.taskChanged({ ...task, state: 'running' }, 'started')]);
+    const { messages } = await readChannel(ws.id, 'agent-chat');
+    expect(messages).toHaveLength(1);
+    expect(messages[0].task?.state).toBe('running');
+  });
+
+  it('a checked result is the checker reply, not the report again', async () => {
+    const chat = service();
+    await chat.taskChanged({ ...task, state: 'review', result }, 'review');
+    await chat.taskChanged({ ...task, state: 'done', result, checkedBy: 'mira' }, 'done');
+    const root = (await readChannel(ws.id, 'agent-chat')).messages[0];
+    const thread = await readThread(ws.id, 'agent-chat', root.id);
+    expect(thread.slice(1).map((m) => [m.author.id, m.text])).toEqual([
+      ['coder', 'Fixed\n\n📎 1 file: `a.ts`'],
+      ['mira', 'Checked, looks good 👍'],
+    ]);
+    await chat.taskChanged({ ...task, state: 'failed', reason: 'timeout' }, 'failed');
+    expect((await readThread(ws.id, 'agent-chat', root.id)).at(-1)).toMatchObject({
+      author: { kind: 'system' },
+      text: "Coder couldn't finish: it ran past its deadline.",
+    });
+  });
+});
+
+describe('talking in a task thread', () => {
+  async function running(over: Partial<Task> = {}) {
+    const { createTask, applyTaskEvent } = await import('../src/agents/task-store.js');
+    const { task } = await createTask({
       title: 'Fix login',
-      brief: 'The button does nothing',
+      brief: 'b',
+      ask: 'Coder, tolong ya',
       from: 'mira',
       to: 'coder',
       caseName: 'shop',
-      state: 'queued',
-    } as Task;
-    await chat.taskChanged(task, 'created');
-    await chat.taskChanged({ ...task, state: 'running' }, 'started');
-    await chat.taskChanged(
-      { ...task, state: 'done', result: { status: 'done', summary: 'Fixed', files: ['a.ts'], evidence: [] } },
-      'done'
+      depth: 1,
+      ...over,
+    });
+    return applyTaskEvent(task.id, { type: 'start', sessionId: 'w-coder', cli: 'claude', now: clock });
+  }
+
+  it('the plan reaches the sender once; the sender reply reaches the worker and counts as waiting', async () => {
+    const chat = service();
+    const t = await running();
+    await chat.taskChanged(t, 'started');
+    await chat.postAgent(
+      ws,
+      { id: 'coder', name: 'Coder', sessionId: 'w-coder' },
+      { channel: 'agent-chat', thread: t.id, text: 'Siap! Rencana:\n- cek handler' }
     );
-    await chat.taskChanged({ ...task, caseName: 'elsewhere' }, 'created'); // no workspace: ignored
-    const { messages } = await readChannel(ws.id, 'tasks');
+    await chat.postAgent(
+      ws,
+      { id: 'coder', name: 'Coder', sessionId: 'w-coder' },
+      { channel: 'agent-chat', thread: t.id, text: 'Update: handler ketemu' }
+    );
+    await settle();
+    expect(log.filter((l) => l.includes('s-mira'))).toHaveLength(1); // the plan only, never the update
+    const root = (await readChannel(ws.id, 'agent-chat')).messages[0];
+    await chat.postAgent(
+      ws,
+      { id: 'mira', name: 'Mira' },
+      { channel: 'agent-chat', thread: root.id, text: 'Sip, cek mobile juga' }
+    );
+    await settle();
+    expect(log).toContain('send w-coder [Conclave] Mira replied in the thread of');
+    expect((await readChannel(ws.id, 'agent-chat')).messages[0].task?.waiting).toBe(1);
+    await chat.postAgent(
+      ws,
+      { id: 'coder', name: 'Coder', sessionId: 'w-coder' },
+      { channel: 'agent-chat', thread: t.id, text: 'Oke, noted' }
+    );
+    expect((await readChannel(ws.id, 'agent-chat')).messages[0].task?.waiting).toBe(0);
+  });
+
+  it('a ping for a busy agent goes to its task session now and its chat session after the task', async () => {
+    const chat = service();
+    const t = await running();
+    await chat.taskChanged(t, 'started');
+    const m = await chat.postHuman(ws, { channel: 'general', text: '@coder ide baru: dark mode' }, boss);
+    await settle();
+    expect(m.to).toEqual(['coder']);
+    expect(log).toEqual(['send w-coder [Conclave] While you work on task "Fix l']);
+    const { applyTaskEvent } = await import('../src/agents/task-store.js');
+    const done = await applyTaskEvent(t.id, {
+      type: 'result',
+      result: { status: 'done', summary: 'Fixed', files: [], evidence: [] },
+      now: clock,
+    });
+    await chat.taskChanged(done, 'done');
+    await settle();
+    expect(log.at(-1)).toMatch(/^start s-coder-\d+ prompt$/);
+  });
+
+  it('a worker post in #agent-chat with no thread lands in its task thread', async () => {
+    const chat = service();
+    const t = await running();
+    await chat.taskChanged(t, 'started');
+    await chat.postAgent(
+      ws,
+      { id: 'coder', name: 'Coder', sessionId: 'w-coder' },
+      { channel: 'agent-chat', text: 'Noted' }
+    );
+    const { messages } = await readChannel(ws.id, 'agent-chat');
     expect(messages).toHaveLength(1);
-    expect(messages[0]).toMatchObject({ author: { id: 'mira' }, taskId: 't-1', replies: { count: 2 } });
-    expect(messages[0].text).toMatch(/^@coder Fix login/);
-    const thread = await readThread(ws.id, 'tasks', messages[0].id);
-    expect(thread.map((m) => m.text)).toEqual([messages[0].text, 'Coder started.', '**done**: Fixed\n\nFiles: a.ts']);
+    expect(messages[0].replies?.count).toBe(1);
+  });
+
+  it('a restart keeps the relayed plan and the waiting ping', async () => {
+    const before = service();
+    const t = await running();
+    await before.taskChanged(t, 'started');
+    const coder = { id: 'coder', name: 'Coder', sessionId: 'w-coder' };
+    await before.postAgent(ws, coder, { channel: 'agent-chat', thread: t.id, text: 'Rencana: cek handler' });
+    await before.postHuman(ws, { channel: 'general', text: '@coder ide baru' }, boss);
+    await settle();
+    const after = service(); // a new process: nothing in memory
+    await after.postAgent(ws, coder, { channel: 'agent-chat', thread: t.id, text: 'Update lagi' });
+    await settle();
+    expect(log.filter((l) => l.includes('s-mira'))).toHaveLength(1);
+    const { applyTaskEvent } = await import('../src/agents/task-store.js');
+    const done = await applyTaskEvent(t.id, {
+      type: 'result',
+      result: { status: 'done', summary: 'Fixed', files: [], evidence: [] },
+      now: clock,
+    });
+    await after.taskChanged(done, 'done');
+    await settle();
+    expect(log.at(-1)).toMatch(/^start s-coder-\d+ prompt$/);
   });
 });

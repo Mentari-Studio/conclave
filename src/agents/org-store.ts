@@ -103,7 +103,9 @@ export function orgSliceItems(org: Org, id: string, nameOf: (id: string) => stri
   items.push(`Your direct reports: ${list(reportsOf(org, id))}.`);
   items.push(`Your peers: ${list(peersOf(org, id))}.`);
   items.push(
-    `You may hand work (delegate_task tool) to: ${list(delegatesOf(org, id))}. Anyone else is refused by the server.`
+    `You may hand work (delegate_task tool) to: ${list(delegatesOf(org, id))}. Anyone else is refused by the server. ` +
+      'Hand work over like a teammate in chat (its `message`), keep the detail in the brief, and answer their ' +
+      'plan and result in the task thread in a line or two.'
   );
   items.push(`When stuck or out of scope, escalate to ${n(node?.escalateTo ?? node?.reportsTo ?? ORG_ROOT)}.`);
   return items;

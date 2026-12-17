@@ -552,13 +552,25 @@ const AGENT_TOOL_DEFINITIONS: ToolDefinition[] = [
     description:
       'Start a task for one of your reports or peers. It runs in its own session; you get a task id at once. ' +
       'Poll task_status, then read task_result (a short structured answer, not the worker transcript). ' +
-      'Give a self-contained brief: the worker sees only this text plus its own memory.',
+      'Give a self-contained brief: the worker sees only this text plus its own memory. The team chat (#agent-chat) ' +
+      'shows only your `message`, so write that like a teammate handing work over; the brief stays behind ' +
+      '"View brief". The worker posts its plan in the task thread before it starts: answer there (post_message, ' +
+      'channel "agent-chat", thread = the task id) with a quick ok or a correction, which reaches it while it works. ' +
+      'When its result comes back, answer it in that thread in a line or two (thanks, and what happens next).',
     inputSchema: {
       type: 'object',
       properties: {
         to: { type: 'string', maxLength: 40, description: 'Agent id from list_agents.' },
         title: { type: 'string', minLength: 1, maxLength: 200 },
         brief: { type: 'string', minLength: 1, maxLength: 20000 },
+        message: {
+          type: 'string',
+          maxLength: 2000,
+          description:
+            'What you say to them in the #agent-chat chat, which the user reads: like a teammate, at most about 10 ' +
+            'sentences, bullets fine (e.g. "Theo, tolong review hasil merge ya, fokus ke security dan test."). ' +
+            'Defaults to the title.',
+        },
         depends_on: {
           type: 'array',
           items: { type: 'string', maxLength: 44 },
@@ -671,8 +683,16 @@ const AGENT_TOOL_DEFINITIONS: ToolDefinition[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        channel: { type: 'string', maxLength: 44, description: 'e.g. "general", "tasks", or your DM "dm-<your id>"' },
-        thread: { type: 'string', maxLength: 30, description: 'The thread id to reply in; omit for a new message' },
+        channel: {
+          type: 'string',
+          maxLength: 44,
+          description: 'e.g. "general", "agent-chat", or your DM "dm-<your id>"',
+        },
+        thread: {
+          type: 'string',
+          maxLength: 30,
+          description: 'The thread id to reply in (in #agent-chat, your task id works too); omit for a new message',
+        },
         discussion_turn: {
           type: 'string',
           maxLength: 120,
@@ -1803,6 +1823,8 @@ export function createToolRunner(deps: ToolRunnerDeps) {
         title: readString(args, 'title', { required: true, max: 200 }),
         brief: readString(args, 'brief', { required: true, max: 20000 }),
       };
+      const message = readString(args, 'message', { max: 2000 });
+      if (message) body.ask = message;
       if (args.worktree !== undefined) body.worktree = readBool(args, 'worktree', false);
       if (Array.isArray(args.depends_on)) {
         const depsList = args.depends_on.filter((x): x is string => typeof x === 'string' && x.length > 0).slice(0, 20);

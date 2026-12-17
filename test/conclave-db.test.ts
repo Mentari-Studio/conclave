@@ -1,14 +1,23 @@
 /** conclave.db: clean unified SQLite schema, transactions, docs CRUD, and FTS5 sync. */
 import { describe, it, expect, beforeEach } from 'vitest';
-import { db, deleteDoc, getDoc, listDocs, putDoc, resetConclaveDbForTests, tx } from '../src/agents/conclave-db.js';
+import {
+  closeConclaveDb,
+  db,
+  deleteDoc,
+  getDoc,
+  listDocs,
+  putDoc,
+  resetConclaveDbForTests,
+  tx,
+} from '../src/agents/conclave-db.js';
 
 beforeEach(() => {
   resetConclaveDbForTests();
 });
 
 describe('conclave-db', () => {
-  it('initializes all normalized tables and FTS5 triggers on version 2', () => {
-    expect(Number(db().prepare('PRAGMA user_version').get()?.user_version)).toBe(2);
+  it('initializes all normalized tables and FTS5 triggers on version 4', () => {
+    expect(Number(db().prepare('PRAGMA user_version').get()?.user_version)).toBe(4);
     for (const tbl of [
       'docs',
       'workspaces',
@@ -26,6 +35,52 @@ describe('conclave-db', () => {
     ]) {
       expect(db().prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(tbl)?.name).toBe(tbl);
     }
+  });
+
+  it('v4 moves the old #tasks channel to #agent-chat', () => {
+    const d = db();
+    d.prepare('INSERT INTO messages (id, ws, channel, thread, ts, text, doc) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+      'm-1',
+      'w',
+      'tasks',
+      null,
+      1,
+      'hi',
+      JSON.stringify({ id: 'm-1', channel: 'tasks', text: 'hi' })
+    );
+    d.prepare('INSERT INTO channel_reads (username, ws, channel, last_read_ts) VALUES (?, ?, ?, ?)').run(
+      'u',
+      'w',
+      'tasks',
+      1
+    );
+    d.prepare(
+      'INSERT INTO workspaces (id, name, case_name, host, created_at, updated_at, doc) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    ).run(
+      'w',
+      'W',
+      'w',
+      'local',
+      1,
+      1,
+      JSON.stringify({
+        channels: [
+          { id: 'general', topic: '' },
+          { id: 'tasks', topic: 'Work handed between agents' },
+        ],
+      })
+    );
+    d.exec('PRAGMA user_version = 3');
+    closeConclaveDb();
+
+    const after = db();
+    expect(Number(after.prepare('PRAGMA user_version').get()?.user_version)).toBe(4);
+    const msg = after.prepare('SELECT channel, doc FROM messages WHERE id = ?').get('m-1');
+    expect(msg?.channel).toBe('agent-chat');
+    expect(JSON.parse(String(msg?.doc)).channel).toBe('agent-chat');
+    expect(after.prepare('SELECT channel FROM channel_reads').get()?.channel).toBe('agent-chat');
+    const ws = JSON.parse(String(after.prepare('SELECT doc FROM workspaces WHERE id = ?').get('w')?.doc));
+    expect(ws.channels.map((c: { id: string }) => c.id)).toEqual(['general', 'agent-chat']);
   });
 
   it('supports docs CRUD and transactional rollback', () => {

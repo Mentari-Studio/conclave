@@ -66,6 +66,7 @@ import {
   getWorkspace,
   listWorkspaces,
   orgForCase,
+  TASK_CHANNEL,
   updateWorkspace,
   updateWorkspaceLogo,
   WORKSPACE_ID_PATTERN,
@@ -96,6 +97,7 @@ const DelegateSchema = z
     to: z.string().max(40),
     title: z.string().trim().min(1).max(200),
     brief: z.string().trim().min(1).max(20_000),
+    ask: z.string().trim().max(2000).optional(),
     dependsOn: z.array(z.string().max(44)).max(20).optional(),
     worktree: z.boolean().optional(),
     deadlineMinutes: z.number().int().min(1).max(1440).optional(),
@@ -695,7 +697,7 @@ export function registerAgentOrgRoutes(
           origin = workerTask.origin;
         } else if (workerTask?.caseName) {
           const ws = workspaces.find((w) => w.caseName === workerTask.caseName);
-          if (ws) origin = { workspace: ws.id, channel: 'tasks', thread: workerTask.id };
+          if (ws) origin = { workspace: ws.id, channel: TASK_CHANNEL, thread: workerTask.id };
         }
       }
       const ws = workspaces.find((w) => w.id === origin?.workspace || (who.caseName && w.caseName === who.caseName));

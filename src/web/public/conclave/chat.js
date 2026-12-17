@@ -16,7 +16,7 @@ import { NAV, clockOpts } from './pages.js';
 import { onEventConnection, subscribe } from './events.js';
 import { BASE, currentPath, link, navigate } from './router.js';
 import { agentAvatar } from './avatar.js';
-import { WorkspacePage, noteOpened } from './workspaces.js';
+import { AddAgentsDialog, WorkspacePage, noteOpened } from './workspaces.js';
 import { WorkspaceLogo } from './workspace-logo.js';
 import { useDismiss, useMenu, PageHead } from './page-controls.js';
 import { WorkspaceCodeEditor } from './monaco-editor.js';
@@ -301,14 +301,14 @@ function Blocks({ blocks, agents, me }) {
 const LONG_CHARS = 1500;
 const LONG_LINES = 18;
 /** A message's text; a long one is cut with "Show more" (like Mattermost), emoji alone shows large. */
-export function Body({ text, agents, me, compact = false }) {
+export function Body({ text, agents, me, compact = false, full = false }) {
   const lines = text.split('\n').length;
   const preview = compact && (text.length > 220 || lines > 6);
   const box = useRef(null);
   const content = useRef(null);
   const [open, setOpen] = useState(false);
   const [overflows, setOverflows] = useState(false);
-  const long = preview ? overflows : text.length > LONG_CHARS || lines > LONG_LINES;
+  const long = !full && (preview ? overflows : text.length > LONG_CHARS || lines > LONG_LINES);
   useEffect(() => {
     if (!preview || open) return;
     const measure = () => {
@@ -746,7 +746,7 @@ function MessageActions({ m, c, inThread, onEdit }) {
         ${c.following(m) ? 'Unfollow thread' : 'Follow thread'}
       </button>`}
       ${root &&
-      !m.channel.startsWith('tasks') &&
+      !m.channel === 'agent-chat' &&
       html`<button type="button" role="menuitem" onClick=${run(() => c.markUnread(m))}>Mark as unread</button>`}
       <button type="button" role="menuitem" onClick=${() => setOpen('remind')}>Remind me… ›</button>
       <button type="button" role="menuitem" onClick=${run(() => c.forward(m))}>Forward…</button>
@@ -884,6 +884,94 @@ function AckBar({ m, c }) {
   </div>`;
 }
 
+const TASK_STATE = {
+  blocked: ['Waiting on another task', ''],
+  queued: ['Waiting to start', ''],
+  running: ['Working…', 'state-running'],
+  review: ['Needs lead check', 'warn'],
+  done: ['Done', 'good'],
+  failed: ['Failed', 'state-failed'],
+  cancelled: ['Cancelled', 'state-cancelled'],
+};
+
+/** A hand-off's brief, result evidence and files: what the chat line leaves out. */
+function TaskBrief({ taskId, c, onClose }) {
+  const ref = useRef(null);
+  const [task, setTask] = useState(null);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    ref.current?.showModal?.();
+    api(`api/tasks/${encodeURIComponent(taskId)}`).then((r) => (r.ok ? setTask(r.json.data) : setErr(errorText(r))));
+  }, [taskId]);
+  const name = (id) => (id === 'human' ? 'You' : (c.agents.get?.(id)?.name ?? id));
+  return html`<dialog
+    class="modal-sheet task-brief"
+    ref=${ref}
+    aria-labelledby="task-brief-title"
+    onClose=${onClose}
+    onCancel=${onClose}
+    onClick=${(e) => e.target === ref.current && onClose()}
+  >
+    <header class="modal-sheet-head">
+      <div>
+        <h2 id="task-brief-title">${task?.title ?? 'Task brief'}</h2>
+        ${task && html`<p class="meta">${name(task.from)} → ${name(task.to)}</p>`}
+      </div>
+      <button type="button" class="icon-btn" onClick=${onClose} aria-label="Close brief" title="Close">×</button>
+    </header>
+    <div class="modal-sheet-body">
+      ${err && html`<p class="error" role="alert">${err}</p>`} ${!task && !err && html`<p class="meta">Loading…</p>`}
+      ${task &&
+      html`<section class="task-brief-sec">
+          <h3>Brief</h3>
+          <${Body} text=${task.brief} agents=${c.agents} me=${c.me} full />
+        </section>
+        ${task.result?.files?.length > 0 &&
+        html`<section class="task-brief-sec">
+          <h3>Files (${task.result.files.length})</h3>
+          <ul class="task-brief-list mono">
+            ${task.result.files.map((f) => html`<li key=${f}>${f}</li>`)}
+          </ul>
+        </section>`}
+        ${task.result?.evidence?.length > 0 &&
+        html`<section class="task-brief-sec">
+          <h3>Evidence</h3>
+          <ul class="task-brief-list mono">
+            ${task.result.evidence.map((e, i) => html`<li key=${i}>${e}</li>`)}
+          </ul>
+        </section>`}`}
+    </div>
+  </dialog>`;
+}
+
+/**
+ * A #agent-chat thread root: the sender's line to the worker, with a card for the task's live state. Roots from
+ * before the card carry the whole brief in their text, so only their first line shows; the brief opens apart.
+ */
+function TaskRoot({ m, c }) {
+  const [brief, setBrief] = useState(false);
+  const t = m.task;
+  const text = t?.chat ? m.text : m.text.split('\n\n')[0];
+  const [label, tone] = TASK_STATE[t?.state] ?? [];
+  const why = t?.reason && ['blocked', 'queued', 'review', 'failed', 'cancelled'].includes(t.state) ? t.reason : '';
+  const open = html`<button type="button" class="linkish small task-card-brief" onClick=${() => setBrief(true)}>
+    View brief
+  </button>`;
+  return html`<${Body} text=${text} agents=${c.agents} me=${c.me} /> ${!t &&
+    html`<div class="task-card bare">${open}</div>`}
+    ${t &&
+    html`<div class="task-card">
+      ${label && html`<span class=${'badge ' + tone} title=${t.reason || undefined}>${label}</span>`}
+      ${t?.chat && html`<span class="task-card-title">${t.title}</span>`}
+      ${t?.waiting > 0 &&
+      html`<span class="badge warn" title="Messages ${t.toName} has not answered yet"
+        >${t.waiting === 1 ? '1 message waiting' : `${t.waiting} messages waiting`}</span
+      >`}
+      ${open} ${why && html`<p class="meta task-card-why">${why}</p>`}
+    </div>`}
+    ${brief && html`<${TaskBrief} taskId=${m.taskId} c=${c} onClose=${() => setBrief(false)} />`}`;
+}
+
 function Message({ m, c, inThread, grouped, root }) {
   const [editing, setEditing] = useState(false);
   const isEditing = editing || c.editId === m.id;
@@ -935,13 +1023,15 @@ function Message({ m, c, inThread, grouped, root }) {
         ? html`<p class="meta deleted-text">(message deleted)</p>`
         : isEditing
           ? html`<${EditBox} m=${m} c=${c} onDone=${endEdit} />`
-          : m.text &&
-            html`<${Body}
-                text=${m.text}
-                agents=${c.agents}
-                me=${c.me}
-                compact=${inThread && !m.discussionSummary}
-              />${m.editedAt && html`<${Edited} m=${m} />`} <${LinkCard} text=${m.text} />`}
+          : m.taskId && !m.thread && m.text
+            ? html`<${TaskRoot} m=${m} c=${c} />`
+            : m.text &&
+              html`<${Body}
+                  text=${m.text}
+                  agents=${c.agents}
+                  me=${c.me}
+                  compact=${inThread && !m.discussionSummary}
+                />${m.editedAt && html`<${Edited} m=${m} />`} <${LinkCard} text=${m.text} />`}
       ${m.files?.length > 0 && html`<${Files} m=${m} c=${c} />`}
       ${m.requestAck && !m.deleted && html`<${AckBar} m=${m} c=${c} />`}
       <${Reactions} m=${m} c=${c} />
@@ -2321,7 +2411,7 @@ function ChannelAccess({ wsId, ch, onChange }) {
     });
   }, [wsId, ch]);
   if (!data || (!data.private && !data.canManage)) return null;
-  const open = ch === 'general' || ch === 'tasks';
+  const open = ch === 'general' || ch === 'agent-chat';
   const guests = people.filter((m) => m.guest);
   const send = async (path, opts) => {
     setErr('');
@@ -3898,6 +3988,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
   const [unreadsOnly, setUnreadsOnly] = useState(() => lsGet(UNREADS_KEY) === '1');
   const [rowMenu, setRowMenu] = useState(null);
   const [browse, setBrowse] = useState(false);
+  const [addingAgents, setAddingAgents] = useState(false);
   const [switcher, setSwitcher] = useState(false);
   const [ask, setAsk] = useState(null); // AskText props
   const [threadTab, setThreadTab] = useState('all');
@@ -4207,8 +4298,8 @@ export function ChatPage({ id, channel, me, shell, view }) {
       }),
     [id]
   );
-  // #tasks: the thread's root names its task; the reply hint names who works on it.
-  const rootTask = channel === 'tasks' ? threadMsgs[0]?.taskId : null;
+  // #agent-chat: the thread's root names its task; the reply hint names who works on it.
+  const rootTask = channel === 'agent-chat' ? threadMsgs[0]?.taskId : null;
   useEffect(() => {
     setTaskWorker('');
     if (rootTask && amAdmin) api(`api/tasks/${enc(rootTask)}`).then((r) => r.ok && setTaskWorker(r.json.data.to ?? ''));
@@ -4734,7 +4825,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
       toast(`You left #${x}. Find it again in Browse channels.`);
       if (x === channel) navigate(`/w/${enc(id)}/c/general`);
     },
-    canArchive: (x) => amAdmin && !x.startsWith('dm-') && x !== 'general' && x !== 'tasks',
+    canArchive: (x) => amAdmin && !x.startsWith('dm-') && x !== 'general' && x !== 'agent-chat',
     archive: (x) => setArchived(x, true),
     rename: (x) => renameChannel(x),
     editTopic: (x) => editTopic(x),
@@ -4865,7 +4956,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
             }}
         placeholder=${noteTo
           ? 'Write a private note…'
-          : channel === 'tasks'
+          : channel === 'agent-chat'
             ? `Your reply goes to ${taskWorker ? (agents.get(taskWorker)?.name ?? taskWorker) : 'the worker'} as an instruction…`
             : 'Reply to thread…'}
         wsId=${id}
@@ -5193,6 +5284,12 @@ export function ChatPage({ id, channel, me, shell, view }) {
                   <button class="side-btn" onClick=${() => setBrowse(true)}>
                     <span class="hash" aria-hidden="true">⌕</span>Browse channels
                   </button>`}
+                ${g.key === 'dms' &&
+                amAdmin &&
+                !unreadsOnly &&
+                html`<button class="side-btn side-add-agent" onClick=${() => setAddingAgents(true)}>
+                  <span class="side-add-av" aria-hidden="true">+</span>Add agents
+                </button>`}
               <//>`
           )}
           ${amAdmin &&
@@ -5494,7 +5591,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
                         <p>
                           ${dm
                             ? `This is your direct message with ${dm.name}. Anything you write here goes to them.`
-                            : channel === 'tasks'
+                            : channel === 'agent-chat'
                               ? 'Work agents hand to each other shows up here, one thread per task.'
                               : ch?.readOnly
                                 ? 'Only you post here. Agents can read it but never answer or write.'
@@ -5518,7 +5615,7 @@ export function ChatPage({ id, channel, me, shell, view }) {
                         ${!dm &&
                         !ch?.archived &&
                         !ch?.readOnly &&
-                        channel !== 'tasks' &&
+                        channel !== 'agent-chat' &&
                         ws.agents.length > 0 &&
                         html`<div class="starter-prompts" aria-label="Suggested prompts">
                           ${[
@@ -5639,6 +5736,21 @@ export function ChatPage({ id, channel, me, shell, view }) {
               api(`${base}/channels`).then((r) => r.ok && setLists((l) => ({ ...l, channels: r.json.data.channels }))),
           }}
           onClose=${() => setSide(null)}
+        />`}
+        ${addingAgents &&
+        ws &&
+        html`<${AddAgentsDialog}
+          agents=${[...agents.values()]}
+          ws=${ws}
+          onClose=${() => setAddingAgents(false)}
+          onAdd=${async (ids) => {
+            const r = await api(base, { method: 'PUT', body: { agents: [...ws.agents, ...ids] } });
+            if (!r.ok) return errorText(r, 'Could not add the agents.');
+            setWs(r.json.data);
+            const c = await api(base + '/channels');
+            if (c.ok) setLists(c.json.data);
+            toast(ids.length > 1 ? `${ids.length} agents added.` : 'Agent added.');
+          }}
         />`}
         ${browse &&
         html`<${BrowseChannels}

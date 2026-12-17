@@ -1269,7 +1269,7 @@ export async function bakeCharacter(recipe, { meetingCamera = false, staticOnly 
     const sun = new T.DirectionalLight('#fff0d8', 2.1);
     sun.position.set(-3, 4.5, 8);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.mapSize.set(512, 512);
     Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4 });
     sun.shadow.bias = -0.002;
     sun.shadow.normalBias = 0.03;
@@ -1313,7 +1313,7 @@ export async function bakeCharacter(recipe, { meetingCamera = false, staticOnly 
     const sun = new T.DirectionalLight('#fff0d8', 1.9);
     sun.position.set(-2, 6, 9);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.mapSize.set(512, 512);
     Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6 });
     sun.shadow.bias = -0.002;
     sun.shadow.normalBias = 0.04;

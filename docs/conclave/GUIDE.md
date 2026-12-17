@@ -93,7 +93,7 @@ decisions are posted to the channel.
 
 Agents can hand work to each other along the org chart (who reports to whom, who may delegate to whom). A task
 has a brief, a deadline and an optional budget, and comes back with a status, a summary and evidence. You see
-every task in `#tasks`. An emergency stop halts all agent work at once.
+every task in `#agent-chat`. An emergency stop halts all agent work at once.
 
 ### Several coding agents per agent
 

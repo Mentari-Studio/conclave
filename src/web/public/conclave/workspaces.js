@@ -89,6 +89,104 @@ function AgentPicker({ agents, picked, lead, onChange, idPrefix }) {
   </fieldset>`;
 }
 
+/**
+ * The org after the lead changes to `next` (or to nobody): the new lead reports to you, and whoever reported to
+ * the old lead (the old lead too) reports to the new one, or to you when there is none.
+ */
+function orgWithLead(ws, next) {
+  const old = ws.lead;
+  const boss = next || 'human';
+  const nodes = Object.fromEntries(Object.entries(ws.org.nodes).map(([k, v]) => [k, { ...v }]));
+  for (const [k, v] of Object.entries(nodes)) {
+    if (k === next) continue;
+    if (old ? v.reportsTo === old || k === old : v.reportsTo === 'human') v.reportsTo = boss;
+  }
+  if (next) nodes[next] = { ...nodes[next], reportsTo: 'human' };
+  return { ...ws.org, nodes };
+}
+
+/** Asks before an agent leaves a workspace; true when the person said yes. */
+export function confirmRemoveAgent(agentName, wsName) {
+  return uiConfirm(
+    `${agentName} stops getting work in ${wsName} and leaves its org chart (anyone reporting to ${agentName} moves to the lead). Past messages stay, and you can add ${agentName} back anytime.`,
+    { title: `Remove ${agentName}?`, tone: 'danger', confirmText: 'Remove' }
+  );
+}
+
+/** Picks agents not yet in the workspace; `onAdd(ids)` saves them. Shared by Workspace settings and the chat sidebar. */
+export function AddAgentsDialog({ agents, ws, onAdd, onClose }) {
+  const box = useRef(null);
+  const [picked, setPicked] = useState([]);
+  const [q, setQ] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  useEffect(() => box.current?.showModal?.(), []);
+  const outside = agents.filter((a) => !ws.agents.includes(a.id));
+  const roleOf = (a) => (a.role ? a.role.split(':')[0].trim() : '');
+  const needle = q.trim().toLowerCase();
+  const shown = outside.filter((a) =>
+    [a.name, roleOf(a), a.preferredCli].some((x) => x?.toLowerCase().includes(needle))
+  );
+  const toggle = (aid) => setPicked(picked.includes(aid) ? picked.filter((x) => x !== aid) : [...picked, aid]);
+  return html`<dialog class="add-agents" ref=${box} onClose=${onClose} onCancel=${onClose} aria-labelledby="aa-title">
+    <form
+      onSubmit=${async (e) => {
+        e.preventDefault();
+        if (!picked.length) return;
+        setBusy(true);
+        setErr('');
+        const problem = await onAdd(picked);
+        setBusy(false);
+        if (problem) setErr(problem);
+        else onClose();
+      }}
+    >
+      <header class="aa-head">
+        <h2 id="aa-title">Add agents to ${ws.name}</h2>
+        <p class="meta">Pick who joins. They report to the lead; change that later in the org chart.</p>
+      </header>
+      ${outside.length === 0
+        ? html`<div class="aa-empty">
+            <p>Every agent is already in this workspace.</p>
+            <a class="btn" href=${BASE + 'agents'} onClick=${link('/agents')}>Create a new agent</a>
+          </div>`
+        : html`${outside.length > 6 &&
+            html`<input
+              class="aa-search"
+              type="search"
+              placeholder="Search by name, role or CLI"
+              aria-label="Search agents"
+              value=${q}
+              onInput=${(e) => setQ(e.currentTarget.value)}
+            />`}
+            <ul class="aa-grid" role="list">
+              ${shown.map((a) => {
+                const on = picked.includes(a.id);
+                return html`<li key=${a.id}>
+                  <button type="button" class="aa-card" aria-pressed=${on} onClick=${() => toggle(a.id)}>
+                    <img class="av" src=${agentAvatar(a)} alt="" width="40" height="40" />
+                    <span class="aa-info">
+                      <strong>${a.name}</strong>
+                      <span class="meta">${[roleOf(a) || 'Agent', a.preferredCli].filter(Boolean).join(' · ')}</span>
+                    </span>
+                    <span class="aa-tick" aria-hidden="true">${on ? '✓' : ''}</span>
+                  </button>
+                </li>`;
+              })}
+              ${shown.length === 0 && html`<li class="meta aa-none">No agent matches “${q}”.</li>`}
+            </ul>`}
+      ${err && html`<p class="error" role="alert">${err}</p>`}
+      <footer class="aa-foot">
+        <span class="meta grow">${picked.length ? `${picked.length} selected` : ''}</span>
+        <button type="button" class="btn" onClick=${onClose}>Cancel</button>
+        <button class="btn primary" disabled=${!picked.length || busy}>
+          ${picked.length > 1 ? `Add ${picked.length} agents` : 'Add agent'}
+        </button>
+      </footer>
+    </form>
+  </dialog>`;
+}
+
 // ---------------------------------------------------------------- folder picker
 
 /** Folders only, one level at a time, through the server's path picker (its roots and blocked trees). */
@@ -526,7 +624,76 @@ export function Home({ admin = true }) {
 
 // ---------------------------------------------------------------- workspace overview
 
-function OrgCard({ name, role, avatar, lead }) {
+/**
+ * A card's ⋯ menu: closes on a pick, a click outside or Escape. Fixed to the viewport (and moved on scroll),
+ * because the org box scrolls sideways and would clip it.
+ */
+function CardMenu({ name, items }) {
+  const [at, setAt] = useState(null);
+  const open = !!at;
+  const setOpen = (on) => setAt(on ? wrap.current.getBoundingClientRect() : null);
+  const wrap = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setAt(null);
+    const away = (e) => !wrap.current?.contains(e.target) && close();
+    const esc = (e) => e.key === 'Escape' && close();
+    document.addEventListener('pointerdown', away);
+    document.addEventListener('keydown', esc);
+    const follow = () => wrap.current && setAt(wrap.current.getBoundingClientRect());
+    window.addEventListener('scroll', follow, true);
+    window.addEventListener('resize', follow);
+    return () => {
+      document.removeEventListener('pointerdown', away);
+      document.removeEventListener('keydown', esc);
+      window.removeEventListener('scroll', follow, true);
+      window.removeEventListener('resize', follow);
+    };
+  }, [open]);
+  return html`<span class=${'org-card-menu' + (open ? ' open' : '')} ref=${wrap}>
+    <button
+      type="button"
+      class="org-card-more"
+      aria-label=${`Options for ${name}`}
+      title="Options"
+      aria-haspopup="menu"
+      aria-expanded=${open}
+      onClick=${() => setOpen(!open)}
+    >
+      ⋯
+    </button>
+    ${open &&
+    html`<div
+      class="pop menu-pop"
+      role="menu"
+      aria-label=${`Options for ${name}`}
+      style=${{
+        position: 'fixed',
+        right: innerWidth - at.right + 'px',
+        // Opens upward when the card sits near the bottom of the window.
+        ...(at.bottom + 140 > innerHeight
+          ? { top: 'auto', bottom: innerHeight - at.top + 4 + 'px' }
+          : { top: at.bottom + 4 + 'px' }),
+      }}
+    >
+      ${items.map(
+        (it) =>
+          html`<button
+            type="button"
+            role="menuitem"
+            key=${it.label}
+            class=${it.danger ? 'danger' : ''}
+            disabled=${it.disabled}
+            onClick=${() => (setOpen(false), it.run())}
+          >
+            <span>${it.label}${it.hint && html`<small class="menu-hint">${it.hint}</small>`}</span>
+          </button>`
+      )}
+    </div>`}
+  </span>`;
+}
+
+function OrgCard({ name, role, avatar, lead, menu }) {
   return html`<span class="org-card">
     <span class="org-card-avatar">
       ${avatar
@@ -551,45 +718,72 @@ function OrgCard({ name, role, avatar, lead }) {
       </span>
       <span class="meta">${role}</span>
     </span>
+    ${menu?.length > 0 && html`<${CardMenu} name=${name} items=${menu} />`}
   </span>`;
 }
 
 /**
- * The workspace's org chart as a tree: you at the top, then whoever reports to you (the lead), and so on.
- * An agent whose manager is not in this workspace hangs under you. A cycle stops at the second visit.
+ * The workspace's org chart as groups, one per manager: who reports to you, then who reports to each agent.
+ * Cards wrap in a grid, so a wide team never scrolls sideways. An agent whose manager is not here sits under you.
  */
-function OrgChart({ ws, byId }) {
+function OrgChart({ ws, byId, menuFor, onAdd }) {
   const { roles } = useRoles();
   const roleLabels = new Map(roles.map(({ id, label }) => [id, label]));
   const boss = (aid) => {
     const to = ws.org.nodes[aid]?.reportsTo;
     return !to || to === 'human' || !ws.agents.includes(to) ? 'human' : to;
   };
+  const nameOf = (aid) => byId.get(aid)?.name ?? aid;
+  // New agents report to the lead, so the add card sits among the lead's reports (under you when there is no lead).
+  const addHere = ws.lead && ws.agents.includes(ws.lead) ? ws.lead : 'human';
+  const groups = [];
   const seen = new Set();
-  const node = (aid) => {
-    if (seen.has(aid)) return null;
-    seen.add(aid);
-    const kids = ws.agents.filter((x) => x !== aid && boss(x) === aid);
+  const queue = ['human'];
+  while (queue.length) {
+    const m = queue.shift();
+    const kids = ws.agents.filter((x) => x !== m && !seen.has(x) && boss(x) === m);
+    kids.forEach((k) => seen.add(k));
+    if (kids.length || (m === addHere && onAdd)) groups.push({ m, kids });
+    queue.push(...kids);
+  }
+  const card = (aid) => {
     const a = byId.get(aid);
-    const role = roleLabels.get(a?.roleId) || a?.role?.trim() || a?.roleId?.replaceAll('-', ' ') || 'Agent';
+    // A free-text role may carry a description after a colon; the card shows the title only.
+    const role =
+      roleLabels.get(a?.roleId) || a?.role?.split(':')[0].trim() || a?.roleId?.replaceAll('-', ' ') || 'Agent';
     return html`<li key=${aid}>
-      <${OrgCard} name=${a?.name ?? aid} role=${role} avatar=${a && agentAvatar(a)} lead=${ws.lead === aid} />
-      ${kids.length > 0 &&
-      html`<ul>
-        ${kids.map(node)}
-      </ul>`}
+      <${OrgCard}
+        name=${nameOf(aid)}
+        role=${role}
+        avatar=${a && agentAvatar(a)}
+        lead=${ws.lead === aid}
+        menu=${menuFor?.(aid, nameOf(aid))}
+      />
     </li>`;
   };
-  const top = ws.agents.filter((aid) => boss(aid) === 'human');
-  return html`<ul class="org-tree" aria-label="Who reports to whom">
-    <li>
-      <${OrgCard} name="You" role="Workspace owner" />
-      ${top.length > 0 &&
-      html`<ul>
-        ${top.map(node)}
-      </ul>`}
-    </li>
-  </ul>`;
+  const addCard =
+    onAdd &&
+    html`<li key="+add">
+      <button type="button" class="org-card org-card-add" onClick=${onAdd}>
+        <span class="org-card-avatar" aria-hidden="true">+</span>
+        <span class="org-card-info"><strong>Add agents</strong><span class="meta">Join this team</span></span>
+      </button>
+    </li>`;
+  return html`<div class="org-groups">
+    ${groups.map(
+      ({ m, kids }) =>
+        html`<section
+          class="org-group"
+          key=${m}
+          aria-label=${m === 'human' ? 'Reports to you' : `Reports to ${nameOf(m)}`}
+        >
+          <h3 class="org-group-title">${m === 'human' ? 'Reports to you' : `Reports to ${nameOf(m)}`}</h3>
+          <ul class="org-grid">
+            ${kids.map(card)} ${m === addHere && addCard}
+          </ul>
+        </section>`
+    )}
+  </div>`;
 }
 
 /**
@@ -938,7 +1132,7 @@ export function WorkspacePage({ id, onLogoChange }) {
   const [folder, setFolder] = useState({ path: '', access: 'read' });
   const [asking, setAsking] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [editTeam, setEditTeam] = useState(false);
+  const [addingAgents, setAddingAgents] = useState(false);
   const [addFolder, setAddFolder] = useState(false);
   const [browsingFolder, setBrowsingFolder] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
@@ -1015,17 +1209,17 @@ export function WorkspacePage({ id, onLogoChange }) {
     ${err && html`<p class="error" role="alert">${err}</p>`} ${msg && html`<p class="ok" role="status">${msg}</p>`}
 
     <section class="panel">
-      <div class="pg-form-grid">
+      <div class="ws-identity">
         <form
-          class="stack"
+          class="field ws-identity-name"
           onSubmit=${(e) => {
             e.preventDefault();
             const n = nameDraft.trim();
             if (n && n !== ws.name) save({ name: n }, 'Name saved.');
           }}
         >
-          <div class="field">
-            <label for="ws-rename">Workspace name</label>
+          <label for="ws-rename">Workspace name</label>
+          <div class="ws-identity-row">
             <input
               id="ws-rename"
               value=${nameDraft}
@@ -1033,12 +1227,10 @@ export function WorkspacePage({ id, onLogoChange }) {
               onInput=${(e) => setNameDraft(e.currentTarget.value)}
               required
             />
-          </div>
-          <div class="pg-actions">
             <button class="btn" disabled=${!nameDraft.trim() || nameDraft.trim() === ws.name}>Save name</button>
           </div>
         </form>
-        <div class="stack">
+        <div class="ws-identity-logo">
           <${LogoPicker}
             ws=${{ ...ws, logo: logoDraft || ws.logo }}
             onChange=${setLogoDraft}
@@ -1056,45 +1248,60 @@ export function WorkspacePage({ id, onLogoChange }) {
       <div class="pg-sec-head">
         <h2 id="ws-team">Team and org chart</h2>
         <span class="meta grow">Who reports to whom. Agents hand work along this chart.</span>
-        <button class="btn" aria-expanded=${editTeam} onClick=${() => setEditTeam(!editTeam)}>
-          ${editTeam ? 'Done' : 'Edit team'}
-        </button>
+        <button class="btn" onClick=${() => setAddingAgents(true)}>+ Add agents</button>
       </div>
-      ${editTeam &&
-      html`<div class="pg-box">
-        <div class="field">
-          <label for="ws-lead">Workspace lead</label>
-          <select
-            id="ws-lead"
-            value=${ws.lead || ''}
-            onChange=${(e) => {
-              const lead = e.currentTarget.value;
-              save(lead ? { lead, agents: [...new Set([lead, ...ws.agents])] } : { lead: null }, 'Lead saved.');
-            }}
-          >
-            <option value="">No lead</option>
-            ${agents.map((a) => {
-              const free = isFreeTierAgent(a, endpoints);
-              return html`<option value=${a.id} disabled=${free}>
-                ${a.name}${free ? ' (free tier — worker only)' : ''}
-              </option>`;
-            })}
-          </select>
-        </div>
-        <${AgentPicker}
-          agents=${agents}
-          picked=${ws.agents}
-          lead=${ws.lead}
-          idPrefix="ws-a-"
-          onChange=${(picked) => {
-            setWs({ ...ws, agents: picked }); // show the tick now; save() puts the server's answer back
-            save({ agents: picked }, 'Team saved.');
-          }}
-        />
-      </div>`}
       <div class="pg-box org-box">
-        ${ready ? html`<${OrgChart} ws=${ws} byId=${byId} />` : html`<p class="meta" role="status">Loading team…</p>`}
+        ${ready
+          ? html`<${OrgChart}
+              ws=${ws}
+              byId=${byId}
+              onAdd=${() => setAddingAgents(true)}
+              menuFor=${(aid, name) => {
+                const isLead = ws.lead === aid;
+                const free = isFreeTierAgent(byId.get(aid), endpoints);
+                const remove = async () => {
+                  if (!(await confirmRemoveAgent(name, ws.name))) return;
+                  const patch = { agents: ws.agents.filter((x) => x !== aid) };
+                  await save(isLead ? { ...patch, lead: null } : patch, `${name} removed.`);
+                };
+                return isLead
+                  ? [
+                      {
+                        label: 'Step down as lead',
+                        run: async () =>
+                          (await uiConfirm(
+                            `${name} stays in the team but no longer hands out the work. Until you pick a new lead, every agent reports to you.`,
+                            { title: `Remove ${name} as lead?`, tone: 'warn', confirmText: 'Step down' }
+                          )) && save({ lead: null, org: orgWithLead(ws, null) }, `${name} is no longer the lead.`),
+                      },
+                      { label: 'Remove from workspace', danger: true, run: remove },
+                    ]
+                  : [
+                      {
+                        label: 'Make lead',
+                        disabled: free,
+                        hint: free ? 'Free-tier agents can only be workers' : undefined,
+                        run: async () =>
+                          (await uiConfirm(
+                            `${name} takes the work first and hands it to the others.${ws.lead ? ` ${byId.get(ws.lead)?.name ?? ws.lead} stays in the team.` : ''}`,
+                            { title: `Make ${name} the lead?`, tone: 'question', confirmText: 'Make lead' }
+                          )) && save({ lead: aid, org: orgWithLead(ws, aid) }, `${name} is now the lead.`),
+                      },
+                      { label: 'Remove from workspace', danger: true, run: remove },
+                    ];
+              }}
+            />`
+          : html`<p class="meta" role="status">Loading team…</p>`}
       </div>
+      ${addingAgents &&
+      html`<${AddAgentsDialog}
+        agents=${agents}
+        ws=${ws}
+        onClose=${() => setAddingAgents(false)}
+        onAdd=${async (ids) => {
+          await save({ agents: [...ws.agents, ...ids] }, ids.length > 1 ? 'Agents added.' : 'Agent added.');
+        }}
+      />`}
     </section>
 
     <section class="pg-sec workspace-folders" aria-labelledby="ws-folders">
@@ -1188,7 +1395,7 @@ export function WorkspacePage({ id, onLogoChange }) {
       </p>
     </section>
 
-    <div class="pg-grid-2 fill-last">
+    <div class="stack">
       <section class="panel stack" aria-labelledby="ws-cost">
         <h2 id="ws-cost">Cost & usage guardrails</h2>
         <div class="pg-form-grid">
@@ -1263,7 +1470,7 @@ export function WorkspacePage({ id, onLogoChange }) {
           ];
           if (!clis.length) return null;
           const freeSources = ws.freeSources || [];
-          return html`<fieldset class="bare stack" aria-describedby="ws-free-src-hint">
+          return html`<fieldset class="bare" aria-describedby="ws-free-src-hint">
             <legend>Coding agents that cost you nothing</legend>
             <p id="ws-free-src-hint" class="hint">
               Tick any CLI you use on a free plan (e.g. Antigravity on a personal Google account) so Free mode can use

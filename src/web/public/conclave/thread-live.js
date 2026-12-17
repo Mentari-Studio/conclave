@@ -118,8 +118,30 @@ export function threadRecap(summary) {
     }
   // The page to preview: an index.html first, else the first HTML file touched.
   const page = files.find((f) => /(^|\/)index\.html?$/i.test(f)) ?? files.find((f) => /\.html?$/i.test(f));
-  return { rows, files, tests, page };
+  const models = [...new Set(summary.tasks.map((t) => t.model).filter(Boolean))];
+  const agents = [...new Set(summary.tasks.flatMap((t) => [t.from, t.to]).filter((id) => id && id !== 'human'))];
+  return { rows, files, tests, page, models, agents };
 }
+
+/** How long after the last task ends a skill the curator writes still counts for the thread. */
+const LEARN_GRACE_MS = 15 * 60_000;
+
+/**
+ * Pure: the skills the thread's agents learned while its work ran (`learned` is the /api/agents/learned
+ * feed). A skill counts once per agent; the user's own edits are not learning.
+ */
+export function learnedInThread(learned, summary) {
+  const agents = new Set(summary.tasks.flatMap((t) => [t.from, t.to]));
+  const end = (summary.endedAt ?? Date.now()) + LEARN_GRACE_MS;
+  const seen = new Set();
+  for (const e of learned ?? [])
+    if (agents.has(e.agentId) && e.writer !== 'human' && e.at >= summary.startedAt && e.at <= end)
+      seen.add(`${e.agentId}:${e.name}`);
+  return seen.size;
+}
+
+/** "anthropic/claude-sonnet-4" reads as "claude-sonnet-4". */
+const modelName = (m) => m.split('/').pop();
 
 /**
  * Opens the thread's HTML page inside Conclave's embedded sandboxed Live Canvas modal (so
@@ -458,7 +480,7 @@ export function LiveCard({ summary, agents, onAgent, onWatch }) {
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const { live, needs, total, done, failed, open, startedAt, endedAt } = summary;
+  const { live, needs, total, done, failed, open, startedAt } = summary;
   const status = needs ? 'needs' : live ? 'live' : failed ? 'failed' : 'done';
   const head = { needs: 'Needs you', live: 'Live', failed: 'Finished with failures', done: 'Finished' }[status];
   const stop = async () => {
@@ -476,7 +498,7 @@ export function LiveCard({ summary, agents, onAgent, onWatch }) {
         : html`<span class="live-badge" aria-hidden="true">${live ? '●' : failed ? '!' : '✓'}</span>`}
       <strong>${head}</strong>
       <span class="meta">
-        · ${elapsed((endedAt ?? Date.now()) - startedAt)} · ${done}/${total} tasks
+        ${live ? `· ${elapsed(Date.now() - startedAt)} ` : ''}· ${done}/${total} tasks
         done${failed ? ` · ${failed} failed` : ''}
       </span>
       <span class="live-space"></span>
@@ -517,65 +539,82 @@ export function LiveCard({ summary, agents, onAgent, onWatch }) {
             </li>`;
           })}
         </ul>`
-      : html`<${Recap}
-          recap=${threadRecap(summary)}
-          workspace=${summary.tasks[0]?.origin?.workspace}
-          agents=${agents}
-          onAgent=${onAgent}
-        />`}
+      : html`<${Recap} summary=${summary} agents=${agents} onAgent=${onAgent} />`}
   </section>`;
 }
 
-function Recap({ recap, workspace, agents, onAgent }) {
-  const { rows, files, tests, page } = recap;
+/**
+ * The finished card: stats only (tokens, time, model, skills learned, tests) and Preview. Each worker's full
+ * report stays in the thread replies, so the card does not repeat it.
+ */
+function Recap({ summary, agents, onAgent }) {
+  const recap = threadRecap(summary);
+  const { tests, page, models } = recap;
+  const origin = summary.tasks[0]?.origin;
+  const workspace = origin?.workspace;
+  const [tokens, setTokens] = useState(null);
+  const [learned, setLearned] = useState(null);
   const [error, setError] = useState('');
-  return html`<ul class="live-agents live-recap">
-      ${rows.map((r) => {
-        const agent = agents.get(r.agent) ?? { id: r.agent, name: r.agent };
-        return html`<li key=${r.id} class=${'live-agent st-' + r.state}>
-          <img class="av" src=${agentAvatar(agent)} alt="" width="20" height="20" />
-          <div class="live-recap-main">
-            <div class="live-recap-head">
-              <button type="button" class="msg-who link live-name" onClick=${() => onAgent?.(r.agent)}>
-                ${agent.name}
-              </button>
-              <span class=${'live-state st-' + r.state}>${STATE_LABEL[r.state]}</span>
-              <span class="live-doing">${r.title}</span>
-            </div>
-            ${r.text && html`<p class="live-recap-text">${r.text}</p>`}
-          </div>
-        </li>`;
-      })}
-    </ul>
-    ${(files.length > 0 || tests) &&
-    html`<div class="live-facts">
+  useEffect(() => {
+    if (!origin) return;
+    let live = true;
+    const at = [origin.workspace, origin.channel, origin.thread].map(encodeURIComponent);
+    api(`api/workspaces/${at[0]}/channels/${at[1]}/threads/${at[2]}/token-budget`).then(
+      (r) => live && r.ok && setTokens(r.json.data.tokens)
+    );
+    api('api/agents/learned?limit=200').then((r) => live && r.ok && setLearned(learnedInThread(r.json.data, summary)));
+    return () => {
+      live = false;
+    };
+  }, [summary.key, summary.endedAt]);
+  const stat = (value, label, title) =>
+    html`<span class="live-stat" title=${title}><strong>${value}</strong> ${label}</span>`;
+  return html`<div class="live-stats">
+      ${stat(
+        tokens === null ? '…' : compactTokens(tokens) === 'Tokens' ? '0' : compactTokens(tokens),
+        'tokens',
+        tokens?.toLocaleString()
+      )}
+      ${stat(elapsed((summary.endedAt ?? Date.now()) - summary.startedAt), 'total')}
+      ${models.length > 0 &&
+      stat(
+        models.length === 1 ? modelName(models[0]) : `${models.length} models`,
+        models.length === 1 ? 'model' : '',
+        models.join('\n')
+      )}
+      ${stat(learned ?? '…', learned === 1 ? 'skill learned' : 'skills learned')}
       ${tests &&
-      html`<span class=${'live-fact live-tests' + (tests.failed ? ' bad' : '')}>
-        ${[
-          `Tests ${tests.passed} passed`,
-          tests.failed && `${tests.failed} failed`,
-          tests.skipped && `${tests.skipped} skipped`,
-        ]
-          .filter(Boolean)
-          .join(' · ')}</span
-      >`}
-      ${files
-        .slice(0, 8)
-        .map((f) => html`<code key=${f} class="live-fact live-file" title=${f}>${f.split('/').pop()}</code>`)}
-      ${files.length > 8 && html`<span class="live-fact">+${files.length - 8} more</span>`}
-    </div>`}
-    ${page &&
-    workspace &&
-    html`<div class="live-actions">
-      <button
+      html`<span class=${'live-stat live-tests' + (tests.failed ? ' bad' : '')}>
+        <strong>${tests.passed}</strong> passed${tests.failed ? ` · ${tests.failed} failed` : ''}
+      </span>`}
+    </div>
+    <div class="live-actions">
+      <span class="live-team" aria-label="Agents in this work">
+        ${recap.agents.slice(0, 6).map((id) => {
+          const agent = agents.get(id) ?? { id, name: id };
+          return html`<button
+            type="button"
+            key=${id}
+            class="live-team-av"
+            title=${agent.name}
+            onClick=${() => onAgent?.(id)}
+          >
+            <img class="av" src=${agentAvatar(agent)} alt=${agent.name} width="22" height="22" />
+          </button>`;
+        })}
+        ${recap.agents.length > 6 && html`<span class="meta">+${recap.agents.length - 6}</span>`}
+      </span>
+      ${page &&
+      workspace &&
+      html`<button
         type="button"
         class="btn small primary"
         title=${page}
         onClick=${async () => setError(await openPreview(workspace, page))}
       >
         Preview
-      </button>
-    </div>`}
+      </button>`}
+    </div>
     ${error && html`<p class="live-error" role="alert">${error}</p>`}`;
 }
 

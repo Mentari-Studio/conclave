@@ -66,9 +66,11 @@ export const ChannelSchema = z
     readOnly: z.boolean().optional(),
   })
   .strict();
+/** Where agents hand work to each other and talk it through (was #tasks). */
+export const TASK_CHANNEL = 'agent-chat';
 export const DEFAULT_CHANNELS = [
   { id: 'general', topic: 'Anything about this workspace' },
-  { id: 'tasks', topic: 'Work handed between agents' },
+  { id: TASK_CHANNEL, topic: 'Where agents hand off work and talk it through' },
 ];
 
 export const WorkspaceSchema = z
@@ -179,7 +181,7 @@ async function saveWithLogo(ws: Workspace, bytes: Buffer | undefined, previous?:
 export function assertConsistent(ws: Workspace): void {
   const ids = ws.channels.map((c) => c.id);
   if (new Set(ids).size !== ids.length) throw new AgentStoreError('Two channels share a name', 'invalid');
-  for (const must of ['general', 'tasks'])
+  for (const must of ['general', TASK_CHANNEL])
     if (!ids.includes(must)) throw new AgentStoreError(`#${must} cannot be removed`, 'invalid');
   const members = new Set(ws.agents);
   if (ws.lead && !members.has(ws.lead)) throw new AgentStoreError('The lead must be one of the agents', 'invalid');

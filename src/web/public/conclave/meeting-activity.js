@@ -187,6 +187,7 @@ export function TileActivity({
   delegated,
   stalled,
   actions,
+  role,
   showMissing = false,
 }) {
   const active = live ? activity?.active : undefined;
@@ -201,7 +202,7 @@ export function TileActivity({
   const context = activity?.context != null ? Math.round(activity.context) : null;
   return html`<span class="tile-hud">
     <span class="hud-tl">
-      ${actions}
+      ${role && html`<span class="hud-chip hud-role" title=${role}>${role}</span>`} ${actions}
       ${doing &&
       html`<${TileTip} cls="hud-chip hud-act" text=${'Now: ' + [doing.label, detail].filter(Boolean).join(': ')}
         ><svg
@@ -262,7 +263,7 @@ export function TileActivity({
         wrap="tip-time"
         cls=${'hud-chip hud-time ' + (elapsed < 10_000 ? 'ok' : elapsed < 60_000 ? 'slow' : 'late')}
         text=${`Time on this step: ${clock(elapsed)}`}
-        ><i></i>${clock(elapsed)}<//
+        ><i></i><span class="hud-clock">${clock(elapsed)}</span><//
       >`}
     </span>
   </span>`;
@@ -274,7 +275,8 @@ export function TileTests({ activity, live }) {
   return html`<${TileTip}
     cls=${'hud-chip ' + (activity.test ? 'hud-pass' : 'hud-warn')}
     text=${activity.test ? 'The last test run passed' : 'The last test run failed'}
-    >${activity.test ? 'Tests passed' : 'Tests failed'}<//
+    ><i class="hud-test-mark" aria-hidden="true">${activity.test ? '✓' : '✕'}</i
+    ><span class="hud-test-word">${activity.test ? 'Tests passed' : 'Tests failed'}</span><//
   >`;
 }
 

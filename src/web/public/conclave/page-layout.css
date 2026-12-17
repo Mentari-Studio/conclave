@@ -27,6 +27,11 @@ main.page.wide,
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+.pg-main > *,
+main.page > * {
+  /* A scrolling flex column squeezes its children, so long content overflows them and the bottom padding lands mid-page. */
+  flex-shrink: 0;
+}
 .pg-main > * {
   width: 100%;
   max-width: calc(var(--page-width) - 2 * var(--page-gutter));
@@ -480,10 +485,13 @@ main.page h2 {
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-md);
   background: var(--ui-surface-2);
+  /* .pg-form-grid aligns fields to the bottom; side-by-side cards stay equal height and top-aligned. */
+  align-self: stretch;
 }
 .pg-toggle-card > .check {
   font-weight: 600;
   margin: 0;
+  align-items: flex-start;
 }
 .pg-toggle-card > .hint {
   margin: 0;

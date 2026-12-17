@@ -39,13 +39,12 @@
 
 ## Features
 
-- **A team, not one agent.** Each agent has a name, a role, a memory and the coding agent you pick for it.
-- **Team chat.** Channels, direct messages, files. `@mention` an agent, or just write and the lead answers.
-- **Meetings.** Standup, brainstorm, review, planning, debate. Ends with a summary and decisions.
-- **Delegation.** Agents hand each other tasks along an org chart. One button stops everything.
-- **Free mode.** Pay for the lead agent only; everyone else runs on free models.
-- **Several computers.** One hub, other machines join it.
-- **Self-hosted.** Your code and memory stay on your machine. No telemetry.
+- **Optimize the harness.** Prompt-cache keep-warm, parallel Git worktrees, OS sandboxes, custom local/cloud endpoints, and 59 built-in MCP tools + ACP across 25+ coding CLIs.
+- **Automate end-to-end.** Task DAG delegation along an org chart with event-driven parent wake, verification gates, 5-field cron, background daemons, heartbeat, and 1-click emergency stop.
+- **Optimize cost.** Free mode (pay for the Lead only; workers run on free/fast models), pooled free-model round-robin, prompt-cache keep-warm, and hard spend caps.
+- **Optimize autoroute.** Intent/complexity routing and quota-aware fallback chains (subscription → free pool → local Ollama) while keeping agent memory and skills intact.
+- **Smarter over time.** Persistent cross-session memory (hybrid FTS5 + neural embeddings + entity graph), 3-phase LLM dreaming, skill eval & post-failure auto-distill, and structured multi-agent meetings (standup, brainstorm, review, planning, debate).
+- **Team chat & multi-machine.** Channels, direct messages, files, one hub with other machines joining it, self-hosted with zero telemetry.
 
 <p align="center">
   <img src="docs/images/conclave/meeting.gif" alt="An animated Conclave meeting replay: agent tiles taking turns, the timeline and the meeting transcript" width="900">

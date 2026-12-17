@@ -60,6 +60,7 @@ import { TERMINAL, listTasks, runningWorkers } from '../../agents/task-store.js'
 import { ORG_ROOT } from '../../agents/org-store.js';
 import {
   CHANNEL_ID_PATTERN,
+  TASK_CHANNEL,
   getWorkspace,
   listWorkspaces,
   updateWorkspace,
@@ -149,7 +150,12 @@ const PostSchema = z
   })
   .strict();
 const AgentPostSchema = PostSchema.omit({ files: true, priority: true, requestAck: true, at: true })
-  .extend({ channel: channelParam, discussionTurn: z.string().min(1).max(120).optional() })
+  .extend({
+    channel: channelParam,
+    // A worker may name its task's #agent-chat thread by the task id.
+    thread: z.union([z.string().regex(MESSAGE_ID_PATTERN), z.string().regex(/^t-[a-z0-9-]{8,40}$/)]).optional(),
+    discussionTurn: z.string().min(1).max(120).optional(),
+  })
   .strict();
 const MAX_REMIND_AHEAD_MS = 365 * 24 * 3600_000;
 const MAX_SCHEDULE_AHEAD_MS = 30 * 24 * 3600_000;
@@ -679,9 +685,9 @@ export function registerChatRoutes(
       if (!ws.channels.some((c) => c.id === id)) throw new AgentStoreError(`No channel #${id}`, 'not_found');
       if ((b.archived !== undefined || b.readOnly !== undefined) && !isAdmin(req))
         throw new AgentStoreError('Only an admin archives a channel or makes it read-only', 'forbidden');
-      if (b.archived && (id === 'general' || id === 'tasks'))
+      if (b.archived && (id === 'general' || id === TASK_CHANNEL))
         throw new AgentStoreError(`#${id} cannot be archived`, 'refused');
-      if (b.readOnly && (id === 'general' || id === 'tasks'))
+      if (b.readOnly && (id === 'general' || id === TASK_CHANNEL))
         throw new AgentStoreError(`#${id} cannot be read-only: agents post there`, 'refused');
       const next = await updateWorkspace(ws.id, {
         channels: ws.channels.map((c) => {

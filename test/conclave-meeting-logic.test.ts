@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ActivityDetails, DelegationTree } from '../src/web/public/conclave/meeting-activity.js';
 import {
+  captionChunkMs,
+  captionChunks,
   enqueueSpeech,
+  focusSideFit,
+  gridPageSize,
+  swipeEnd,
+  swipeStart,
   listenerReaction,
   news,
   splitSpeech,
@@ -173,5 +179,81 @@ describe('galleryFit', () => {
     expect(galleryFit(1, 1200, 700, 16, 4 / 3)).toBe(933); // one big tile, height-bound
     expect(galleryFit(4, 1200, 700, 16, 4 / 3)).toBe(456); // 2 × 2
     expect(galleryFit(6, 1200, 700, 16, 4 / 3)).toBe(389); // 3 × 2
+  });
+});
+
+describe('focusSideFit', () => {
+  it('keeps the speaker wide and the side tiles 16:9 on a short screen', () => {
+    const fit = focusSideFit(3, 1262, 376, 12);
+    expect(fit).toMatchObject({ cols: 1, rows: 3 });
+    expect(fit.camera).toBeGreaterThan(1262 / 2);
+  });
+  it('adds a second side column on an ultrawide screen so the camera is not a thin band', () => {
+    const fit = focusSideFit(3, 2490, 614, 12);
+    expect(fit.cols).toBe(2);
+    expect(fit.camera / 614).toBeLessThan(2.5);
+  });
+  it('drops to one row a page when the gallery is very short', () => {
+    expect(focusSideFit(3, 760, 116, 12).rows).toBe(1);
+  });
+  it('shows six others in two columns on a full HD screen instead of paging them', () => {
+    expect(focusSideFit(6, 1835, 794, 12)).toMatchObject({ cols: 2, rows: 3 });
+  });
+  it('keeps one column beside a panel', () => {
+    expect(focusSideFit(6, 2490, 614, 12, 1).cols).toBe(1);
+  });
+});
+
+describe('gridPageSize', () => {
+  it('keeps everyone on one page while tiles stay tall enough', () => {
+    expect(gridPageSize(4, 370, 560, 8, true)).toBe(4);
+    expect(gridPageSize(6, 1800, 800, 14, false)).toBe(6);
+  });
+  it('pages a crowded phone grid instead of shrinking tiles under 200px', () => {
+    expect(gridPageSize(13, 370, 560, 8, true)).toBe(4);
+  });
+  it('keeps two side by side on a short phone instead of one tile a page', () => {
+    expect(gridPageSize(7, 340, 388, 8, true)).toBe(2);
+    expect(gridPageSize(2, 340, 388, 8, true)).toBe(1);
+  });
+  it('pages a crowded short desktop grid at 150px tiles', () => {
+    const per = gridPageSize(13, 1260, 380, 10, false);
+    expect(per).toBeLessThan(13);
+    expect(per).toBeGreaterThan(1);
+  });
+});
+
+describe('page swipe', () => {
+  const touch = (x: number, y: number) => ({
+    touches: [{ clientX: x, clientY: y }],
+    changedTouches: [{ clientX: x, clientY: y }],
+  });
+  it('turns to the next page on a left swipe and ignores a scroll', () => {
+    const ref = { current: null };
+    const go = vi.fn();
+    swipeStart(ref, touch(300, 400));
+    swipeEnd(ref, touch(200, 410), go);
+    swipeStart(ref, touch(300, 400));
+    swipeEnd(ref, touch(280, 200), go);
+    expect(go.mock.calls).toEqual([[1]]);
+  });
+});
+
+describe('captionChunks', () => {
+  it('cuts a line into up to three words that fit, and drops markdown marks', () => {
+    expect(captionChunks('I will **add** a retry now')).toEqual(['I will add', 'a retry now']);
+    expect(captionChunks('Frame time is fine on desktop')).toEqual(['Frame time is', 'fine on desktop']);
+    expect(captionChunks('Profiling garbage collector spikes')).toEqual(['Profiling', 'garbage', 'collector spikes']);
+    expect(captionChunks('a b c d e', (c) => c.length <= 3)).toEqual(['a b', 'c d', 'e']);
+    expect(captionChunks('')).toEqual([]);
+    // A wide tile takes more words a chunk.
+    expect(captionChunks('one two three four five six seven eight', () => true, 7)).toEqual([
+      'one two three four five six seven',
+      'eight',
+    ]);
+  });
+  it('keeps a chunk up longer the more words it holds', () => {
+    expect(captionChunkMs('two words')).toBe(700);
+    expect(captionChunkMs('one two three four five six seven')).toBe(2310);
   });
 });

@@ -383,20 +383,20 @@ describe('free-tier worker rules (never lead, PA, moderator, channel spy, or unr
 
     // Channel history blocked for free-tier caller, single handed-over thread allowed
     const rootMsg = await appendMessage(ws, {
-      channel: 'tasks',
+      channel: 'agent-chat',
       author: { kind: 'agent', id: 'lead', name: 'Lead' },
       text: 'Task handoff',
     });
     const histRes = await app.inject({
       method: 'GET',
-      url: `/api/workspaces/${ws.id}/channels/tasks/messages`,
+      url: `/api/workspaces/${ws.id}/channels/agent-chat/messages`,
       headers: { 'x-conclave-parent-session': 'sess-free-1' },
     });
     expect(histRes.statusCode).toBe(403);
 
     const threadRes = await app.inject({
       method: 'GET',
-      url: `/api/workspaces/${ws.id}/channels/tasks/messages?thread=${encodeURIComponent(rootMsg.id)}`,
+      url: `/api/workspaces/${ws.id}/channels/agent-chat/messages?thread=${encodeURIComponent(rootMsg.id)}`,
       headers: { 'x-conclave-parent-session': 'sess-free-1' },
     });
     expect(threadRes.statusCode).toBe(200);

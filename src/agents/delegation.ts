@@ -87,6 +87,8 @@ export interface DelegateInput {
   to: string;
   title: string;
   brief: string;
+  /** The sender's chat line to the worker (shown in #agent-chat); the brief stays hidden behind it. */
+  ask?: string;
   caseName?: string;
   /** Upstream task ids that must finish (`done`) before this task starts (Task DAG). */
   dependsOn?: string[];
@@ -140,6 +142,7 @@ export async function delegate(
     {
       title: input.title,
       brief: input.brief,
+      ...(input.ask?.trim() ? { ask: input.ask.trim() } : {}),
       from: input.from,
       fromSessionId: input.fromSessionId,
       to: input.to,
@@ -445,7 +448,7 @@ export async function acceptTask(
   const t = await getTask(id);
   if (!t) throw new AgentStoreError(`Task ${id} not found`, 'not_found');
   await assertReviewer(t, by);
-  const next = await applyTaskEvent(id, { type: 'accept', note, now: now(deps) });
+  const next = await applyTaskEvent(id, { type: 'accept', note, by, now: now(deps) });
   if (t.worktree && t.caseName && deps.cleanupWorktree) {
     const repoCfg = await readRepoConfig(join(getCasesDir(), t.caseName)).catch(() => null);
     if (repoCfg?.worktree?.autoCleanupOnDone) {
@@ -462,7 +465,7 @@ export async function rejectTask(id: string, by: string, reason: string, deps: D
   const t = await getTask(id);
   if (!t) throw new AgentStoreError(`Task ${id} not found`, 'not_found');
   await assertReviewer(t, by);
-  const next = await applyTaskEvent(id, { type: 'reject', reason, now: now(deps) });
+  const next = await applyTaskEvent(id, { type: 'reject', reason, by, now: now(deps) });
   deps.notify(next, 'failed');
   await pump(deps);
   return next;
@@ -494,9 +497,21 @@ export function workerPrompt(t: Task, senderName: string): string {
     t.brief,
     t.verifyFeedback ? `\nPREVIOUS ATTEMPT FAILED VERIFICATION — FIX THESE ERRORS:\n${t.verifyFeedback}` : '',
     '',
+    `Talking in chat: ${senderName} and the user follow this task in its #agent-chat thread, never your terminal.`,
+    ...(t.ask ? [`${senderName} handed it over in chat with: "${t.ask}"`] : []),
+    `- Write your posts in the language of ${senderName}'s chat message${t.ask ? ' above' : ''}.`,
+    `- Before you start, post your plan there with post_message (channel "agent-chat", thread "${t.id}"): one line to`,
+    `  ${senderName} that you are on it, then 3 to 6 short bullets of what you will do. Then start right away; do`,
+    '  not wait for an answer.',
+    '- Messages may reach you while you work (a correction, a new idea). Fold them in, and acknowledge each in',
+    '  the thread in a line or two.',
+    '- Write like a teammate in a chat: at most about 10 sentences a post, bullets are fine. Logs, file lists',
+    '  and test output go in report_result evidence, never in a post.',
+    '',
     'When finished (or blocked), call the `report_result` tool of the conclave MCP server exactly once with',
-    '{status: done|partial|blocked|failed, summary (what you did and found, short), files (paths you changed or',
-    'made), evidence (commands run, test output lines)}. Your sender reads only that, not this conversation.',
+    '{status: done|partial|blocked|failed, summary, files (paths you changed or made), evidence (commands run,',
+    `test output lines)}. The summary is posted in the thread as your reply to ${senderName}: write it as that`,
+    'chat message (what you did, what is left), not a report. Your sender reads only that, not this conversation.',
     t.deadlineMinutes ? `You have ${t.deadlineMinutes} minutes; the task is cancelled after that.` : '',
   ]
     .filter((l, i, a) => l || a[i - 1])

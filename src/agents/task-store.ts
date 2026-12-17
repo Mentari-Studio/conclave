@@ -35,6 +35,8 @@ export interface Task {
   id: string;
   title: string;
   brief: string;
+  /** What the sender says to the worker in #agent-chat, like a teammate; the brief stays behind "View brief". */
+  ask?: string;
   /** Agent id, or 'human' for a task the user created. */
   from: string;
   fromSessionId?: string;
@@ -63,6 +65,8 @@ export interface Task {
   result?: TaskResult;
   /** Deterministic verify-gate failure output fed to the next worker attempt. */
   verifyFeedback?: string;
+  /** Who accepted or rejected a result in review (agent id, or 'human'). */
+  checkedBy?: string;
   attempts: number;
   dedupeKey: string;
   createdAt: number;
@@ -84,8 +88,8 @@ export type TaskEvent =
       now: number;
     }
   | { type: 'result'; result: TaskResult; needsReview?: boolean; now: number }
-  | { type: 'accept'; note?: string; now: number }
-  | { type: 'reject'; reason: string; now: number }
+  | { type: 'accept'; note?: string; by?: string; now: number }
+  | { type: 'reject'; reason: string; by?: string; now: number }
   | { type: 'fail'; reason: string; now: number }
   | { type: 'cancel'; reason: string; now: number }
   | { type: 'hold'; reason: string; now: number }
@@ -158,9 +162,9 @@ export function reduceTask(t: Task, e: TaskEvent): Task {
       return { ...base, state: 'done', reason: undefined, result: e.result, verifyFeedback: undefined, endedAt: e.now };
     }
     case 'accept':
-      return { ...base, state: 'done', reason: e.note, endedAt: e.now };
+      return { ...base, state: 'done', reason: e.note, checkedBy: e.by, endedAt: e.now };
     case 'reject':
-      return { ...base, state: 'failed', reason: e.reason, endedAt: e.now };
+      return { ...base, state: 'failed', reason: e.reason, checkedBy: e.by, endedAt: e.now };
     case 'fail':
       return { ...base, state: 'failed', reason: e.reason, endedAt: e.now };
     case 'cancel':
@@ -185,6 +189,7 @@ export function reduceTask(t: Task, e: TaskEvent): Task {
         reason: undefined,
         result: undefined,
         verifyFeedback: undefined,
+        checkedBy: undefined,
         endedAt: undefined,
         triedClis: [],
       };
@@ -248,6 +253,7 @@ export function runningWorkers(caseName: string): Array<{ agent: string; session
 export interface NewTask {
   title: string;
   brief: string;
+  ask?: string;
   from: string;
   fromSessionId?: string;
   to: string;

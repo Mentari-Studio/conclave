@@ -4025,7 +4025,7 @@ export function appearance() {
   const defaults = {
     zoom: 1,
     avatarStyle: AVATAR_STYLES[0],
-    characterQuality: matchMedia('(max-width: 560px)').matches ? 'medium' : 'high',
+    characterQuality: 'medium',
     meetingSound: meetingSound(),
     clock: 'auto',
     messageDisplay: 'standard',

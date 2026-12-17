@@ -1,10 +1,10 @@
-import { html, useEffect, useLayoutEffect, useRef, useState } from './vendor/htm-preact-standalone-3.1.1.js';
+import { html, useEffect, useLayoutEffect, useMemo, useRef, useState } from './vendor/htm-preact-standalone-3.1.1.js';
 import { api } from './api.js';
 import { characterAssetUrl } from './character/assets.js';
 import { create, QUALITY, SIZE } from './character/player.js';
 import { recipeForId } from './character/presets.js';
 import { agentAvatar } from './avatar.js';
-import { listenerReaction } from './meeting-logic.js';
+import { captionChunkMs, captionChunks, listenerReaction } from './meeting-logic.js';
 
 const queue = [];
 let loading = 0;
@@ -57,6 +57,94 @@ export function useTileVisibility(tile) {
     return () => observer.disconnect();
   }, []);
   return visible;
+}
+
+/** Phones held upright and narrow windows have no room for a bubble inside a tile: captions stay on there. */
+const CAPTIONS_ONLY = '(max-width: 768px), (hover: none) and (orientation: portrait)';
+export function useCaptionsForced() {
+  const [forced, setForced] = useState(() => matchMedia(CAPTIONS_ONLY).matches);
+  useEffect(() => {
+    const query = matchMedia(CAPTIONS_ONLY);
+    const update = () => setForced(query.matches);
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  return forced;
+}
+
+/** Who the spotlight shows: a new speaker takes it only once the last one has held it `hold` ms, people
+ * (you, the admin, members) never take it on their own, and when nobody talks the last speaker stays. */
+export function useStickySpeaker(candidate, eligible, hold = 3000) {
+  const [shown, setShown] = useState('');
+  const since = useRef(0);
+  const ok = Boolean(candidate) && candidate !== shown && eligible(candidate);
+  useEffect(() => {
+    if (!ok) return;
+    const take = () => {
+      since.current = Date.now();
+      setShown(candidate);
+    };
+    const wait = since.current + hold - Date.now();
+    if (wait <= 0) return void take();
+    const timer = setTimeout(take, wait);
+    return () => clearTimeout(timer);
+  }, [ok, candidate, hold]);
+  return shown;
+}
+
+let measureCtx;
+/** The caption in a tile's name bar, a chip centred between the name and the host: the whole line when it
+ * fits, else as many words as fit (up to seven) at a time, each chunk shown for longer the more words it
+ * holds. */
+export function TileCaption({ text, rich }) {
+  const ref = useRef(null);
+  const [fit, setFit] = useState(null); // null while measuring, else { full, width, font }
+  const [at, setAt] = useState(0);
+  useLayoutEffect(() => {
+    setFit(null);
+    setAt(0);
+  }, [text]);
+  useLayoutEffect(() => {
+    if (fit) return;
+    const box = ref.current;
+    const line = box?.firstElementChild;
+    if (!line) return;
+    // The box spans the whole gap between the name and the host; the chip inside holds the full line.
+    const style = getComputedStyle(line);
+    const pad = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+    setFit({
+      full: line.scrollWidth <= line.clientWidth + 1,
+      width: box.clientWidth - pad - 2,
+      font: `600 ${style.fontSize} ${style.fontFamily}`,
+    });
+  }, [fit]);
+  useEffect(() => {
+    const box = ref.current;
+    if (!box) return;
+    let width = box.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (box.clientWidth === width) return;
+      width = box.clientWidth;
+      setFit(null);
+    });
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, []);
+  const parts = useMemo(() => {
+    if (!fit || fit.full) return [];
+    measureCtx ??= document.createElement('canvas').getContext('2d');
+    measureCtx.font = fit.font;
+    return captionChunks(text, (chunk) => measureCtx.measureText(chunk).width <= fit.width, 7);
+  }, [fit, text]);
+  const wordMode = parts.length > 0;
+  useEffect(() => {
+    if (!wordMode || at >= parts.length - 1) return;
+    const timer = setTimeout(() => setAt(at + 1), captionChunkMs(parts[at]));
+    return () => clearTimeout(timer);
+  }, [wordMode, at, parts]);
+  return html`<span ref=${ref} class=${wordMode ? 'call-bubble call-words' : 'call-bubble'} aria-hidden="true"
+    >${wordMode ? html`<span key=${at}>${parts[at]}</span>` : html`<span>${rich}</span>`}</span
+  >`;
 }
 
 export function CharacterTile({
@@ -258,7 +346,17 @@ export function CharacterTile({
   }, [line, visible, motion, ready, leaving, replay]);
 
   const pending = status === 'loading' && !leaving;
-  const src = leaving ? fallbackSrc || agentAvatar(agent) : status === 'fallback' ? fallback || fallbackSrc : '';
+  // While the 3D avatar loads, its pre-rendered still (saved characters), else the 2D avatar, stands in.
+  const poster =
+    (bundle?.baked && bundle.assets.still) ||
+    (hasSavedCharacter ? characterAssetUrl(id, 'still', agent.avatar.slice('character:'.length)) : fallbackSrc);
+  const src = leaving
+    ? fallbackSrc || agentAvatar(agent)
+    : status === 'fallback'
+      ? fallback || fallbackSrc
+      : pending
+        ? poster
+        : '';
   return html`<canvas
       class=${fitFrame ? 'tile-character tile-camera-frame' : 'tile-character'}
       ref=${canvas}
@@ -272,9 +370,11 @@ export function CharacterTile({
     html`<span class="tile-avatar-loading" role="status" aria-label="Loading 3D avatar"></span>`}
     ${src &&
     html`<img
-      class="tile-character tile-character-fallback"
+      class=${'tile-character tile-character-fallback' + (pending ? ' tile-character-poster' : '')}
       src=${src}
       alt=""
+      loading="lazy"
+      decoding="async"
       onError=${(e) => {
         const backup = fallbackSrc || agentAvatar({ ...agent, avatar: '' });
         if (e.currentTarget.getAttribute('src') !== backup) e.currentTarget.src = backup;
