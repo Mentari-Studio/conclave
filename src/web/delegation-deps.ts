@@ -18,7 +18,7 @@ import {
   memberOnline,
   memberSessionAlive,
   presenceOf,
-} from '../agents/hub-members.js';
+} from '../agents/host-members.js';
 import { buildSnapshot } from '../agents/snapshot.js';
 import { skillIndex } from '../agents/skill-store.js';
 import { workerPrompt, type DelegationDeps } from '../agents/delegation.js';
@@ -200,7 +200,7 @@ export function createConclaveHubRuntime(
       const rawPrompt = workerPrompt(task, sender);
       const firstPrompt = freeCloud ? sanitizeTextForFreeTier(rawPrompt) : rawPrompt;
       if (agent.host && agent.host !== 'local') {
-        // P3 §6: the hub never connects to a member; the job waits for the member's long-poll.
+        // P3 §6: the host never connects to a member; the job waits for the member's long-poll.
         const m = getMember(agent.host);
         if (!m) throw new Error(`member ${agent.host} not found`);
         if (!memberOnline(m.id)) throw new Error(`member ${m.name} is offline`);

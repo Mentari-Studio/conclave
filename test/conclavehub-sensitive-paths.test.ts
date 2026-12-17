@@ -10,7 +10,7 @@ describe('sensitive paths', () => {
       'agent-key',
       'agent-tokens/abc',
       'member.json',
-      'hub-members.json',
+      'host-members.json',
       'conclavehub.db',
       'conclavehub.db-wal',
       'agents.db',

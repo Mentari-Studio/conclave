@@ -25,7 +25,7 @@ import {
   isLicenseEnforced,
   saveLicenseKey,
 } from '../../config/license.js';
-import { getRelayTunnelConfig } from '../../hub/relay-tunnel.js';
+import { getRelayTunnelConfig } from '../../host/relay-tunnel.js';
 import { findUser, canUsernameRunPrivilegedCommands } from '../../user-store.js';
 import { getAuthUser, isAdmin, requireAdmin, canAccessOwned, revokeUserSessions, ownerFor } from '../route-helpers.js';
 import {

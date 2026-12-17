@@ -164,24 +164,24 @@ private fun FloorField(label: String, current: String, hint: String, optional: B
 @Composable
 internal fun ComputersPage(api: Api, nav: Nav, workspaces: List<Workspace>, admin: Boolean) {
     val member = workData(nav, api) { JSONObject(api.get("api/member")) }
-    val members = workData(nav, api) { api.get("api/hub/members").rows() }
+    val members = workData(nav, api) { api.get("api/host/members").rows() }
     val clis = installedClis(api, nav)
     val sessions = workData(nav, api) { api.sessions() }
     var adding by remember { mutableStateOf(false) }
     WorkPage {
-        WorkPageHeading("Computers", "This computer is the hub. Other computers join as members and host their own workspaces.") {
+        WorkPageHeading("Computers", "This computer is the host. Other computers join as members and host their own workspaces.") {
             if (admin) WorkButton("Add a computer", true) { adding = !adding }
         }
-        Meta("A member keeps working when the hub is offline; its sessions rejoin the hub when it comes back. Members connect only over Tailscale or your local network.")
+        Meta("A member keeps working when the host is offline; its sessions rejoin the host when it comes back. Members connect only over Tailscale or your local network.")
         member.value?.takeIf { it.optBoolean("configured") }?.let {
-            Meta("This computer works for a hub: ${it.optJSONObject("status")?.optString("state") ?: "unknown"}.")
+            Meta("This computer works for a host: ${it.optJSONObject("status")?.optString("state") ?: "unknown"}.")
         }
         if (adding && admin) AddComputer(api, nav, members::reload)
         val live = sessions.value.orEmpty().count { !it.stopped }
-        val hub: @Composable () -> Unit = {
+        val host: @Composable () -> Unit = {
             WorkBox {
                 Section("This computer")
-                Meta("hub · Online · $live session" + if (live == 1) "" else "s")
+                Meta("host · Online · $live session" + if (live == 1) "" else "s")
                 Facts("Workspaces" to computerWorkspaces(workspaces, "local"), "Coding agents" to clis.value.orEmpty().joinToString(", ") { it.first })
                 WorkButton("Sessions") { nav.push(Screen.Global(Destination.Sessions)) }
             }
@@ -195,7 +195,7 @@ internal fun ComputersPage(api: Api, nav: Nav, workspaces: List<Workspace>, admi
                     Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         row.forEach { m ->
                             Box(Modifier.weight(1f)) {
-                                if (m == null) hub()
+                                if (m == null) host()
                                 else key(m.id()) { MemberComputer(api, nav, m, workspaces, admin, members::reload) }
                             }
                         }
@@ -203,7 +203,7 @@ internal fun ComputersPage(api: Api, nav: Nav, workspaces: List<Workspace>, admi
                     }
                 }
             } else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                hub()
+                host()
                 computers.forEach { m -> key(m.id()) { MemberComputer(api, nav, m, workspaces, admin, members::reload) } }
             }
         }
@@ -224,7 +224,7 @@ internal fun AddComputer(api: Api, nav: Nav, refresh: () -> Unit, title: String 
         WithWorkActions(nav) { state, run ->
             WorkButton(if (state.busy) "Creating token…" else submit, true, name.isNotBlank() && !state.busy) {
                 run {
-                    result = JSONObject(api.post("api/hub/members", json("name" to name.trim())))
+                    result = JSONObject(api.post("api/host/members", json("name" to name.trim())))
                     name = ""
                     refresh()
                 }
@@ -233,7 +233,7 @@ internal fun AddComputer(api: Api, nav: Nav, refresh: () -> Unit, title: String 
         result?.let {
             Text("Token for ${it.optString("name")}. It is shown only once: copy it now.")
             SelectionContainer { Text(it.optString("token")) }
-            Meta("On that computer, open ConclaveHub's setup, choose \"Extra computer (joins a hub)\" and paste this hub's address and the token.")
+            Meta("On that computer, open ConclaveHub's setup, choose \"Extra computer (joins a host)\" and paste this host's address and the token.")
             if (linkToComputers) WorkButton("Check the connection in Computers") {
                 nav.push(Screen.Global(Destination.Computers))
             }
@@ -243,7 +243,7 @@ internal fun AddComputer(api: Api, nav: Nav, refresh: () -> Unit, title: String 
 
 @Composable
 private fun MemberComputer(api: Api, nav: Nav, m: JSONObject, workspaces: List<Workspace>, admin: Boolean, refresh: () -> Unit) {
-    val base = "api/hub/members/${enc(m.id())}"
+    val base = "api/host/members/${enc(m.id())}"
     val name = m.optString("name")
     var open by remember { mutableStateOf(false) }
     var remove by remember { mutableStateOf(false) }
@@ -265,7 +265,7 @@ private fun MemberComputer(api: Api, nav: Nav, m: JSONObject, workspaces: List<W
                 }
                 if (admin) WorkButton("Remove", enabled = !state.busy) { remove = true }
             }
-            if (remove) ConfirmWork("Remove $name? It can no longer join this hub with its token.", "Remove", { remove = false }) {
+            if (remove) ConfirmWork("Remove $name? It can no longer join this host with its token.", "Remove", { remove = false }) {
                 run { api.delete(base); refresh() }
             }
         }
@@ -291,7 +291,7 @@ private fun MemberDetails(api: Api, nav: Nav, base: String, m: JSONObject, admin
     Section("Log")
     WorkButton("Refresh", click = jobs::reload)
     WorkResult(jobs) { list ->
-        if (list.isEmpty()) Meta("No jobs since this hub started.")
+        if (list.isEmpty()) Meta("No jobs since this host started.")
         list.forEach { j ->
             val folder = j.str("caseName")?.let { " in $it" }.orEmpty()
             Text(if (j.optString("kind") == "start") "Start ${j.optString("agentName")} (${j.optString("cli")})$folder" else "Stop a session")

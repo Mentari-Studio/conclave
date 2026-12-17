@@ -48,7 +48,7 @@ import {
 } from '../webview-proxy.js';
 import { ApiErrorCode, createErrorResponse, type AuthUser, type UserRecord } from '../../types.js';
 import { configureDeviceTokenAuth, verifyDeviceToken } from '../../device-tokens.js';
-import { verifyMemberToken } from '../../agents/hub-members.js';
+import { verifyMemberToken } from '../../agents/host-members.js';
 
 // Request-scoped identity (multi-user). Single-user leaves it undefined and the
 // ownership helpers default to a synthetic admin (see route-helpers).
@@ -574,7 +574,7 @@ export function registerAuthMiddleware(app: FastifyInstance, https: boolean, bas
     // Device token (native clients). Checked before the cookie: a bearer request never carries one.
     const bearer = bearerToken(req);
     // ConclaveHub member token: only the member API, never anything else (the route checks the token again).
-    if (bearer !== null && req.url.startsWith('/api/hub/m/') && verifyMemberToken(bearer)) {
+    if (bearer !== null && req.url.startsWith('/api/host/m/') && verifyMemberToken(bearer)) {
       done();
       return;
     }
@@ -888,7 +888,7 @@ function registerMultiUserAuthHook(
     // 1b. Device token, bound to a user: re-read live so a disabled or deleted user fails.
     const bearer = bearerToken(req);
     // ConclaveHub member token: only the member API, never anything else (the route checks the token again).
-    if (bearer !== null && req.url.startsWith('/api/hub/m/') && verifyMemberToken(bearer)) return;
+    if (bearer !== null && req.url.startsWith('/api/host/m/') && verifyMemberToken(bearer)) return;
     if (bearer !== null) {
       const tokenRecord = verifyDeviceToken(bearer);
       const owner = tokenRecord?.username ? await findUser(tokenRecord.username).catch(() => undefined) : undefined;

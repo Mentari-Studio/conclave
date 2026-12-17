@@ -1,15 +1,15 @@
 /**
- * @fileoverview Hub side of hub + members (BRAINSTORM.md P3 §6, human decision 2026-11-29).
+ * @fileoverview Host side of host + members (BRAINSTORM.md P3 §6, human decision 2026-11-29).
  *
  * - Members: conclavehub.db (kind `member`), one record per computer: id, name, SHA-256 of its token.
  *   The token (`amm_` + 32 random bytes) is shown once at creation; revoking deletes the record. Synchronous
  *   reads, because the auth middleware verifies a token on every member request.
  * - Presence (memory only): last seen, the CLIs and case names the member allows, its e-stop.
  * - Jobs (memory only): "start agent X on CLI C in case K" and "stop session S", long-polled by the member.
- *   A member session is known on the hub by a placeholder id `m-<member>-<job>`, recorded in the agent
+ *   A member session is known on the host by a placeholder id `m-<member>-<job>`, recorded in the agent
  *   session map so the member's proxied agent calls resolve to the right agent.
- *   shortcut: jobs and presence are lost on a hub restart (running member tasks then fail as "worker session
- *   ended"); persist them if hub restarts during work become common.
+ *   shortcut: jobs and presence are lost on a host restart (running member tasks then fail as "worker session
+ *   ended"); persist them if host restarts during work become common.
  */
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { AgentStoreError } from './agent-store.js';
@@ -24,7 +24,7 @@ export interface MemberRecord {
   name: string;
   hash: string;
   createdAt: number;
-  /** MAC address(es) for Wake-on-LAN from the hub, comma separated; the user sets it. */
+  /** MAC address(es) for Wake-on-LAN from the host, comma separated; the user sets it. */
   wakeMac?: string;
 }
 
@@ -39,7 +39,7 @@ export interface MemberPresence {
 export interface StartJob {
   kind: 'start';
   id: string;
-  /** Placeholder session id on the hub (`m-<member>-<job>`). */
+  /** Placeholder session id on the host (`m-<member>-<job>`). */
   sessionId: string;
   agentId: string;
   agentName: string;
@@ -160,7 +160,7 @@ export function enqueueJob(
 }
 
 /**
- * A session the member started from its cached snapshot while the hub was down: give it a placeholder id
+ * A session the member started from its cached snapshot while the host was down: give it a placeholder id
  * now, as an already-started job, so its agent calls are forwarded again. Nothing is delivered.
  */
 export function adoptJob(
@@ -234,7 +234,7 @@ export function reportJob(
   j.updatedAt = Date.now();
 }
 
-/** A member's jobs since this hub started (in memory only), newest first: its log on the Computers page. */
+/** A member's jobs since this host started (in memory only), newest first: its log on the Computers page. */
 export function jobsOfMember(memberId: string, limit = 50) {
   return [...jobStates.entries()]
     .filter(([, j]) => j.member === memberId)
@@ -287,7 +287,7 @@ export function wakeAllWaiters(): void {
   waiters.clear();
 }
 
-export function resetHubForTests(): void {
+export function resetHostForTests(): void {
   presence.clear();
   queues.clear();
   waiters.clear();

@@ -28,13 +28,13 @@ On the modern shell, inventory the **workspace rail** and workspace links, **Mor
 
 | Entry | Control path | Views and conditions |
 | --- | --- | --- |
-| Setup | **This computer** | Hub choice or member join. Member join shows hub address, token, and discovery/connection status. |
+| Setup | **This computer** | Host choice or member join. Member join shows host address, token, and discovery/connection status. |
 | Setup | **AI Engines** | Engine list, installed and missing states, installation instructions, and check results. |
 | Setup | **Models** | Saved endpoints and provider cards for ConclaveHub Credits, OpenRouter, Groq, Gemini, NVIDIA Build, OpenCode Zen, and Local model server. Check discovery pending, success, empty, and failure. |
-| Setup | **Computers** | Member list → Add member → join-token result. Hub role only. |
-| Setup | **First agents** | Team preset, agent rows, role and model/tier choices. Hub role only. |
+| Setup | **Computers** | Member list → Add member → join-token result. Host role only. |
+| Setup | **First agents** | Team preset, agent rows, role and model/tier choices. Host role only. |
 | Setup | **Your profile** | Identity, avatar, and preferences form. The member wizard shows This computer, AI Engines, and Your profile. |
-| Home | Workspace list → **Create a new workspace** | Populated/empty/error list, Quick start guide, new form → case or folder picker, logo picker, lead and team choices. Also check the paired member’s hub link view. |
+| Home | Workspace list → **Create a new workspace** | Populated/empty/error list, Quick start guide, new form → case or folder picker, logo picker, lead and team choices. Also check the paired member’s host link view. |
 
 ### App Settings sidebar
 
@@ -96,7 +96,7 @@ On the modern shell, inventory the **workspace rail** and workspace links, **Mor
 | Activity | Approvals → options, terminal-only approval and context disclosure. Reminders and Mentions and updates → empty and populated states. |
 | Task board | Workspace filter, task columns, task detail link, and Reject → reason form for a task awaiting review. |
 | Usage | Plan limits → refresh/status, tokens by agent, recent reroutes, gateway setup or balance, and quota floor/global and per-source fields. |
-| Computers | **Add a computer** → one-time token and connection status. Member card → **Details and log** → wake address and job log. Include offline/online, Wake when configured, Remove confirmation, and **Convert to member** form with hub discovery (Pro only: hidden in Community Edition). |
+| Computers | **Add a computer** → one-time token and connection status. Member card → **Details and log** → wake address and job log. Include offline/online, Wake when configured, Remove confirmation, and **Convert to member** form with host discovery (Pro only: hidden in Community Edition). |
 | Personal Assistant | No assistant → setup. Configured → assistant picker, workspace channel picker, desk chat and quick prompts; include the state with no assigned workspace. |
 | Support | New form → agent/CLI and quick template. Active request → terminal, review/check status, diff and check log, apply/discard states; earlier requests. |
 | Safety Net | Status and guard findings, custom block rule form → literal or regex, deep scan and repair feedback. |

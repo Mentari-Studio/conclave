@@ -3442,13 +3442,13 @@ export function UsagePage() {
 
 /** Details of one member, opened from its card: what it reported, Wake-on-LAN, its job log. */
 function MemberDetails({ m, reload }) {
-  const [jobs, reloadJobs] = useApi(`api/hub/members/${enc(m.id)}/jobs`, [m.id]);
+  const [jobs, reloadJobs] = useApi(`api/host/members/${enc(m.id)}/jobs`, [m.id]);
   const [mac, setMac] = useState(m.wakeMac ?? '');
   const action = usePageAction();
   const save = () =>
     action.run('Saving…', async () => {
       await actionRequest(
-        `api/hub/members/${enc(m.id)}`,
+        `api/host/members/${enc(m.id)}`,
         { method: 'PATCH', body: { wakeMac: mac } },
         'Check the MAC address and try again.'
       );
@@ -3497,17 +3497,17 @@ function MemberDetails({ m, reload }) {
               </li>`
           )}
         </ul>`
-      : html`<p class="hint">No jobs since this hub started.</p>`)}
+      : html`<p class="hint">No jobs since this host started.</p>`)}
   </div>`;
 }
 
-/** One computer as a card: state dot, name, hub/member, its workspaces and coding agents, two actions. */
+/** One computer as a card: state dot, name, host/member, its workspaces and coding agents, two actions. */
 function ComputerCard({ name, role, online, state, workspaces, clis, children, more }) {
   return html`<li class="pg-card pg-pc">
     <div class="pg-card-head">
       <span class=${'dot ' + (online ? 'ok' : '')} aria-hidden="true"></span>
       <h2 class="grow">${name}</h2>
-      <span class=${'tag ' + (role === 'hub' ? 'pin' : 'blue')}>${role}</span>
+      <span class=${'tag ' + (role === 'host' ? 'pin' : 'blue')}>${role}</span>
     </div>
     <span class="meta">${state}</span>
     <dl class="pg-pc-facts">
@@ -3525,7 +3525,7 @@ function MemberCard({ m, wss, reload }) {
   const [open, setOpen] = useState(false);
   const [msg, setMsg] = useState('');
   const wake = () =>
-    api(`api/hub/members/${enc(m.id)}/wake`, { method: 'POST', body: {} }).then((r) =>
+    api(`api/host/members/${enc(m.id)}/wake`, { method: 'POST', body: {} }).then((r) =>
       setMsg(
         r.ok
           ? r.json.data.sent
@@ -3535,8 +3535,8 @@ function MemberCard({ m, wss, reload }) {
       )
     );
   const remove = async () => {
-    if (!(await uiConfirm(`Remove ${m.name}? It can no longer join this hub with its token.`))) return;
-    api(`api/hub/members/${enc(m.id)}`, { method: 'DELETE' }).then((r) =>
+    if (!(await uiConfirm(`Remove ${m.name}? It can no longer join this host with its token.`))) return;
+    api(`api/host/members/${enc(m.id)}`, { method: 'DELETE' }).then((r) =>
       r.ok ? reload() : setMsg(errorText(r, 'Not removed.'))
     );
   };
@@ -3559,7 +3559,7 @@ function MemberCard({ m, wss, reload }) {
 }
 
 function ConvertToMember({ installedClis, localCases, onDone, onCancel }) {
-  const [hubUrl, setHubUrl] = useState('');
+  const [hostUrl, setHostUrl] = useState('');
   const [port, setPort] = useState('');
   const [token, setToken] = useState('');
   const [removeOldData, setRemoveOldData] = useState(true);
@@ -3568,14 +3568,14 @@ function ConvertToMember({ installedClis, localCases, onDone, onCancel }) {
   const [ok, setOk] = useState(false);
 
   const detect = async () => {
-    if (!hubUrl.trim()) return;
+    if (!hostUrl.trim()) return;
     setBusy(true);
     setMsg('');
     setOk(false);
     const r = await api('api/member/discover', {
       method: 'POST',
       body: {
-        address: hubUrl.trim(),
+        address: hostUrl.trim(),
         ...(port.trim() ? { port: port.trim() } : {}),
         ...(token.trim() ? { token: token.trim() } : {}),
       },
@@ -3583,26 +3583,28 @@ function ConvertToMember({ installedClis, localCases, onDone, onCancel }) {
     setBusy(false);
     const d = r.ok ? r.json.data : null;
     if (!d?.found) {
-      setMsg(d?.hint || errorText(r, 'No hub found on default ports. Enter a custom port or check the hub firewall.'));
+      setMsg(
+        d?.hint || errorText(r, 'No host found on default ports. Enter a custom port or check the host firewall.')
+      );
       return;
     }
-    setHubUrl(d.hubUrl);
+    setHostUrl(d.hostUrl);
     setPort('');
     setOk(d.tokenValid !== false);
     setMsg(
       d.tokenValid === false
-        ? `Found hub at ${d.hubUrl}, but the member token was refused. Check your token.`
-        : `Found the hub at ${d.hubUrl}.`
+        ? `Found host at ${d.hostUrl}, but the member token was refused. Check your token.`
+        : `Found the host at ${d.hostUrl}.`
     );
   };
 
   const submit = async (e) => {
     e.preventDefault();
-    if (!hubUrl.trim() || !token.trim()) return;
+    if (!hostUrl.trim() || !token.trim()) return;
     if (
       removeOldData &&
       !(await uiConfirm(
-        'Sync all workspaces, agents, meetings, and chat history to the new hub, convert this computer into a member, and remove the copied hub data here once the new hub confirms it? Uploaded files, session transcripts and 3D avatar files stay on this computer.'
+        'Sync all workspaces, agents, meetings, and chat history to the new host, convert this computer into a member, and remove the copied host data here once the new host confirms it? Uploaded files, session transcripts and 3D avatar files stay on this computer.'
       ))
     ) {
       return;
@@ -3610,10 +3612,10 @@ function ConvertToMember({ installedClis, localCases, onDone, onCancel }) {
     setBusy(true);
     setMsg('');
     setOk(false);
-    const r = await api('api/member/convert-from-hub', {
+    const r = await api('api/member/convert-from-host', {
       method: 'POST',
       body: {
-        hubUrl: hubUrl.trim(),
+        hostUrl: hostUrl.trim(),
         ...(port.trim() ? { port: port.trim() } : {}),
         token: token.trim(),
         clis: installedClis,
@@ -3623,33 +3625,33 @@ function ConvertToMember({ installedClis, localCases, onDone, onCancel }) {
     });
     setBusy(false);
     if (!r.ok) {
-      setMsg(errorText(r, 'Migration failed. Local hub data was not changed.'));
+      setMsg(errorText(r, 'Migration failed. Local host data was not changed.'));
       return;
     }
     const imp = r.json.data?.imported ?? {};
     setOk(true);
     setMsg(
-      `Synced ${imp.workspaces ?? 0} workspaces, ${imp.agentsWritten ?? 0} agent files, and ${imp.messages ?? 0} messages to ${r.json.data?.hubUrl}. This computer is now a member.`
+      `Synced ${imp.workspaces ?? 0} workspaces, ${imp.agentsWritten ?? 0} agent files, and ${imp.messages ?? 0} messages to ${r.json.data?.hostUrl}. This computer is now a member.`
     );
     onDone?.();
   };
 
   return html`<form class="panel pg-card" onSubmit=${submit} style="margin-bottom: 16px">
-    <h3>Convert this hub to a member</h3>
+    <h3>Convert this host to a member</h3>
     <p class="pg-note">
-      Syncs your local agents, workspaces, messages, meetings, and tasks to a new hub (such as Managed Cloud), pairs
-      this computer as a member. Nothing changes here until the new hub confirms it has every item. Uploaded files,
+      Syncs your local agents, workspaces, messages, meetings, and tasks to a new host (such as Managed Cloud), pairs
+      this computer as a member. Nothing changes here until the new host confirms it has every item. Uploaded files,
       session transcripts and 3D avatar files stay on this computer.
     </p>
     <div class="field">
-      <label for="ctm-url">New hub IP, hostname, or URL</label>
+      <label for="ctm-url">New host IP, hostname, or URL</label>
       <input
         id="ctm-url"
         type="text"
         required
-        placeholder="192.168.1.50 or https://your-hub.conclavehub.com"
-        value=${hubUrl}
-        onInput=${(e) => setHubUrl(e.target.value)}
+        placeholder="192.168.1.50 or https://your-host.conclavehub.com"
+        value=${hostUrl}
+        onInput=${(e) => setHostUrl(e.target.value)}
       />
     </div>
     <div class="field">
@@ -3665,7 +3667,7 @@ function ConvertToMember({ installedClis, localCases, onDone, onCancel }) {
       />
     </div>
     <div class="field">
-      <label for="ctm-token">Member token (from new hub → Computers → Add a computer)</label>
+      <label for="ctm-token">Member token (from new host → Computers → Add a computer)</label>
       <input
         id="ctm-token"
         type="password"
@@ -3677,22 +3679,22 @@ function ConvertToMember({ installedClis, localCases, onDone, onCancel }) {
     </div>
     <label class="pg-check">
       <input type="checkbox" checked=${removeOldData} onChange=${(e) => setRemoveOldData(e.target.checked)} />
-      <span>Remove the copied data here after the new hub confirms it</span>
+      <span>Remove the copied data here after the new host confirms it</span>
     </label>
     ${msg && html`<p class=${ok ? 'ok' : 'error'} role="status">${msg}</p>`}
     <div class="pg-actions">
       <button class="btn primary" type="submit" disabled=${busy}>
         ${busy ? 'Syncing & converting…' : 'Sync & convert to member'}
       </button>
-      <button class="btn" type="button" onClick=${detect} disabled=${busy || !hubUrl.trim()}>Auto-detect port</button>
+      <button class="btn" type="button" onClick=${detect} disabled=${busy || !hostUrl.trim()}>Auto-detect port</button>
       <button class="btn" type="button" onClick=${onCancel} disabled=${busy}>Cancel</button>
     </div>
   </form>`;
 }
 
-function PromoteToHub({ currentHubUrl, onDone, onCancel }) {
-  const [newHubUrl, setNewHubUrl] = useState(typeof window !== 'undefined' ? window.location.origin : '');
-  const [oldHubName, setOldHubName] = useState('Previous hub');
+function PromoteToHost({ currentHostUrl, onDone, onCancel }) {
+  const [newHostUrl, setNewHostUrl] = useState(typeof window !== 'undefined' ? window.location.origin : '');
+  const [oldHostName, setOldHostName] = useState('Previous host');
   const [removeOldData, setRemoveOldData] = useState(true);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
@@ -3700,10 +3702,10 @@ function PromoteToHub({ currentHubUrl, onDone, onCancel }) {
 
   const submit = async (e) => {
     e.preventDefault();
-    if (!newHubUrl.trim()) return;
+    if (!newHostUrl.trim()) return;
     if (
       !(await uiConfirm(
-        `Pull all workspaces, agents, meetings, and chat history from ${currentHubUrl || 'the current hub'} to this computer, make this computer the hub, and redirect other paired computers to ${newHubUrl.trim()}?`
+        `Pull all workspaces, agents, meetings, and chat history from ${currentHostUrl || 'the current host'} to this computer, make this computer the host, and redirect other paired computers to ${newHostUrl.trim()}?`
       ))
     ) {
       return;
@@ -3711,34 +3713,34 @@ function PromoteToHub({ currentHubUrl, onDone, onCancel }) {
     setBusy(true);
     setMsg('');
     setOk(false);
-    const r = await api('api/member/promote-to-hub', {
+    const r = await api('api/member/promote-to-host', {
       method: 'POST',
       body: {
-        newHubUrl: newHubUrl.trim(),
-        ...(oldHubName.trim() ? { oldHubName: oldHubName.trim() } : {}),
+        newHostUrl: newHostUrl.trim(),
+        ...(oldHostName.trim() ? { oldHostName: oldHostName.trim() } : {}),
         removeOldData,
       },
     });
     setBusy(false);
     if (!r.ok) {
-      setMsg(errorText(r, 'Could not promote this computer to hub. Nothing was changed on the current hub.'));
+      setMsg(errorText(r, 'Could not promote this computer to host. Nothing was changed on the current host.'));
       return;
     }
     const d = r.json.data ?? {};
     const imp = d.imported ?? {};
     setOk(true);
     setMsg(
-      `This computer is now the hub (${imp.workspaces ?? 0} workspaces, ${imp.agentsWritten ?? 0} agent files, ${imp.messages ?? 0} messages).` +
+      `This computer is now the host (${imp.workspaces ?? 0} workspaces, ${imp.agentsWritten ?? 0} agent files, ${imp.messages ?? 0} messages).` +
         (d.reissuedCount ? ` ${d.reissuedCount} paired computer(s) will follow automatically.` : '')
     );
     onDone?.();
   };
 
   return html`<form class="panel pg-card" onSubmit=${submit} style="margin-bottom: 16px">
-    <h3>Make this computer the hub</h3>
+    <h3>Make this computer the host</h3>
     <p class="pg-note">
-      Pulls all workspaces, agents, messages, meetings, and tasks from ${currentHubUrl || 'the current hub'} onto this
-      computer, turns the previous hub into a member, and redirects other paired computers here automatically.
+      Pulls all workspaces, agents, messages, meetings, and tasks from ${currentHostUrl || 'the current host'} onto this
+      computer, turns the previous host into a member, and redirects other paired computers here automatically.
     </p>
     <div class="field">
       <label for="pth-url">Reachable URL for this computer (used by other computers to follow)</label>
@@ -3746,30 +3748,30 @@ function PromoteToHub({ currentHubUrl, onDone, onCancel }) {
         id="pth-url"
         type="url"
         required
-        placeholder="http://192.168.1.50:3155 or https://your-hub.conclavehub.com"
-        value=${newHubUrl}
-        onInput=${(e) => setNewHubUrl(e.target.value)}
+        placeholder="http://192.168.1.50:3155 or https://your-host.conclavehub.com"
+        value=${newHostUrl}
+        onInput=${(e) => setNewHostUrl(e.target.value)}
       />
     </div>
     <div class="field">
-      <label for="pth-old-name">Label for the previous hub once it becomes a member</label>
+      <label for="pth-old-name">Label for the previous host once it becomes a member</label>
       <input
         id="pth-old-name"
         type="text"
         maxlength="60"
-        placeholder="Previous hub"
-        value=${oldHubName}
-        onInput=${(e) => setOldHubName(e.target.value)}
+        placeholder="Previous host"
+        value=${oldHostName}
+        onInput=${(e) => setOldHostName(e.target.value)}
       />
     </div>
     <label class="pg-check">
       <input type="checkbox" checked=${removeOldData} onChange=${(e) => setRemoveOldData(e.target.checked)} />
-      <span>Remove copied hub data from the previous hub once every item is verified here</span>
+      <span>Remove copied host data from the previous host once every item is verified here</span>
     </label>
     ${msg && html`<p class=${ok ? 'ok' : 'error'} role="status">${msg}</p>`}
     <div class="pg-actions">
       <button class="btn primary" type="submit" disabled=${busy}>
-        ${busy ? 'Transferring hub…' : 'Make this the hub'}
+        ${busy ? 'Transferring host…' : 'Make this the host'}
       </button>
       <button class="btn" type="button" onClick=${onCancel} disabled=${busy}>Cancel</button>
     </div>
@@ -3778,16 +3780,16 @@ function PromoteToHub({ currentHubUrl, onDone, onCancel }) {
 
 export function ComputersPage() {
   const [member, reloadMember] = useApi('api/member');
-  const [members, reload] = useApi('api/hub/members');
+  const [members, reload] = useApi('api/host/members');
   const [wss, reloadWss] = useApi('api/workspaces');
   const [clis] = useApi('api/clis');
   const [sessions] = useApi('api/sessions');
   const [license] = useApi('api/license');
-  // Moving a hub into another hub is a ConclaveHub Pro feature.
+  // Moving a host into another host is a ConclaveHub Pro feature.
   const canTransfer =
     !!license &&
     !license.error &&
-    (!license.enforced || (license.active && license.features?.some((f) => f === '*' || f === 'hub-transfer')));
+    (!license.enforced || (license.active && license.features?.some((f) => f === '*' || f === 'host-transfer')));
   const [adding, setAdding] = useState(false);
   const [converting, setConverting] = useState(false);
   const [promoting, setPromoting] = useState(false);
@@ -3808,8 +3810,8 @@ export function ComputersPage() {
     <${PageHead}
       title="Computers"
       lead=${member?.configured
-        ? 'This computer is paired as a member of a remote hub.'
-        : 'This computer is the hub. Other computers join as members and host their own workspaces.'}
+        ? 'This computer is paired as a member of a remote host.'
+        : 'This computer is the host. Other computers join as members and host their own workspaces.'}
     >
       <button
         class="btn primary"
@@ -3846,20 +3848,20 @@ export function ComputersPage() {
           setConverting(false);
         }}
       >
-        Make this the hub
+        Make this the host
       </button>`}
     <//>
     ${member?.configured &&
     html`<p class="pg-note">
-      This computer works for a hub (${member.hubUrl}): ${member.status?.state ?? 'unknown'}.
+      This computer works for a host (${member.hostUrl}): ${member.status?.state ?? 'unknown'}.
     </p>`}
     <p class="pg-note">
-      A member keeps working when the hub is offline; its sessions rejoin the hub when it comes back. Members connect
+      A member keeps working when the host is offline; its sessions rejoin the host when it comes back. Members connect
       over an encrypted outbound connection.
     </p>
     ${promoting &&
-    html`<${PromoteToHub}
-      currentHubUrl=${member?.hubUrl}
+    html`<${PromoteToHost}
+      currentHostUrl=${member?.hostUrl}
       onDone=${() => {
         setPromoting(false);
         reloadMember();
@@ -3884,7 +3886,7 @@ export function ComputersPage() {
     <ul class="pg-cards grid wide-cards">
       <${ComputerCard}
         name="This computer"
-        role=${member?.configured ? 'member' : 'hub'}
+        role=${member?.configured ? 'member' : 'host'}
         online=${true}
         state=${`Online · ${live} session${live === 1 ? '' : 's'}`}
         workspaces=${ws.filter((w) => !w.host || w.host === 'local').map((w) => w.name)}
@@ -4819,7 +4821,7 @@ function RemoteAccess() {
         <div class="code-copy-box"><code>cloudflared tunnel --url ${localUrl}</code></div>
       </section>
       <section class="pg-box stack">
-        <h2>3. ConclaveHub Cloud Hub (24/7)</h2>
+        <h2>3. ConclaveHub Cloud Host (24/7)</h2>
         <p class="hint">
           Always online 24/7 even when your PC sleeps or shuts down. Instant HTTPS URL + Zero-VPN relay + mobile push
           out of the box.
@@ -4831,7 +4833,7 @@ function RemoteAccess() {
             target="_blank"
             rel="noopener noreferrer"
           >
-            Explore Cloud Hub ↗
+            Explore Cloud Host ↗
           </a>
         </div>
       </section>
@@ -4956,7 +4958,7 @@ const LICENSE_COMPARISON_ROWS = [
     'Hosting & Availability',
     'Self-hosted on your PC',
     'Self-hosted (VPS / Proxmox / server)',
-    'Managed 24/7 Cloud Hub',
+    'Managed 24/7 Cloud Host',
   ],
   ['Runs while your PC is off', 'No (sleeps with PC)', 'Depends on your server', 'Yes · 24/7 Always On'],
   ['Users & RBAC', '1 owner', '25–50 team seats · RBAC', 'Team seats · RBAC'],
@@ -4987,7 +4989,7 @@ function LicenseSettings() {
       </div>
       <div class="pg-actions">
         <a class="btn primary" href="https://conclavehub.com/#pricing" target="_blank" rel="noopener noreferrer">
-          Compare Pro & Cloud Hub ↗
+          Compare Pro & Cloud Host ↗
         </a>
       </div>
     </section>
@@ -5017,18 +5019,19 @@ function LicenseSettings() {
 
       <section class="license-tier featured" aria-labelledby="lic-cloud-h">
         <div class="pg-row-between">
-          <h3 id="lic-cloud-h" style="margin:0">ConclaveHub Cloud Hub</h3>
+          <h3 id="lic-cloud-h" style="margin:0">ConclaveHub Cloud Host</h3>
           <span class="license-pill">Recommended · 24/7</span>
         </div>
         <div class="license-price">Always On <small>· Zero setup, managed cloud</small></div>
         <p class="hint">
-          Self-hosting stops when your laptop sleeps or shuts down. Cloud Hub keeps your agents, automations, and
+          Self-hosting stops when your laptop sleeps or shuts down. Cloud Host keeps your agents, automations, and
           Telegram/Slack bridges running 24/7.
         </p>
         <ul class="license-perks">
           <li>
             <span
-              ><strong>24/7 always-on hub</strong> — cron jobs, heartbeats & replies run even while your PC is off</span
+              ><strong>24/7 always-on host</strong> — cron jobs, heartbeats & replies run even while your PC is
+              off</span
             >
           </li>
           <li><span>Instant HTTPS workspace accessible from phone, tablet & desktop anywhere</span></li>
@@ -5038,7 +5041,7 @@ function LicenseSettings() {
         </ul>
         <div class="pg-actions">
           <a class="btn primary" href="https://conclavehub.com/#pricing" target="_blank" rel="noopener noreferrer">
-            Launch 24/7 Cloud Hub ↗
+            Launch 24/7 Cloud Host ↗
           </a>
         </div>
       </section>
@@ -5049,7 +5052,7 @@ function LicenseSettings() {
         <div>
           <h3 id="lic-cmp-h" style="margin:0">Compare Plans Side by Side</h3>
           <p class="meta" style="margin:4px 0 0">
-            See what stays free in Community Edition vs what unlocks with ConclaveHub Pro and 24/7 Cloud Hub.
+            See what stays free in Community Edition vs what unlocks with ConclaveHub Pro and 24/7 Cloud Host.
           </p>
         </div>
       </div>
@@ -5060,7 +5063,7 @@ function LicenseSettings() {
               <th scope="col">Feature</th>
               <th scope="col">Community (Current)</th>
               <th scope="col">ConclaveHub Pro</th>
-              <th scope="col" class="col-featured">Cloud Hub (24/7)</th>
+              <th scope="col" class="col-featured">Cloud Host (24/7)</th>
             </tr>
           </thead>
           <tbody>
@@ -5151,7 +5154,7 @@ const SETTINGS_LEADS = {
   Automations: 'Recurring cron jobs, proactive heartbeat checks, PA briefs, and lifecycle hooks.',
   Channels: 'Two-way messaging bridges for Telegram, Discord, Slack, WhatsApp, Matrix, and webhooks.',
   'Remote access': 'How to reach your ConclaveHub workspace securely from mobile, tablet, or outside your local Wi-Fi.',
-  License: 'Your current edition and upgrade paths to ConclaveHub Pro and 24/7 ConclaveHub Cloud Hub.',
+  License: 'Your current edition and upgrade paths to ConclaveHub Pro and 24/7 ConclaveHub Cloud Host.',
   'System health': 'Server runtime status, one-click restart, and host dependency diagnostics.',
   Setup: 'Run the first-run setup again. Nothing is deleted; every step can be skipped.',
 };

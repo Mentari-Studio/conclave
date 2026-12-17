@@ -242,9 +242,9 @@ export function teamOrg(org, ids) {
   return { ...org, nodes };
 }
 
-/** A hub keeps workspaces, agents and chat; a member only runs agent work for a hub, so it skips those steps. */
+/** A host keeps workspaces, agents and chat; a member only runs agent work for a host, so it skips those steps. */
 export const STEPS = {
-  hub: [
+  host: [
     ['role', 'This computer'],
     ['agents', 'AI Engines'],
     ['models', 'Models'],
@@ -267,46 +267,46 @@ function Msg({ err, ok }) {
   return null;
 }
 
-// ---------------------------------------------------------------- step 0: hub or member
+// ---------------------------------------------------------------- step 0: host or member
 
 function RoleStep({ role, setRole, member, onJoined }) {
-  const [join, setJoin] = useState({ hubUrl: '', port: '', token: '' });
+  const [join, setJoin] = useState({ hostUrl: '', port: '', token: '' });
   const [probeMsg, setProbeMsg] = useState('');
   const [probeOk, setProbeOk] = useState(false);
   const action = usePageAction();
-  function detectHub() {
-    if (!join.hubUrl.trim()) return;
-    action.run('Detecting hub…', async () => {
+  function detectHost() {
+    if (!join.hostUrl.trim()) return;
+    action.run('Detecting host…', async () => {
       setProbeMsg('');
       const r = await actionRequest(
         'api/member/discover',
         {
           method: 'POST',
           body: {
-            address: join.hubUrl.trim(),
+            address: join.hostUrl.trim(),
             ...(join.port.trim() ? { port: join.port.trim() } : {}),
             ...(join.token.trim() ? { token: join.token.trim() } : {}),
           },
         },
-        'Could not check the hub address.'
+        'Could not check the host address.'
       );
       const d = r.json.data;
       if (!d?.found) {
         setProbeOk(false);
-        setProbeMsg(d?.hint || 'Hub not found on default ports. Enter a custom port or check the hub firewall.');
+        setProbeMsg(d?.hint || 'Host not found on default ports. Enter a custom port or check the host firewall.');
         return '';
       }
-      setJoin((prev) => ({ ...prev, hubUrl: d.hubUrl, port: '' }));
+      setJoin((prev) => ({ ...prev, hostUrl: d.hostUrl, port: '' }));
       setProbeOk(true);
       setProbeMsg(
         d.tokenValid === false
-          ? `Found hub at ${d.hubUrl}, but the member token was refused. Check your token.`
-          : `Found the hub at ${d.hubUrl}.`
+          ? `Found host at ${d.hostUrl}, but the member token was refused. Check your token.`
+          : `Found the host at ${d.hostUrl}.`
       );
       return '';
     });
   }
-  function joinHub(e) {
+  function joinHost(e) {
     e.preventDefault();
     action.run('Joining…', async () => {
       setProbeMsg('');
@@ -315,23 +315,23 @@ function RoleStep({ role, setRole, member, onJoined }) {
         {
           method: 'PUT',
           body: {
-            hubUrl: join.hubUrl.trim(),
+            hostUrl: join.hostUrl.trim(),
             ...(join.port.trim() ? { port: join.port.trim() } : {}),
             token: join.token.trim(),
           },
         },
-        'Hub not reachable. Enter a custom port, check the hub firewall, or verify your member token.'
+        'Host not reachable. Enter a custom port, check the host firewall, or verify your member token.'
       );
-      setJoin({ hubUrl: '', port: '', token: '' });
+      setJoin({ hostUrl: '', port: '', token: '' });
       await onJoined();
-      return 'This computer is now a member. It connects to the hub in a moment.';
+      return 'This computer is now a member. It connects to the host in a moment.';
     });
   }
   if (member?.configured)
     return html`<${ActionStatus} action=${action} />
       <p class="lead">
-        This computer is a <strong>member</strong> of the hub at <code>${member.hubUrl}</code>. Agents and chat live on
-        the hub; this computer runs the work it is given.
+        This computer is a <strong>member</strong> of the host at <code>${member.hostUrl}</code>. Agents and chat live
+        on the host; this computer runs the work it is given.
       </p>`;
   const choice = (value, title, text) =>
     html`<label class=${'panel choice' + (role === value ? ' on' : '')}>
@@ -342,26 +342,26 @@ function RoleStep({ role, setRole, member, onJoined }) {
     <fieldset class="bare stack">
       <legend class="sr-only">Role of this computer</legend>
       ${choice(
-        'hub',
-        'Main computer (hub)',
+        'host',
+        'Main computer (host)',
         'Keeps your workspaces, agents, memory and chat. Pick this if it is your first or only ConclaveHub computer.'
       )}
       ${choice(
         'member',
-        'Extra computer (joins a hub)',
-        'Runs agent work for a hub you already set up, for example a machine with a big GPU. You need a member token from the hub (hub setup, step Computers).'
+        'Extra computer (joins a host)',
+        'Runs agent work for a host you already set up, for example a machine with a big GPU. You need a member token from the host (host setup, step Computers).'
       )}
     </fieldset>
     ${role === 'member' &&
-    html`<form class="panel" onSubmit=${joinHub}>
-      <h3>Join the hub</h3>
+    html`<form class="panel" onSubmit=${joinHost}>
+      <h3>Join the host</h3>
       <div class="field">
-        <label for="jh-url">Hub IP, hostname, or URL</label>
+        <label for="jh-url">Host IP, hostname, or URL</label>
         <input
           id="jh-url"
-          value=${join.hubUrl}
-          onInput=${(e) => setJoin({ ...join, hubUrl: e.currentTarget.value })}
-          placeholder="192.168.1.50 or https://hub.conclavehub.com"
+          value=${join.hostUrl}
+          onInput=${(e) => setJoin({ ...join, hostUrl: e.currentTarget.value })}
+          placeholder="192.168.1.50 or https://host.conclavehub.com"
           required
         />
       </div>
@@ -390,8 +390,8 @@ function RoleStep({ role, setRole, member, onJoined }) {
       </div>
       ${probeMsg && html`<p class=${probeOk ? 'ok' : 'error'} role="status">${probeMsg}</p>`}
       <div class="pg-actions">
-        <button class="btn primary" disabled=${!!action.busy}>${action.busy || 'Join hub'}</button>
-        <button class="btn" type="button" onClick=${detectHub} disabled=${!!action.busy || !join.hubUrl.trim()}>
+        <button class="btn primary" disabled=${!!action.busy}>${action.busy || 'Join host'}</button>
+        <button class="btn" type="button" onClick=${detectHost} disabled=${!!action.busy || !join.hostUrl.trim()}>
           Auto-detect port
         </button>
       </div>
@@ -752,7 +752,7 @@ export function AddComputer({
     e.preventDefault();
     action.run('Creating token…', async () => {
       const r = await actionRequest(
-        'api/hub/members',
+        'api/host/members',
         { method: 'POST', body: { name: name.trim() } },
         'Check the computer name and try again.'
       );
@@ -764,8 +764,8 @@ export function AddComputer({
   }
 
   const computer = token && members?.find((m) => m.id === token.id);
-  const hubUrl = new URL(document.baseURI);
-  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(hubUrl.hostname);
+  const hostUrl = new URL(document.baseURI);
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(hostUrl.hostname);
   async function copyToken() {
     try {
       await navigator.clipboard.writeText(token.token);
@@ -794,10 +794,10 @@ export function AddComputer({
     html`<section class="token pg-pairing" aria-label="Pairing details">
       <h4>Pair ${token.name}</h4>
       <div>
-        <span class="meta block">Hub address</span>
-        <code>${hubUrl.href}</code>
+        <span class="meta block">Host address</span>
+        <code>${hostUrl.href}</code>
         ${loopback &&
-        html`<p class="hint">Use the hub’s network address on the other computer. This address only works here.</p>`}
+        html`<p class="hint">Use the host’s network address on the other computer. This address only works here.</p>`}
       </div>
       <div>
         <span class="meta block">Join token</span>
@@ -817,8 +817,8 @@ export function AddComputer({
             : 'Waiting for this computer to connect'}
       </p>`}
       <p class="hint">
-        Open setup on the other computer, choose “Extra computer (joins a hub)” and paste the hub address and token. The
-        token is only shown once. Copy it before leaving this panel.
+        Open setup on the other computer, choose “Extra computer (joins a host)” and paste the host address and token.
+        The token is only shown once. Copy it before leaving this panel.
       </p>
       ${linkToComputers && html`<a href="computers">Check the connection in Computers</a>`}
     </section>`}
@@ -831,12 +831,12 @@ export function ComputersStep() {
   const action = usePageAction();
   const load = () =>
     action.run('Loading…', async () => {
-      const r = await actionRequest('api/hub/members', undefined, 'Reload the page to try again.');
+      const r = await actionRequest('api/host/members', undefined, 'Reload the page to try again.');
       setMembers(r.json.data);
     });
   useEffect(() => void load(), []);
   return html`<p class="lead">
-      This computer is the hub. Optional: let other computers join it and run agent work. You can do this later too.
+      This computer is the host. Optional: let other computers join it and run agent work. You can do this later too.
     </p>
     <${ActionStatus} action=${action} />
     ${members.length > 0 &&
@@ -1367,7 +1367,7 @@ export function ProfileStep({ me, onSaved, saveLabel = 'Save profile' }) {
 
 export function Wizard({ me, onDone }) {
   const stored = Number(localStorage.getItem(STEP_KEY));
-  const [role, setRole_] = useState(localStorage.getItem(ROLE_KEY) === 'member' ? 'member' : 'hub');
+  const [role, setRole_] = useState(localStorage.getItem(ROLE_KEY) === 'member' ? 'member' : 'host');
   const [member, setMember] = useState(null);
   const steps = STEPS[role];
   const [i, setI] = useState(Number.isInteger(stored) && stored >= 0 && stored < steps.length ? stored : 0);
@@ -1440,7 +1440,7 @@ export function Wizard({ me, onDone }) {
   const stepIndex = Math.min(i, steps.length - 1);
   const [key, title] = steps[stepIndex];
   const canSkip = !!nextLabel || key === 'agents' || key === 'models' || key === 'computers';
-  // A member must have joined before it goes on: its other steps assume a hub to work for.
+  // A member must have joined before it goes on: its other steps assume a host to work for.
   const blocked = key === 'role' && role === 'member' && !member?.configured;
   const body = {
     role: html`<${RoleStep} role=${role} setRole=${setRole} member=${member} onJoined=${loadMember} />`,

@@ -1,13 +1,13 @@
 /**
- * @fileoverview Hub auto-discovery for member pairing: given a bare IP, hostname, or URL
+ * @fileoverview Host auto-discovery for member pairing: given a bare IP, hostname, or URL
  * (with an optional custom port), probes ConclaveHub's default ports (3155, 3000, 443, 80)
- * and confirms a live hub is listening before pairing or migrating.
+ * and confirms a live host is listening before pairing or migrating.
  */
 import { DEFAULT_WEB_PORT } from '../config/instance.js';
 
-export interface HubDiscoveryResult {
+export interface HostDiscoveryResult {
   found: boolean;
-  hubUrl?: string;
+  hostUrl?: string;
   tokenValid?: boolean;
   tried: string[];
   hint?: string;
@@ -28,7 +28,7 @@ function isLocalOrIp(host: string): boolean {
 }
 
 /** Builds ordered candidate base URLs from a user-entered address and optional custom port. */
-export function buildHubCandidates(rawAddress: string, rawPort?: string | number | null): string[] {
+export function buildHostCandidates(rawAddress: string, rawPort?: string | number | null): string[] {
   const trimmed = String(rawAddress || '')
     .trim()
     .replace(/\/+$/, '');
@@ -103,7 +103,7 @@ async function probeCandidate(
   try {
     const headers: Record<string, string> = { 'content-type': 'application/json' };
     if (token) headers.authorization = `Bearer ${token}`;
-    const res = await fetchFn(`${baseUrl}/api/hub/m/hello`, {
+    const res = await fetchFn(`${baseUrl}/api/host/m/hello`, {
       method: 'POST',
       headers,
       body: '{}',
@@ -137,34 +137,34 @@ async function probeCandidate(
 }
 
 /**
- * Probes candidate URLs for a hub and returns the first responding hub URL.
+ * Probes candidate URLs for a host and returns the first responding host URL.
  * Returns a clear hint about custom port / firewall if none respond.
  */
-export async function discoverHub(
+export async function discoverHost(
   opts: { address: string; port?: string | number | null; token?: string },
   deps: { fetch?: typeof fetch; timeoutMs?: number } = {}
-): Promise<HubDiscoveryResult> {
+): Promise<HostDiscoveryResult> {
   const fetchFn = deps.fetch ?? fetch;
   const timeoutMs = deps.timeoutMs ?? 2500;
-  const tried = buildHubCandidates(opts.address, opts.port);
+  const tried = buildHostCandidates(opts.address, opts.port);
   if (!tried.length) {
     return {
       found: false,
       tried: [],
-      hint: 'Enter a hub IP address, hostname, or URL (for example 192.168.1.50 or https://hub.conclavehub.com).',
+      hint: 'Enter a host IP address, hostname, or URL (for example 192.168.1.50 or https://host.conclavehub.com).',
     };
   }
 
   for (const url of tried) {
     const probe = await probeCandidate(url, opts.token?.trim() || undefined, fetchFn, timeoutMs);
     if (probe.ok) {
-      return { found: true, hubUrl: url, tokenValid: probe.tokenValid, tried };
+      return { found: true, hostUrl: url, tokenValid: probe.tokenValid, tried };
     }
   }
 
   return {
     found: false,
     tried,
-    hint: `No hub responded on ${tried.join(', ')}. Enter the custom port if your hub uses a different port, or check that the hub is running and its firewall allows incoming connections on port ${DEFAULT_WEB_PORT}.`,
+    hint: `No host responded on ${tried.join(', ')}. Enter the custom port if your host uses a different port, or check that the host is running and its firewall allows incoming connections on port ${DEFAULT_WEB_PORT}.`,
   };
 }

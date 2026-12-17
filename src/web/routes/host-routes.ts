@@ -1,22 +1,22 @@
 /**
- * @fileoverview Hub + members routes (BRAINSTORM.md P3 §6).
+ * @fileoverview Host + members routes (BRAINSTORM.md P3 §6).
  *
- * Hub, for the human (refused with the X-ConclaveHub-Parent-Session header):
- * - GET    /api/hub/members            members with presence (never the token hash)
- * - POST   /api/hub/members { name }   new member; the token is in this answer ONLY
- * - DELETE /api/hub/members/:id        revoke (its token stops working at once)
- * - GET    /api/hub/members/:id/jobs   its jobs since this hub started (the Computers page log)
- * - PATCH  /api/hub/members/:id { wakeMac }   Wake-on-LAN MAC list ('' clears)
- * - POST   /api/hub/members/:id/wake  send the magic packet (user click only)
- * Hub, for members (`Authorization: Bearer amm_…`, checked here AND in the auth middleware, which lets
- * only `/api/hub/m/*` through on a member token):
- * - POST   /api/hub/m/hello { clis, cases, estop }      presence; answers the hub's e-stop
- * - GET    /api/hub/m/jobs?wait=ms                       long-poll for jobs (max 30 s)
- * - POST   /api/hub/m/jobs/:id/status { state, reason }  started | refused | ended
- * - POST   /api/hub/m/transcripts { sessionId, text }    pane output of an ended member session (2 MB)
- * - ANY    /api/hub/m/proxy/api/(agents/self|tasks)…     a member session's agent call, run as that agent
+ * Host, for the human (refused with the X-ConclaveHub-Parent-Session header):
+ * - GET    /api/host/members            members with presence (never the token hash)
+ * - POST   /api/host/members { name }   new member; the token is in this answer ONLY
+ * - DELETE /api/host/members/:id        revoke (its token stops working at once)
+ * - GET    /api/host/members/:id/jobs   its jobs since this host started (the Computers page log)
+ * - PATCH  /api/host/members/:id { wakeMac }   Wake-on-LAN MAC list ('' clears)
+ * - POST   /api/host/members/:id/wake  send the magic packet (user click only)
+ * Host, for members (`Authorization: Bearer amm_…`, checked here AND in the auth middleware, which lets
+ * only `/api/host/m/*` through on a member token):
+ * - POST   /api/host/m/hello { clis, cases, estop }      presence; answers the host's e-stop
+ * - GET    /api/host/m/jobs?wait=ms                       long-poll for jobs (max 30 s)
+ * - POST   /api/host/m/jobs/:id/status { state, reason }  started | refused | ended
+ * - POST   /api/host/m/transcripts { sessionId, text }    pane output of an ended member session (2 MB)
+ * - ANY    /api/host/m/proxy/api/(agents/self|tasks)…     a member session's agent call, run as that agent
  * Member, for the human:
- * - GET/PUT /api/member                                  hub URL, token (write only), allowlist, status, cachedAgents
+ * - GET/PUT /api/member                                  host URL, token (write only), allowlist, status, cachedAgents
  * - POST    /api/member/offline-session { agentId, mode, caseName }  start an agent here from its cached snapshot
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -47,21 +47,21 @@ import {
   verifyMemberToken,
   wakeAllWaiters,
   type MemberRecord,
-} from '../../agents/hub-members.js';
+} from '../../agents/host-members.js';
 import { parseMacList, sendWakePackets } from '../../remote-wake.js';
-import { discoverHub } from '../../agents/hub-discovery.js';
+import { discoverHost } from '../../agents/host-discovery.js';
 import {
-  confirmHubTakeover,
-  exportHubMigrationForMember,
-  importHubMigrationBundle,
-  importHubMigrationFile,
-  promoteMemberToHub,
-  purgeOldHubData,
-  pushHubMigration,
-  readHubMigrationFileForMember,
-  readHubRedirect,
-  recordHubRedirect,
-} from '../../agents/hub-migration.js';
+  confirmHostTakeover,
+  exportHostMigrationForMember,
+  importHostMigrationBundle,
+  importHostMigrationFile,
+  promoteMemberToHost,
+  purgeOldHostData,
+  pushHostMigration,
+  readHostMigrationFileForMember,
+  readHostRedirect,
+  recordHostRedirect,
+} from '../../agents/host-migration.js';
 import {
   cachedAgents,
   isForwardedAgentPath,
@@ -111,9 +111,9 @@ const DiscoverSchema = z
     token: z.string().max(200).optional(),
   })
   .strict();
-const ConvertFromHubSchema = z
+const ConvertFromHostSchema = z
   .object({
-    hubUrl: z.string().min(1).max(500),
+    hostUrl: z.string().min(1).max(500),
     port: z.union([z.number().int().min(1).max(65535), z.string().max(10)]).optional(),
     token: z.string().startsWith('amm_').max(200),
     clis: z.array(z.string().max(24)).max(20).optional(),
@@ -129,27 +129,27 @@ const ConvertFromHubSchema = z
     removeOldData: z.boolean().default(true),
   })
   .strict();
-const PromoteToHubSchema = z
+const PromoteToHostSchema = z
   .object({
-    newHubUrl: z
+    newHostUrl: z
       .string()
       .url()
       .max(500)
       .refine((u) => /^https?:\/\//.test(u), 'http(s) only'),
-    oldHubName: z.string().min(1).max(60).optional(),
+    oldHostName: z.string().min(1).max(60).optional(),
     removeOldData: z.boolean().default(true),
   })
   .strict();
 
 function redirectForMember(memberId: string) {
-  const redir = readHubRedirect();
+  const redir = readHostRedirect();
   if (!redir) return undefined;
   const token = redir.memberTokens?.[memberId];
-  return { hubUrl: redir.hubUrl, ...(token ? { token } : {}) };
+  return { hostUrl: redir.hostUrl, ...(token ? { token } : {}) };
 }
 
-export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): void {
-  // ── member side: a member session's agent call goes to the hub (registered first: it short-circuits) ──
+export function registerHostRoutes(app: FastifyInstance, member?: MemberClient): void {
+  // ── member side: a member session's agent call goes to the host (registered first: it short-circuits) ──
   app.addHook('preHandler', async (req, reply) => {
     if (!isForwardedAgentPath(req.url)) return;
     const sid = req.headers['x-conclavehub-parent-session'];
@@ -158,7 +158,7 @@ export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): 
     if (r) return reply.code(r.status).send(r.json);
   });
 
-  app.get('/api/hub/members', async (req, reply) => {
+  app.get('/api/host/members', async (req, reply) => {
     if (!agentGate(req, reply)) return;
     return {
       success: true,
@@ -173,7 +173,7 @@ export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): 
     };
   });
 
-  app.post('/api/hub/members', async (req, reply) => {
+  app.post('/api/host/members', async (req, reply) => {
     if (!agentGate(req, reply)) return;
     try {
       humanOnly(req);
@@ -188,13 +188,13 @@ export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): 
     }
   });
 
-  app.get<{ Params: { id: string } }>('/api/hub/members/:id/jobs', async (req, reply) => {
+  app.get<{ Params: { id: string } }>('/api/host/members/:id/jobs', async (req, reply) => {
     if (!agentGate(req, reply)) return;
     if (!getMember(req.params.id)) return agentErrorReply(reply, new AgentStoreError('Member not found', 'not_found'));
     return { success: true, data: jobsOfMember(req.params.id) };
   });
 
-  app.patch<{ Params: { id: string } }>('/api/hub/members/:id', async (req, reply) => {
+  app.patch<{ Params: { id: string } }>('/api/host/members/:id', async (req, reply) => {
     if (!agentGate(req, reply)) return;
     try {
       humanOnly(req);
@@ -212,7 +212,7 @@ export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): 
   });
 
   // Only this explicit click wakes a member (never a timer or a job), same rule as remote hosts.
-  app.post<{ Params: { id: string } }>('/api/hub/members/:id/wake', async (req, reply) => {
+  app.post<{ Params: { id: string } }>('/api/host/members/:id/wake', async (req, reply) => {
     if (!agentGate(req, reply)) return;
     try {
       humanOnly(req);
@@ -226,7 +226,7 @@ export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): 
     }
   });
 
-  app.delete<{ Params: { id: string } }>('/api/hub/members/:id', async (req, reply) => {
+  app.delete<{ Params: { id: string } }>('/api/host/members/:id', async (req, reply) => {
     if (!agentGate(req, reply)) return;
     try {
       humanOnly(req);
@@ -237,7 +237,7 @@ export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): 
     }
   });
 
-  app.post('/api/hub/m/hello', async (req, reply) => {
+  app.post('/api/host/m/hello', async (req, reply) => {
     const m = memberAuth(req, reply);
     if (!m) return;
     try {
@@ -252,7 +252,7 @@ export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): 
     }
   });
 
-  app.get<{ Querystring: { wait?: string } }>('/api/hub/m/jobs', async (req, reply) => {
+  app.get<{ Querystring: { wait?: string } }>('/api/host/m/jobs', async (req, reply) => {
     const m = memberAuth(req, reply);
     if (!m) return;
     notePresence(m.id, {});
@@ -272,7 +272,7 @@ export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): 
     };
   });
 
-  app.post<{ Params: { id: string } }>('/api/hub/m/jobs/:id/status', async (req, reply) => {
+  app.post<{ Params: { id: string } }>('/api/host/m/jobs/:id/status', async (req, reply) => {
     const m = memberAuth(req, reply);
     if (!m) return;
     try {
@@ -284,8 +284,8 @@ export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): 
     }
   });
 
-  // A session the member started offline (cached snapshot) joins the hub once it is back.
-  app.post('/api/hub/m/adopt', async (req, reply) => {
+  // A session the member started offline (cached snapshot) joins the host once it is back.
+  app.post('/api/host/m/adopt', async (req, reply) => {
     const m = memberAuth(req, reply);
     if (!m) return;
     try {
@@ -308,7 +308,7 @@ export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): 
     }
   });
 
-  app.post('/api/hub/m/transcripts', { bodyLimit: 3 * 1024 * 1024 }, async (req, reply) => {
+  app.post('/api/host/m/transcripts', { bodyLimit: 3 * 1024 * 1024 }, async (req, reply) => {
     const m = memberAuth(req, reply);
     if (!m) return;
     try {
@@ -323,12 +323,12 @@ export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): 
     }
   });
 
-  // Accepts a hub-to-member migration bundle from a newly paired member and imports it additively.
-  app.post('/api/hub/m/migrate', { bodyLimit: 55 * 1024 * 1024 }, async (req, reply) => {
+  // Accepts a host-to-member migration bundle from a newly paired member and imports it additively.
+  app.post('/api/host/m/migrate', { bodyLimit: 55 * 1024 * 1024 }, async (req, reply) => {
     const m = memberAuth(req, reply);
     if (!m) return;
     try {
-      const imported = await importHubMigrationBundle(req.body, m.id);
+      const imported = await importHostMigrationBundle(req.body, m.id);
       return { success: true, data: { memberId: m.id, imported } };
     } catch (err) {
       return agentErrorReply(reply, err);
@@ -337,42 +337,42 @@ export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): 
 
   // One binary file of that migration (a chat upload or a transcript), sent after the bundle is confirmed.
   // 25 MB upload as base64 in JSON is about 34 MB.
-  app.post('/api/hub/m/migrate/file', { bodyLimit: 36 * 1024 * 1024 }, async (req, reply) => {
+  app.post('/api/host/m/migrate/file', { bodyLimit: 36 * 1024 * 1024 }, async (req, reply) => {
     const m = memberAuth(req, reply);
     if (!m) return;
     try {
-      return { success: true, data: await importHubMigrationFile(req.body) };
+      return { success: true, data: await importHostMigrationFile(req.body) };
     } catch (err) {
       return agentErrorReply(reply, err);
     }
   });
 
-  // Member-initiated hub takeover ("Make this the hub" from a paired member PC, Pro).
-  app.post('/api/hub/m/export-bundle', async (req, reply) => {
+  // Member-initiated host takeover ("Make this the host" from a paired member PC, Pro).
+  app.post('/api/host/m/export-bundle', async (req, reply) => {
     const m = memberAuth(req, reply);
     if (!m) return;
     try {
-      return { success: true, data: await exportHubMigrationForMember(m.id) };
+      return { success: true, data: await exportHostMigrationForMember(m.id) };
     } catch (err) {
       return agentErrorReply(reply, err);
     }
   });
 
-  app.post('/api/hub/m/export-file', async (req, reply) => {
+  app.post('/api/host/m/export-file', async (req, reply) => {
     const m = memberAuth(req, reply);
     if (!m) return;
     try {
-      return { success: true, data: await readHubMigrationFileForMember(req.body) };
+      return { success: true, data: await readHostMigrationFileForMember(req.body) };
     } catch (err) {
       return agentErrorReply(reply, err);
     }
   });
 
-  app.post('/api/hub/m/confirm-takeover', async (req, reply) => {
+  app.post('/api/host/m/confirm-takeover', async (req, reply) => {
     const m = memberAuth(req, reply);
     if (!m) return;
     try {
-      const result = await confirmHubTakeover(m.id, req.body);
+      const result = await confirmHostTakeover(m.id, req.body);
       wakeAllWaiters();
       if (result.pairedAsMember) void member?.round().catch(() => {});
       return { success: true, data: result };
@@ -381,11 +381,11 @@ export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): 
     }
   });
 
-  app.all('/api/hub/m/proxy/*', async (req, reply) => {
+  app.all('/api/host/m/proxy/*', async (req, reply) => {
     const m = memberAuth(req, reply);
     if (!m) return;
-    const sid = req.headers['x-hub-session'];
-    const url = req.url.slice('/api/hub/m/proxy'.length);
+    const sid = req.headers['x-host-session'];
+    const url = req.url.slice('/api/host/m/proxy'.length);
     const job = typeof sid === 'string' ? jobForSession(sid) : undefined;
     if (!job || memberOfSession(sid as string) !== m.id || job.state === 'refused' || job.state === 'ended')
       return reply
@@ -417,7 +417,7 @@ export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): 
         data: cfg
           ? {
               configured: true,
-              hubUrl: cfg.hubUrl,
+              hostUrl: cfg.hostUrl,
               clis: cfg.clis,
               cases: cfg.cases,
               hasToken: !!cfg.token,
@@ -452,7 +452,7 @@ export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): 
     try {
       humanOnly(req);
       const b = DiscoverSchema.parse(req.body ?? {});
-      const result = await discoverHub(b);
+      const result = await discoverHost(b);
       return { success: true, data: result };
     } catch (err) {
       return agentErrorReply(reply, err);
@@ -463,22 +463,22 @@ export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): 
     if (!agentGate(req, reply)) return;
     try {
       if (req.headers['x-conclavehub-parent-session'])
-        throw new AgentStoreError('Only the user sets the hub', 'forbidden');
+        throw new AgentStoreError('Only the user sets the host', 'forbidden');
       const raw = (req.body ?? {}) as Record<string, unknown>;
       let nextBody: Record<string, unknown> = raw;
-      const rawUrl = typeof raw.hubUrl === 'string' ? raw.hubUrl.trim() : '';
+      const rawUrl = typeof raw.hostUrl === 'string' ? raw.hostUrl.trim() : '';
       const rawPort = raw.port as string | number | undefined;
       if (rawUrl && (!/^https?:\/\//i.test(rawUrl) || rawPort)) {
-        const discovered = await discoverHub({
+        const discovered = await discoverHost({
           address: rawUrl,
           port: rawPort,
           token: typeof raw.token === 'string' ? raw.token : undefined,
         });
-        if (!discovered.found || !discovered.hubUrl) {
-          throw new AgentStoreError(discovered.hint || 'Could not find a hub at that address', 'refused');
+        if (!discovered.found || !discovered.hostUrl) {
+          throw new AgentStoreError(discovered.hint || 'Could not find a host at that address', 'refused');
         }
         const { port: _dropPort, ...rest } = raw;
-        nextBody = { ...rest, hubUrl: discovered.hubUrl };
+        nextBody = { ...rest, hostUrl: discovered.hostUrl };
       } else if ('port' in raw) {
         const { port: _dropPort, ...rest } = raw;
         nextBody = rest;
@@ -487,49 +487,51 @@ export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): 
       void member?.round().catch(() => {});
       return {
         success: true,
-        data: cfg ? { configured: true, hubUrl: cfg.hubUrl, clis: cfg.clis, cases: cfg.cases } : { configured: false },
+        data: cfg
+          ? { configured: true, hostUrl: cfg.hostUrl, clis: cfg.clis, cases: cfg.cases }
+          : { configured: false },
       };
     } catch (err) {
       return agentErrorReply(reply, err);
     }
   });
 
-  // Converts this local Hub into a Member of a new Hub: syncs data -> new hub verifies every item -> pairs -> removes only what was sent (Pro).
-  app.post('/api/member/convert-from-hub', async (req, reply) => {
+  // Converts this local Host into a Member of a new Host: syncs data -> new host verifies every item -> pairs -> removes only what was sent (Pro).
+  app.post('/api/member/convert-from-host', async (req, reply) => {
     if (!agentGate(req, reply)) return;
     try {
       humanOnly(req);
-      const b = ConvertFromHubSchema.parse(req.body ?? {});
-      let baseUrl = b.hubUrl.trim().replace(/\/+$/, '');
+      const b = ConvertFromHostSchema.parse(req.body ?? {});
+      let baseUrl = b.hostUrl.trim().replace(/\/+$/, '');
       if (!/^https?:\/\//i.test(baseUrl) || b.port) {
-        const discovered = await discoverHub({ address: baseUrl, port: b.port, token: b.token });
-        if (!discovered.found || !discovered.hubUrl) {
-          throw new AgentStoreError(discovered.hint || 'Could not reach a hub at that address', 'refused');
+        const discovered = await discoverHost({ address: baseUrl, port: b.port, token: b.token });
+        if (!discovered.found || !discovered.hostUrl) {
+          throw new AgentStoreError(discovered.hint || 'Could not reach a host at that address', 'refused');
         }
-        baseUrl = discovered.hubUrl.replace(/\/+$/, '');
+        baseUrl = discovered.hostUrl.replace(/\/+$/, '');
       }
-      // Pro: exports, pushes, and returns only once the new hub confirms every item; CE refuses.
-      const { bundle, localCaseNames, memberId, imported, reissuedTokens } = await pushHubMigration(baseUrl, b.token);
+      // Pro: exports, pushes, and returns only once the new host confirms every item; CE refuses.
+      const { bundle, localCaseNames, memberId, imported, reissuedTokens } = await pushHostMigration(baseUrl, b.token);
 
-      recordHubRedirect(baseUrl, reissuedTokens);
+      recordHostRedirect(baseUrl, reissuedTokens);
       wakeAllWaiters();
 
       const mergedCases = b.cases && b.cases.length > 0 ? b.cases : localCaseNames;
       const cfg = await writeMemberConfig({
-        hubUrl: baseUrl,
+        hostUrl: baseUrl,
         token: b.token,
         clis: b.clis ?? [],
         cases: mergedCases,
       });
 
-      const purged = b.removeOldData ? await purgeOldHubData(bundle) : undefined;
+      const purged = b.removeOldData ? await purgeOldHostData(bundle) : undefined;
       void member?.round().catch(() => {});
 
       return {
         success: true,
         data: {
           configured: !!cfg,
-          hubUrl: baseUrl,
+          hostUrl: baseUrl,
           memberId,
           imported,
           reissuedCount: Object.keys(reissuedTokens ?? {}).length,
@@ -542,20 +544,20 @@ export function registerHubRoutes(app: FastifyInstance, member?: MemberClient): 
     }
   });
 
-  // Member-initiated promotion: pulls hub state from the current hub, becomes the new hub, and redirects peers (Pro).
-  app.post('/api/member/promote-to-hub', async (req, reply) => {
+  // Member-initiated promotion: pulls host state from the current host, becomes the new host, and redirects peers (Pro).
+  app.post('/api/member/promote-to-host', async (req, reply) => {
     if (!agentGate(req, reply)) return;
     try {
       humanOnly(req);
       const cfg = await readMemberConfig();
-      if (!cfg) throw new AgentStoreError('This computer is not paired as a member of a hub', 'refused');
-      const b = PromoteToHubSchema.parse(req.body ?? {});
-      const result = await promoteMemberToHub(cfg, {
-        newHubUrl: b.newHubUrl.trim().replace(/\/+$/, ''),
-        oldHubName: b.oldHubName,
+      if (!cfg) throw new AgentStoreError('This computer is not paired as a member of a host', 'refused');
+      const b = PromoteToHostSchema.parse(req.body ?? {});
+      const result = await promoteMemberToHost(cfg, {
+        newHostUrl: b.newHostUrl.trim().replace(/\/+$/, ''),
+        oldHostName: b.oldHostName,
         removeOldData: b.removeOldData,
       });
-      await writeMemberConfig({ hubUrl: '' });
+      await writeMemberConfig({ hostUrl: '' });
       return { success: true, data: result };
     } catch (err) {
       return agentErrorReply(reply, err);

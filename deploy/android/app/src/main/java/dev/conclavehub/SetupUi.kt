@@ -198,11 +198,11 @@ internal fun SetupWizard(api: Api, nav: Nav, account: Account, onDone: (JSONObje
                             Head(steps[current])
                             when (steps[current]) {
                                 "This computer" -> WorkResult(member) {
-                                    if (joinedNow) Meta("This computer is now a member. It connects to the hub in a moment.", Web.ok)
+                                    if (joinedNow) Meta("This computer is now a member. It connects to the host in a moment.", Web.ok)
                                     ComputerRole(api, nav, joining, savedMember, {
                                         joining = it
                                         go(0)
-                                        api.saveDeviceText("setup:role", if (it) "member" else "hub")
+                                        api.saveDeviceText("setup:role", if (it) "member" else "host")
                                     }, { joined ->
                                         joinedNow = true
                                         member.value = joined
@@ -248,13 +248,13 @@ internal fun SetupWizard(api: Api, nav: Nav, account: Account, onDone: (JSONObje
 private fun ComputerRole(api: Api, nav: Nav, joining: Boolean, member: JSONObject?,
                          select: (Boolean) -> Unit, joined: (JSONObject) -> Unit) {
     if (member != null) {
-        Text("This computer is a member of the hub at ${member.optString("hubUrl")}. Agents and chat live on the hub; this computer runs the work it is given.")
+        Text("This computer is a member of the host at ${member.optString("hostUrl")}. Agents and chat live on the host; this computer runs the work it is given.")
         return
     }
     Text("Is this your main ConclaveHub computer, or an extra one that works for it?", style = MaterialTheme.typography.bodyLarge)
     val choices = listOf(
-        "Main computer (hub)" to "Keeps your workspaces, agents, memory and chat. Pick this if it is your first or only ConclaveHub computer.",
-        "Extra computer (joins a hub)" to "Runs agent work for a hub you already set up, for example a machine with a big GPU. You need a member token from the hub (hub setup, step Computers).",
+        "Main computer (host)" to "Keeps your workspaces, agents, memory and chat. Pick this if it is your first or only ConclaveHub computer.",
+        "Extra computer (joins a host)" to "Runs agent work for a host you already set up, for example a machine with a big GPU. You need a member token from the host (host setup, step Computers).",
     )
     choices.forEachIndexed { index, (label, description) ->
         val active = joining == (index == 1)
@@ -271,13 +271,13 @@ private fun ComputerRole(api: Api, nav: Nav, joining: Boolean, member: JSONObjec
         var address by remember { mutableStateOf("") }
         var token by remember { mutableStateOf("") }
         WorkBox {
-            Section("Join the hub")
-            WorkField("Hub address", address, hint = "http://hub-pc:3155") { address = it }
+            Section("Join the host")
+            WorkField("Host address", address, hint = "http://host-pc:3155") { address = it }
             SecretField("Member token", token) { token = it }
             WithWorkActions(nav) { state, run ->
-                WorkButton("Join hub", enabled = !state.busy && address.isNotBlank() && token.isNotBlank()) {
+                WorkButton("Join host", enabled = !state.busy && address.isNotBlank() && token.isNotBlank()) {
                     run {
-                        val result = JSONObject(api.put("api/member", json("hubUrl" to address.trim(), "token" to token.trim())))
+                        val result = JSONObject(api.put("api/member", json("hostUrl" to address.trim(), "token" to token.trim())))
                         token = ""
                         joined(result)
                     }
@@ -519,8 +519,8 @@ private fun EndpointForm(api: Api, nav: Nav, modifier: Modifier, title: String, 
 
 @Composable
 internal fun MemberComputerForm(api: Api, nav: Nav) {
-    val members = workData(nav, api) { api.get("api/hub/members").rows() }
-    Text("This computer is the hub. Optional: let other computers join it and run agent work. You can do this later too.",
+    val members = workData(nav, api) { api.get("api/host/members").rows() }
+    Text("This computer is the host. Optional: let other computers join it and run agent work. You can do this later too.",
         style = MaterialTheme.typography.bodyLarge)
     members.error?.let { ErrorBanner(it) }
     val list = members.value.orEmpty()

@@ -27,10 +27,10 @@ The details behind the [README](../../README.md).
 
    | Step                     | What it does                                                                                                                                                                                                                                                       |
    | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-   | **This computer**        | _Main computer (hub)_ for your first or only ConclaveHub computer. _Extra computer (joins a hub)_ for one more machine that works for a hub you already have: paste the hub's address and a member token, and the wizard skips the steps below that only a hub needs. |
+   | **This computer**        | _Main computer (host)_ for your first or only ConclaveHub computer. _Extra computer (joins a host)_ for one more machine that works for a host you already have: paste the host's address and a member token, and the wizard skips the steps below that only a host needs. |
    | **Coding agents**        | Lists the coding agents found on this computer, and the install command for the others. Installing is up to you.                                                                                                                                                   |
    | **Models** (optional)    | Adds free extras: an [OpenRouter](https://openrouter.ai) key for its free models, or the address of a model server on your own machine (llama.cpp, llama-swap, Ollama, any OpenAI-compatible server).                                                              |
-   | **Computers** (optional) | Creates member tokens so other computers can join this hub (see [Several computers](#several-computers)).                                                                                                                                                          |
+   | **Computers** (optional) | Creates member tokens so other computers can join this host (see [Several computers](#several-computers)).                                                                                                                                                          |
    | **First agents**         | Creates your first team: pick the kind of project (software, research, game, general), then names, roles, and the coding agent each one uses.                                                                                                                      |
    | **Your profile**         | A few lines about you, so your agents know how you like to work.                                                                                                                                                                                                   |
 
@@ -103,15 +103,15 @@ task to the next one in the list when one is nearly used up.
 
 ### Several computers
 
-One computer runs the **hub** (it keeps the agents, their memory and the workspaces). Other computers run
+One computer runs the **host** (it keeps the agents, their memory and the workspaces). Other computers run
 ConclaveHub as **members**: they start agents locally, for example on a machine with a big GPU, and report back to
-the hub. A member only runs the coding agents and folders you allow on that member.
+the host. A member only runs the coding agents and folders you allow on that member.
 
 Installing is the same on both kinds of computer; the first step of the wizard decides the role.
-To connect one: on the hub, the wizard's **Computers** step (later: the Agents panel in the Classic view) →
+To connect one: on the host, the wizard's **Computers** step (later: the Agents panel in the Classic view) →
 _Add a member computer_ → copy the token
-(shown once). On the other computer, start ConclaveHub and pick **Extra computer (joins a hub)** in the wizard's first step, then
-enter the hub's address and that token.
+(shown once). On the other computer, start ConclaveHub and pick **Extra computer (joins a host)** in the wizard's first step, then
+enter the host's address and that token.
 The two computers must reach each other, for example over [Tailscale](https://tailscale.com) or your LAN.
 
 ---
@@ -241,7 +241,7 @@ node dist/index.js service status
 node dist/index.js service uninstall
 ```
 
-Do this on the hub and on every member. On Linux it also turns on "lingering", so ConclaveHub starts at boot even
+Do this on the host and on every member. On Linux it also turns on "lingering", so ConclaveHub starts at boot even
 before anyone logs in. If you use `--no-multiuser` with `CONCLAVEHUB_PASSWORD`, add the password to the service
 yourself (`systemctl --user edit conclavehub-web`); it is deliberately not copied into the unit file.
 

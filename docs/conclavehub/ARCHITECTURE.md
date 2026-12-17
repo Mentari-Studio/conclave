@@ -63,7 +63,7 @@ Ping every 30 s; pong within 10 s or the socket is terminated.
 - `~/.conclavehub/agents/<id>/{SOUL.md,MEMORY.md,USER.md,skills/}`: what an agent knows, as markdown files people
   can read and edit (the CLAUDE.md / AGENTS.md / SKILL.md convention).
 - `~/.conclavehub/conclavehub.db` (SQLite via `node:sqlite`, `src/agents/conclavehub-db.ts`): agent profiles, the session →
-  agent map, org chart, tasks, meetings, workspaces, chat (with FTS5 search), quota config, hub members and the
+  agent map, org chart, tasks, meetings, workspaces, chat (with FTS5 search), quota config, host members and the
   learned feed. WAL, 0600. The first open imports the older JSON files and moves them to `imported-<stamp>/`.
 - `~/.conclavehub/agents.db`: the session search index (`session-index.ts`), kept separate.
 - Memory injection: written into the session workspace instruction file each CLI reads (CLAUDE.md / AGENTS.md)

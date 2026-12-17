@@ -1,24 +1,24 @@
 /**
- * @fileoverview ConclaveHub member side of hub + members (BRAINSTORM.md P3 §6). A member keeps no agent data:
- * it long-polls the hub for jobs, starts the CLI locally with the snapshot the hub built, and forwards every
- * agent call its sessions make (`/api/agents/self/*`, `/api/tasks*`) to the hub. Connection is member → hub only.
+ * @fileoverview ConclaveHub member side of host + members (BRAINSTORM.md P3 §6). A member keeps no agent data:
+ * it long-polls the host for jobs, starts the CLI locally with the snapshot the host built, and forwards every
+ * agent call its sessions make (`/api/agents/self/*`, `/api/tasks*`) to the host. Connection is member → host only.
  *
- * - Config (conclavehub.db, kind `member-config`): hub URL, member token, and the LOCAL allowlist (CLIs, case
- *   names). The hub cannot widen it: a job outside it is refused and reported.
- * - Session map (conclavehub.db, kind `member-session`): local session id → hub job, so forwarding survives a
+ * - Config (conclavehub.db, kind `member-config`): host URL, member token, and the LOCAL allowlist (CLIs, case
+ *   names). The host cannot widen it: a job outside it is refused and reported.
+ * - Session map (conclavehub.db, kind `member-session`): local session id → host job, so forwarding survives a
  *   restart.
- * - Hub offline: forwarded calls fail with "hub unreachable"; nothing is queued (a queue would need merging).
- *   Every hub job's snapshot is cached per agent (`member-snapshots/<agent>.md`, 0600, read-only copy), so the
+ * - Host offline: forwarded calls fail with "host unreachable"; nothing is queued (a queue would need merging).
+ *   Every host job's snapshot is cached per agent (`member-snapshots/<agent>.md`, 0600, read-only copy), so the
  *   user can still start that agent here (`startOffline`, jobId `offline`): it starts with that memory, and any
- *   save is forwarded like always, so it fails with "hub unreachable" while the hub is down.
- * - Transcripts: at session end the pane output tail (not the CLI's own transcript) goes to the hub, capped.
+ *   save is forwarded like always, so it fails with "host unreachable" while the host is down.
+ * - Transcripts: at session end the pane output tail (not the CLI's own transcript) goes to the host, capped.
  */
 import { z } from 'zod';
 import { dataPath } from '../config/instance.js';
 import { AGENT_ID_PATTERN, AgentStoreError, serialized, writeFileAtomic } from './agent-store.js';
 import { db, deleteDoc, getDoc, putDoc } from './conclavehub-db.js';
 import fs from 'node:fs/promises';
-import type { MemberJob, StartJob } from './hub-members.js';
+import type { MemberJob, StartJob } from './host-members.js';
 import { writeMcpConfig, writeSnapshot } from './snapshot.js';
 import { ensureTurnEndHook } from './turn-end-hooks.js';
 
@@ -28,7 +28,7 @@ const name = z
   .max(100);
 export const MemberConfigSchema = z
   .object({
-    hubUrl: z
+    hostUrl: z
       .string()
       .url()
       .max(500)
@@ -49,7 +49,7 @@ export async function readMemberConfig(): Promise<MemberConfig | undefined> {
 export function writeMemberConfig(input: unknown): Promise<MemberConfig | undefined> {
   return serialized(async () => {
     const body = (input ?? {}) as Record<string, unknown>;
-    if (body.hubUrl === '' || body.hubUrl === null) {
+    if (body.hostUrl === '' || body.hostUrl === null) {
       deleteDoc('member-config', 'global');
       return undefined;
     }
@@ -62,10 +62,10 @@ export function writeMemberConfig(input: unknown): Promise<MemberConfig | undefi
 
 export interface MemberSessionEntry {
   jobId: string;
-  hubSessionId: string;
+  hostSessionId: string;
   agentId: string;
   taskId: string;
-  /** Offline-started sessions only: what the hub needs to adopt it once it is back. */
+  /** Offline-started sessions only: what the host needs to adopt it once it is back. */
   cli?: string;
   caseName?: string;
 }
@@ -85,7 +85,7 @@ function setSession(localId: string, entry: MemberSessionEntry | undefined): Pro
   });
 }
 
-/** jobId of a session the user started here from the cached snapshot; the hub never hears of it. */
+/** jobId of a session the user started here from the cached snapshot; the host never hears of it. */
 export const OFFLINE_JOB = 'offline';
 const cachedSnapshotPath = (agentId: string) => dataPath('member-snapshots', `${agentId}.md`);
 
@@ -98,14 +98,14 @@ export async function cachedAgents(): Promise<string[]> {
   return files.filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3));
 }
 
-/** Quick-start's `memberAgent` path: the hub's snapshot, the local MCP config and turn-end hook. */
+/** Quick-start's `memberAgent` path: the host's snapshot, the local MCP config and turn-end hook. */
 export async function prepareMemberLaunch(
   sessionId: string,
-  m: { jobId: string; hubSessionId: string; agentId: string; taskId: string; snapshot: string },
+  m: { jobId: string; hostSessionId: string; agentId: string; taskId: string; snapshot: string },
   launch: { mode: string; workingDir: string; local: boolean }
 ): Promise<void> {
-  if (!(await readMemberConfig())) throw new AgentStoreError('This computer is not a member of a hub', 'forbidden');
-  await setSession(sessionId, { jobId: m.jobId, hubSessionId: m.hubSessionId, agentId: m.agentId, taskId: m.taskId });
+  if (!(await readMemberConfig())) throw new AgentStoreError('This computer is not a member of a host', 'forbidden');
+  await setSession(sessionId, { jobId: m.jobId, hostSessionId: m.hostSessionId, agentId: m.agentId, taskId: m.taskId });
   await writeSnapshot(sessionId, m.snapshot);
   if (m.jobId !== OFFLINE_JOB && AGENT_ID_PATTERN.test(m.agentId)) {
     await fs.mkdir(dataPath('member-snapshots'), { recursive: true, mode: 0o700 });
@@ -131,12 +131,12 @@ export interface MemberDeps {
 export type MemberStatus = {
   state: 'off' | 'connected' | 'offline';
   lastError?: string;
-  hubEstop?: boolean;
+  hostEstop?: boolean;
   at: number;
 };
 
-/** One request to the hub's member API. */
-export async function hubCall(
+/** One request to the host's member API. */
+export async function hostCall(
   cfg: MemberConfig,
   f: typeof fetch,
   method: string,
@@ -145,7 +145,7 @@ export async function hubCall(
   extraHeaders: Record<string, string> = {},
   timeoutMs = 20_000
 ): Promise<Response> {
-  return f(new URL(path, cfg.hubUrl), {
+  return f(new URL(path, cfg.hostUrl), {
     method,
     headers: { authorization: `Bearer ${cfg.token}`, 'content-type': 'application/json', ...extraHeaders },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -161,25 +161,25 @@ export function createMemberClient(deps: MemberDeps) {
   let stopped = false;
 
   async function report(cfg: MemberConfig, jobId: string, state: string, reason?: string) {
-    await hubCall(cfg, deps.fetch, 'POST', `/api/hub/m/jobs/${jobId}/status`, { state, reason }).catch(() => {});
+    await hostCall(cfg, deps.fetch, 'POST', `/api/host/m/jobs/${jobId}/status`, { state, reason }).catch(() => {});
   }
 
   async function endSession(cfg: MemberConfig, localId: string, e: MemberSessionEntry, reason: string) {
     if (e.jobId === OFFLINE_JOB) return setSession(localId, undefined);
     const text = deps.transcriptOf(localId);
     if (text)
-      await hubCall(cfg, deps.fetch, 'POST', '/api/hub/m/transcripts', {
-        sessionId: e.hubSessionId,
+      await hostCall(cfg, deps.fetch, 'POST', '/api/host/m/transcripts', {
+        sessionId: e.hostSessionId,
         text: text.slice(-MAX_TRANSCRIPT),
       }).catch(() => {});
     await report(cfg, e.jobId, 'ended', reason);
     await setSession(localId, undefined);
   }
 
-  async function start(cfg: MemberConfig, job: StartJob, hubEstop: boolean): Promise<void> {
+  async function start(cfg: MemberConfig, job: StartJob, hostEstop: boolean): Promise<void> {
     const caseName = job.caseName ?? cfg.cases[0];
     const refuse = (why: string) => report(cfg, job.id, 'refused', why);
-    if (hubEstop || deps.localEstop()) return refuse('emergency stop is on');
+    if (hostEstop || deps.localEstop()) return refuse('emergency stop is on');
     if (!cfg.clis.includes(job.cli)) return refuse(`CLI ${job.cli} is not allowed on this member`);
     if (!caseName || !cfg.cases.includes(caseName))
       return refuse(`case ${caseName ?? '(none)'} is not allowed on this member`);
@@ -193,7 +193,7 @@ export function createMemberClient(deps: MemberDeps) {
         ...(job.worktree ? { worktree: job.taskId } : {}),
         memberAgent: {
           jobId: job.id,
-          hubSessionId: job.sessionId,
+          hostSessionId: job.sessionId,
           agentId: job.agentId,
           taskId: job.taskId,
           snapshot: job.snapshot,
@@ -213,12 +213,12 @@ export function createMemberClient(deps: MemberDeps) {
     }
   }
 
-  async function stop(cfg: MemberConfig, hubSessionId: string, jobId: string): Promise<void> {
-    // The start job's id is what the hub tracks; `jobId` (the stop job) only answers a session we never had.
+  async function stop(cfg: MemberConfig, hostSessionId: string, jobId: string): Promise<void> {
+    // The start job's id is what the host tracks; `jobId` (the stop job) only answers a session we never had.
     const all = await readSessions();
-    const local = Object.entries(all).find(([, e]) => e.hubSessionId === hubSessionId);
+    const local = Object.entries(all).find(([, e]) => e.hostSessionId === hostSessionId);
     if (!local) return report(cfg, jobId, 'ended', 'no such session here');
-    await endSession(cfg, local[0], local[1], 'stopped by hub');
+    await endSession(cfg, local[0], local[1], 'stopped by host');
     await deps.local('DELETE', `/api/sessions/${encodeURIComponent(local[0])}`).catch(() => {});
   }
 
@@ -227,44 +227,44 @@ export function createMemberClient(deps: MemberDeps) {
       if (!deps.sessionAlive(localId)) await endSession(cfg, localId, e, 'session ended');
   }
 
-  /** Sessions started offline get a hub id once the hub answers, so their memory saves forward again. */
+  /** Sessions started offline get a host id once the host answers, so their memory saves forward again. */
   async function adoptOffline(cfg: MemberConfig): Promise<void> {
     for (const [localId, e] of Object.entries(await readSessions())) {
       if (e.jobId !== OFFLINE_JOB || !e.cli || !deps.sessionAlive(localId)) continue;
-      const res = await hubCall(cfg, deps.fetch, 'POST', '/api/hub/m/adopt', {
+      const res = await hostCall(cfg, deps.fetch, 'POST', '/api/host/m/adopt', {
         agentId: e.agentId,
         cli: e.cli,
         ...(e.caseName ? { caseName: e.caseName } : {}),
       }).catch(() => undefined);
       const d = res?.ok ? ((await res.json()) as { data?: { jobId?: string; sessionId?: string } }).data : undefined;
-      if (d?.jobId && d.sessionId) await setSession(localId, { ...e, jobId: d.jobId, hubSessionId: d.sessionId });
+      if (d?.jobId && d.sessionId) await setSession(localId, { ...e, jobId: d.jobId, hostSessionId: d.sessionId });
       else if (res?.status === 403)
         await setSession(localId, { ...e, cli: undefined }); // refused for good: stop asking
-      else deps.log?.(`[conclavehub member] hub did not adopt offline session ${localId}: HTTP ${res?.status ?? '-'}`);
+      else deps.log?.(`[conclavehub member] host did not adopt offline session ${localId}: HTTP ${res?.status ?? '-'}`);
     }
   }
 
-  /** Follow a hub redirect when the hub moved to a new address (Pro hub transfer). */
+  /** Follow a host redirect when the host moved to a new address (Pro host transfer). */
   async function followRedirect(
     cfg: MemberConfig,
-    migratedTo?: { hubUrl?: string; token?: string }
+    migratedTo?: { hostUrl?: string; token?: string }
   ): Promise<'switched' | 'needs-repair' | false> {
-    if (!migratedTo?.hubUrl) return false;
-    const nextUrl = migratedTo.hubUrl.trim().replace(/\/+$/, '');
-    if (!nextUrl || nextUrl === cfg.hubUrl.replace(/\/+$/, '')) return false;
+    if (!migratedTo?.hostUrl) return false;
+    const nextUrl = migratedTo.hostUrl.trim().replace(/\/+$/, '');
+    if (!nextUrl || nextUrl === cfg.hostUrl.replace(/\/+$/, '')) return false;
     if (migratedTo.token?.startsWith('amm_')) {
       await writeMemberConfig({
-        hubUrl: nextUrl,
+        hostUrl: nextUrl,
         token: migratedTo.token,
         clis: cfg.clis,
         cases: cfg.cases,
       });
-      deps.log?.(`[conclavehub member] hub moved to ${nextUrl}; switched automatically`);
+      deps.log?.(`[conclavehub member] host moved to ${nextUrl}; switched automatically`);
       return 'switched';
     }
     status = {
       state: 'offline',
-      lastError: `Hub moved to ${nextUrl} — re-pair in Computers`,
+      lastError: `Host moved to ${nextUrl} — re-pair in Computers`,
       at: Date.now(),
     };
     deps.log?.(`[conclavehub member] ${status.lastError}`);
@@ -279,40 +279,42 @@ export function createMemberClient(deps: MemberDeps) {
       return 30_000;
     }
     try {
-      const hello = await hubCall(cfg, deps.fetch, 'POST', '/api/hub/m/hello', {
+      const hello = await hostCall(cfg, deps.fetch, 'POST', '/api/host/m/hello', {
         clis: cfg.clis,
         cases: cfg.cases,
         estop: deps.localEstop(),
       });
       if (!hello.ok)
-        throw new Error(hello.status === 401 || hello.status === 403 ? 'token refused by hub' : `HTTP ${hello.status}`);
+        throw new Error(
+          hello.status === 401 || hello.status === 403 ? 'token refused by host' : `HTTP ${hello.status}`
+        );
       const helloJson = (await hello.json().catch(() => ({}))) as {
-        data?: { migratedTo?: { hubUrl?: string; token?: string } };
+        data?: { migratedTo?: { hostUrl?: string; token?: string } };
       };
       const helloRedirect = await followRedirect(cfg, helloJson.data?.migratedTo);
       if (helloRedirect === 'switched') return 0;
       if (helloRedirect === 'needs-repair') return 30_000;
-      status = { state: 'connected', hubEstop: status.hubEstop, at: Date.now() };
+      status = { state: 'connected', hostEstop: status.hostEstop, at: Date.now() };
       await sweep(cfg);
       await adoptOffline(cfg);
-      const res = await hubCall(cfg, deps.fetch, 'GET', '/api/hub/m/jobs?wait=25000', undefined, {}, 40_000);
+      const res = await hostCall(cfg, deps.fetch, 'GET', '/api/host/m/jobs?wait=25000', undefined, {}, 40_000);
       if (!res.ok) throw new Error(`jobs HTTP ${res.status}`);
       const json = (await res.json()) as {
-        data?: { jobs?: MemberJob[]; estop?: boolean; migratedTo?: { hubUrl?: string; token?: string } };
+        data?: { jobs?: MemberJob[]; estop?: boolean; migratedTo?: { hostUrl?: string; token?: string } };
       };
       const jobsRedirect = await followRedirect(cfg, json.data?.migratedTo);
       if (jobsRedirect === 'switched') return 0;
       if (jobsRedirect === 'needs-repair') return 30_000;
-      const hubEstop = !!json.data?.estop;
-      status = { state: 'connected', hubEstop, at: Date.now() };
+      const hostEstop = !!json.data?.estop;
+      status = { state: 'connected', hostEstop, at: Date.now() };
       for (const j of json.data?.jobs ?? []) {
-        if (j.kind === 'start') await start(cfg, j, hubEstop);
+        if (j.kind === 'start') await start(cfg, j, hostEstop);
         else await stop(cfg, j.sessionId, j.id);
       }
       return 0;
     } catch (err) {
       status = { state: 'offline', lastError: (err as Error).message.slice(0, 200), at: Date.now() };
-      deps.log?.(`[conclavehub member] hub unreachable: ${status.lastError}`);
+      deps.log?.(`[conclavehub member] host unreachable: ${status.lastError}`);
       return 10_000;
     }
   }
@@ -320,10 +322,10 @@ export function createMemberClient(deps: MemberDeps) {
   return {
     status: () => status,
     round,
-    /** The user starts an agent here from its cached snapshot (the hub may be down); same local allowlist as a job. */
+    /** The user starts an agent here from its cached snapshot (the host may be down); same local allowlist as a job. */
     async startOffline(b: { agentId: string; mode: string; caseName: string }): Promise<string> {
       const cfg = await readMemberConfig();
-      if (!cfg) throw new AgentStoreError('This computer is not a member of a hub', 'forbidden');
+      if (!cfg) throw new AgentStoreError('This computer is not a member of a host', 'forbidden');
       if (deps.localEstop()) throw new AgentStoreError('emergency stop is on', 'refused');
       if (!cfg.clis.includes(b.mode))
         throw new AgentStoreError(`CLI ${b.mode} is not allowed on this member`, 'refused');
@@ -336,7 +338,7 @@ export function createMemberClient(deps: MemberDeps) {
         mode: b.mode,
         caseName: b.caseName,
         sessionName: `${b.agentId} (offline copy)`,
-        memberAgent: { jobId: OFFLINE_JOB, hubSessionId: OFFLINE_JOB, agentId: b.agentId, taskId: '', snapshot },
+        memberAgent: { jobId: OFFLINE_JOB, hostSessionId: OFFLINE_JOB, agentId: b.agentId, taskId: '', snapshot },
       });
       const id = (res.data as { sessionId?: string } | undefined)?.sessionId;
       if (!id) throw new AgentStoreError('quick-start returned no session', 'refused');
@@ -351,23 +353,23 @@ export function createMemberClient(deps: MemberDeps) {
       }
     },
     stop: () => void (stopped = true),
-    /** Forwards one agent call of a member session to the hub. */
+    /** Forwards one agent call of a member session to the host. */
     async forward(localSessionId: string, method: string, url: string, body: unknown) {
       const cfg = await readMemberConfig();
       const e = await memberSessionFor(localSessionId);
       if (!cfg || !e) return undefined;
       try {
-        const res = await hubCall(
+        const res = await hostCall(
           cfg,
           deps.fetch,
           method,
-          `/api/hub/m/proxy${url.replace(/^\/api\/v1\//, '/api/')}`,
+          `/api/host/m/proxy${url.replace(/^\/api\/v1\//, '/api/')}`,
           method === 'GET' || method === 'DELETE' ? undefined : body,
-          { 'x-hub-session': e.hubSessionId }
+          { 'x-host-session': e.hostSessionId }
         );
         return { status: res.status, json: (await res.json().catch(() => ({}))) as unknown };
       } catch {
-        return { status: 503, json: { success: false, error: 'hub unreachable', errorCode: 'OPERATION_FAILED' } };
+        return { status: 503, json: { success: false, error: 'host unreachable', errorCode: 'OPERATION_FAILED' } };
       }
     },
   };

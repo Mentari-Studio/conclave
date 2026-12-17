@@ -484,10 +484,10 @@ export function Home({ admin = true }) {
   if (member?.configured)
     return html`<main class="page">
       <${PageHead}
-        title="This computer works for a hub"
-        lead=${html`It is a member of the hub at <code>${member.hubUrl}</code>. Your workspaces, agents and chat live
-          there: open <a href=${member.hubUrl}>the hub's page</a> to use them. Keep ConclaveHub running here so the hub
-          can send it work.`}
+        title="This computer works for a host"
+        lead=${html`It is a member of the host at <code>${member.hostUrl}</code>. Your workspaces, agents and chat live
+          there: open <a href=${member.hostUrl}>the host's page</a> to use them. Keep ConclaveHub running here so the
+          host can send it work.`}
       />
     </main>`;
   const create =

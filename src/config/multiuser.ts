@@ -1,7 +1,7 @@
 /**
  * @fileoverview Single-owner OSS mode (AGPL-3.0).
  *
- * Multi-user teams, RBAC, and Hub-only Cloud orchestration live in `conclavehub-pro/`.
+ * Multi-user teams, RBAC, and Host-only Cloud orchestration live in `conclavehub-pro/`.
  */
 
 import { homedir } from 'node:os';
@@ -12,7 +12,7 @@ export function isMultiUserMode(): boolean {
   return false;
 }
 
-export function isHubOnlyMode(): boolean {
+export function isHostOnlyMode(): boolean {
   return false;
 }
 

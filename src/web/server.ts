@@ -1,5 +1,5 @@
 /**
- * @fileoverview ConclaveHub web server — central hub coordinating all subsystems.
+ * @fileoverview ConclaveHub web server — central host coordinating all subsystems.
  *
  * Fastify-based web server providing:
  * - ~111 REST API routes (delegated to `src/web/routes/` domain modules)
@@ -300,7 +300,7 @@ import {
   registerAgentRoutes,
   registerAgentKnowledgeRoutes,
   registerAgentOrgRoutes,
-  registerHubRoutes,
+  registerHostRoutes,
   registerAgentSkillRoutes,
   registerAdminRoutes,
   registerWsRoutes,
@@ -383,7 +383,7 @@ import {
 import { agentForSession, updateAgentSession } from '../agents/agent-store.js';
 import { pruneSnapshots, removeSnapshot } from '../agents/snapshot.js';
 import { forgetAgentSession } from '../agents/review.js';
-import { RelayTunnelClient } from '../hub/relay-tunnel.js';
+import { RelayTunnelClient } from '../host/relay-tunnel.js';
 import { sendMobilePushRelay } from '../push-relay.js';
 import { onSkillLearned } from '../agents/skill-store.js';
 import { isEstopActive } from '../agents/estop.js';
@@ -2235,7 +2235,7 @@ export class WebServer extends EventEmitter {
           'Support needs ConclaveHub installed from a git checkout (git clone).'
         );
       }
-      // P3 §6: a member long-polls its hub; it only acts once `member.json` is set (Agents panel → Hub).
+      // P3 §6: a member long-polls its host; it only acts once `member.json` is set (Agents panel → Host).
       const member = createMemberClient({
         local: async (method, url, body) => {
           const res = await this.app.inject({
@@ -2263,7 +2263,7 @@ export class WebServer extends EventEmitter {
         fetch,
         log: (m) => console.warn(m),
       });
-      registerHubRoutes(this.app, member);
+      registerHostRoutes(this.app, member);
       if (!this.testMode && !process.env.VITEST) void member.run();
       this.app.addHook('onClose', async () => member.stop());
     }

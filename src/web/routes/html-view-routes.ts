@@ -271,7 +271,7 @@ export function registerHtmlViewRoutes(app: FastifyInstance, ctx: SessionPort): 
   app.post('/api/workspaces/:id/html-view', async (req, reply) => {
     const fail = (code: number, error: ApiErrorCode, message: string) =>
       reply.code(code).send(createErrorResponse(error, message));
-    // shortcut: members of a multi-user hub cannot preview yet (whose case space resolves is per user);
+    // shortcut: members of a multi-user host cannot preview yet (whose case space resolves is per user);
     // admins and single-user installs can. Upgrade with the workspace's own case path when members need it.
     if (isMultiUserMode() && !isAdmin(req)) return fail(403, ApiErrorCode.FORBIDDEN, 'Only an admin can preview');
     const { id } = req.params as { id: string };

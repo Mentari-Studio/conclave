@@ -65,7 +65,7 @@ Object.assign(ConclaveHubApp.prototype, {
   },
 
   async refreshAgents() {
-    const [agents, estop, learned, cliMcp, org, tasks, usage, members, hub] = await Promise.all([
+    const [agents, estop, learned, cliMcp, org, tasks, usage, members, host] = await Promise.all([
       this._agentCall('/api/agents'),
       this._agentCall('/api/agents/estop'),
       this._agentCall('/api/agents/learned?limit=15'),
@@ -73,7 +73,7 @@ Object.assign(ConclaveHubApp.prototype, {
       this._agentCall('/api/org'),
       this._agentCall('/api/tasks'),
       this._agentCall('/api/agents/usage'),
-      this._agentCall('/api/hub/members'),
+      this._agentCall('/api/host/members'),
       this._agentCall('/api/member'),
     ]);
     const mcpBox = document.getElementById('agentsCliMcp');
@@ -96,7 +96,7 @@ Object.assign(ConclaveHubApp.prototype, {
     this._renderAgentsTasks(tasks.ok && Array.isArray(tasks.data) ? tasks.data : []);
     this._renderAgentsUsage(usage.ok && Array.isArray(usage.data) ? usage.data : []);
     this._members = members.ok && Array.isArray(members.data) ? members.data : [];
-    this._renderAgentsHub(this._members, hub.ok ? hub.data : null);
+    this._renderAgentsHub(this._members, host.ok ? host.data : null);
     await this._renderAgentDetail();
   },
 
@@ -155,7 +155,7 @@ Object.assign(ConclaveHubApp.prototype, {
       .join('');
   },
 
-  _renderAgentsHub(members, hub) {
+  _renderAgentsHub(members, host) {
     const mbox = document.getElementById('agentsMembers');
     if (mbox) {
       mbox.innerHTML = members.length
@@ -172,13 +172,13 @@ Object.assign(ConclaveHubApp.prototype, {
     }
     const hbox = document.getElementById('agentsHub');
     if (hbox) {
-      const st = hub?.status?.state || 'off';
-      hbox.innerHTML = hub?.configured
-        ? `<div class="cron-job-meta">Hub ${escapeHtml(hub.hubUrl)} · <b>${escapeHtml(st)}</b>${hub.status?.lastError ? ` · ${escapeHtml(hub.status.lastError)}` : ''}
-             · allows CLIs ${escapeHtml((hub.clis || []).join(', ') || 'none')} · cases ${escapeHtml((hub.cases || []).join(', ') || 'none')}
-             <button class="btn-toolbar btn-sm" data-act="hub-set">Edit…</button>
-             <button class="btn-toolbar btn-sm" data-act="hub-leave">Leave hub</button></div>`
-        : `<div class="form-hint">This computer keeps its own agents. <button class="btn-toolbar btn-sm" data-act="hub-set">Join a hub…</button></div>`;
+      const st = host?.status?.state || 'off';
+      hbox.innerHTML = host?.configured
+        ? `<div class="cron-job-meta">Host ${escapeHtml(host.hostUrl)} · <b>${escapeHtml(st)}</b>${host.status?.lastError ? ` · ${escapeHtml(host.status.lastError)}` : ''}
+             · allows CLIs ${escapeHtml((host.clis || []).join(', ') || 'none')} · cases ${escapeHtml((host.cases || []).join(', ') || 'none')}
+             <button class="btn-toolbar btn-sm" data-act="host-set">Edit…</button>
+             <button class="btn-toolbar btn-sm" data-act="host-leave">Leave host</button></div>`
+        : `<div class="form-hint">This computer keeps its own agents. <button class="btn-toolbar btn-sm" data-act="host-set">Join a host…</button></div>`;
     }
   },
 
@@ -285,7 +285,7 @@ Object.assign(ConclaveHubApp.prototype, {
         <button class="btn-toolbar btn-sm" data-act="learn">Learn from text…</button>
         <button class="btn-toolbar btn-sm" data-act="seed">Seed from case…</button>
         <button class="btn-toolbar btn-sm" data-act="curate">Run curator</button>
-        <button class="btn-toolbar btn-sm" data-act="host" title="Run this agent's delegated tasks on another computer of the hub">Run on…</button>
+        <button class="btn-toolbar btn-sm" data-act="host" title="Run this agent's delegated tasks on another computer of the host">Run on…</button>
         <button class="btn-toolbar btn-sm" data-act="chain" title="CLIs to try in order when one runs out of quota (subscription, then free, then local)">CLI chain…</button>
         <button class="btn-toolbar btn-sm" data-act="delete">Delete agent</button>
       </div>
@@ -358,33 +358,33 @@ Object.assign(ConclaveHubApp.prototype, {
       case 'member-new': {
         const nm = prompt('Name of the other computer');
         if (!nm) return;
-        r = await this._agentCall('/api/hub/members', 'POST', { name: nm });
+        r = await this._agentCall('/api/host/members', 'POST', { name: nm });
         if (r.ok)
-          prompt('Token for that computer (shown once; paste it in its Agents panel → Join a hub):', r.data.token);
+          prompt('Token for that computer (shown once; paste it in its Agents panel → Join a host):', r.data.token);
         break;
       }
       case 'member-revoke':
         if (!confirm('Revoke this computer? Its token stops working at once.')) return;
-        r = await this._agentCall(`/api/hub/members/${encodeURIComponent(t.dataset.member)}`, 'DELETE');
+        r = await this._agentCall(`/api/host/members/${encodeURIComponent(t.dataset.member)}`, 'DELETE');
         break;
-      case 'hub-set': {
-        const hubUrl = prompt('Hub URL (e.g. https://hub.tailnet.ts.net:3000)');
-        if (!hubUrl) return;
-        const token = prompt('Member token from the hub (leave empty to keep the saved one)') || undefined;
-        const clis = (prompt('CLIs the hub may start here, comma separated', 'claude') || '')
+      case 'host-set': {
+        const hostUrl = prompt('Host URL (e.g. https://host.tailnet.ts.net:3000)');
+        if (!hostUrl) return;
+        const token = prompt('Member token from the host (leave empty to keep the saved one)') || undefined;
+        const clis = (prompt('CLIs the host may start here, comma separated', 'claude') || '')
           .split(',')
           .map((s) => s.trim())
           .filter(Boolean);
-        const cases = (prompt('Case names the hub may use here, comma separated') || '')
+        const cases = (prompt('Case names the host may use here, comma separated') || '')
           .split(',')
           .map((s) => s.trim())
           .filter(Boolean);
-        r = await this._agentCall('/api/member', 'PUT', { hubUrl, token, clis, cases });
+        r = await this._agentCall('/api/member', 'PUT', { hostUrl, token, clis, cases });
         break;
       }
-      case 'hub-leave':
-        if (!confirm('Stop being a member of this hub?')) return;
-        r = await this._agentCall('/api/member', 'PUT', { hubUrl: '' });
+      case 'host-leave':
+        if (!confirm('Stop being a member of this host?')) return;
+        r = await this._agentCall('/api/member', 'PUT', { hostUrl: '' });
         break;
       case 'task-new': {
         const to = prompt(`Hand a task to which agent? (${this._agents.map((a) => a.id).join(', ')})`);

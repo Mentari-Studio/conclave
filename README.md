@@ -44,7 +44,7 @@
 - **Optimize cost.** Free mode (pay for the Lead only; workers run on free/fast models), pooled free-model round-robin, prompt-cache keep-warm, and hard spend caps.
 - **Optimize autoroute.** Intent/complexity routing and quota-aware fallback chains (subscription → free pool → local Ollama) while keeping agent memory and skills intact.
 - **Smarter over time.** Persistent cross-session memory (hybrid FTS5 + neural embeddings + entity graph), 3-phase LLM dreaming, skill eval & post-failure auto-distill, and structured multi-agent meetings (standup, brainstorm, review, planning, debate).
-- **Team chat & multi-machine.** Channels, direct messages, files, one hub with other machines joining it, self-hosted with zero telemetry.
+- **Team chat & multi-machine.** Channels, direct messages, files, one host with other machines joining it, self-hosted with zero telemetry.
 
 <p align="center">
   <img src="docs/images/conclavehub/meeting.gif" alt="An animated ConclaveHub meeting replay: 3D agent tiles taking turns with live captions, and the timeline" width="900">
@@ -146,7 +146,7 @@ No Tailscale needed. ConclaveHub makes its own certificate, so each browser warn
 
 2. Open `https://<ip>:3155`, also on this computer (`https://localhost:3155`). Accept the warning.
 
-Other computers can't join this hub with the self-made certificate; use option A for that.
+Other computers can't join this host with the self-made certificate; use option A for that.
 
 **Have your own certificate?** Save it as `~/.conclavehub/certs/server.crt` and `server.key`, then restart. For a
 domain name, also set `CONCLAVEHUB_ALLOWED_HOSTS=your.domain` where ConclaveHub starts.

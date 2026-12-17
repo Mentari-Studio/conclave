@@ -106,7 +106,7 @@ export type DocKind =
   | 'profile'
   | 'member-config'
   | 'member-session'
-  | 'hub-redirect'
+  | 'host-redirect'
   | 'ticket'
   | 'heartbeat'
   | 'daemon'

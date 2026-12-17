@@ -1361,12 +1361,12 @@ export const QuickStartSchema = z.object({
     .optional(),
   /** ConclaveHub: a delegated task's first prompt (with `agentId` only). */
   agentFirstPrompt: z.string().min(1).max(30_000).optional(),
-  /** ConclaveHub member mode: a hub job (snapshot built by the hub). Accepted only while this computer is a member. */
+  /** ConclaveHub member mode: a host job (snapshot built by the host). Accepted only while this computer is a member. */
   memberAgent: z
     .object({
-      // `offline`: a session the user started on the member from the cached snapshot (no hub job, no task).
+      // `offline`: a session the user started on the member from the cached snapshot (no host job, no task).
       jobId: z.string().regex(/^(j-[a-z0-9]{12}|offline)$/),
-      hubSessionId: z.string().regex(/^(m-mb-[a-z0-9]{8}-j-[a-z0-9]{12}|offline)$/),
+      hostSessionId: z.string().regex(/^(m-mb-[a-z0-9]{8}-j-[a-z0-9]{12}|offline)$/),
       agentId: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/),
       taskId: z.string().regex(/^(t-[a-z0-9-]{8,40})?$/),
       snapshot: z.string().max(200_000),

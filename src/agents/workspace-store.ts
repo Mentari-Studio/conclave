@@ -14,7 +14,7 @@
 import { promises as fs } from 'node:fs';
 import { z } from 'zod';
 import { getDataDir } from '../config/instance.js';
-import { isHubOnlyMode } from '../config/multiuser.js';
+import { isHostOnlyMode } from '../config/multiuser.js';
 import { readCustomModelHosts } from '../custom-model-hosts.js';
 import {
   AGENT_ID_PATTERN,
@@ -242,9 +242,9 @@ async function assertLeadNotFreeTier(leadId: string | undefined): Promise<void> 
 
 export async function createWorkspace(input: unknown, now = Date.now()): Promise<Workspace> {
   const body = WorkspaceCreateSchema.parse(input);
-  if (isHubOnlyMode() && body.host === 'local') {
+  if (isHostOnlyMode() && body.host === 'local') {
     throw new AgentStoreError(
-      'Local workspaces are disabled in Hub-only mode (CONCLAVEHUB_HUB_ONLY=1). Select a Member computer instead.',
+      'Local workspaces are disabled in Host-only mode (CONCLAVEHUB_HOST_ONLY=1). Select a Member computer instead.',
       'invalid'
     );
   }
@@ -288,9 +288,9 @@ export async function updateWorkspace(id: string, patch: unknown, now = Date.now
     const merged: Record<string, unknown> = { ...list[at], ...body, updatedAt: now };
     if (merged.lead === null) delete merged.lead;
     const next = WorkspaceSchema.parse(merged);
-    if (isHubOnlyMode() && next.host === 'local') {
+    if (isHostOnlyMode() && next.host === 'local') {
       throw new AgentStoreError(
-        'Local workspaces are disabled in Hub-only mode (CONCLAVEHUB_HUB_ONLY=1). Select a Member computer instead.',
+        'Local workspaces are disabled in Host-only mode (CONCLAVEHUB_HOST_ONLY=1). Select a Member computer instead.',
         'invalid'
       );
     }

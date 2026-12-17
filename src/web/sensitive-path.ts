@@ -130,11 +130,11 @@ const SENSITIVE_PATTERNS: RegExp[] = [
   // `configBackupDir` is outside what a pattern here can name.
   /\/\.conclavehub[^/]*\/backups\//,
   // ConclaveHub: the agent login key and its per-session tokens (conclavehub-auth.ts), a member
-  // computer's hub token (member.json) and the hub's member records (token hashes).
+  // computer's host token (member.json) and the host's member records (token hashes).
   /\/\.conclavehub[^/]*\/agent-key$/,
   /\/\.conclavehub[^/]*\/agent-tokens\//,
   /\/\.conclavehub[^/]*\/member\.json$/,
-  /\/\.conclavehub[^/]*\/hub-members\.json$/,
+  /\/\.conclavehub[^/]*\/host-members\.json$/,
   // Team data (chat, tasks, member token hashes), the session search index, and the files the
   // database import moved aside.
   /\/\.conclavehub[^/]*\/(?:conclavehub|agents)\.db(?:-wal|-shm|-journal)?$/,

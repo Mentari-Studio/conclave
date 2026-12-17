@@ -10,7 +10,7 @@ import org.junit.Test
 
 class SetupSettingsTest {
     @Test
-    fun memberSetupSkipsHubSteps() {
+    fun memberSetupSkipsHostSteps() {
         assertEquals(listOf("This computer", "Coding agents", "Your profile"), setupSteps(member = true))
         assertEquals(listOf("This computer", "Coding agents", "Models", "Computers", "First agents", "Your profile"),
             setupSteps(member = false))

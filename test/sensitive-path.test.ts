@@ -64,7 +64,7 @@ describe('isSensitivePath', () => {
       ['yarn token', `${HOME}/.yarnrc.yml`],
       ['git credential store', `${HOME}/.git-credentials`],
       ['gh cli token', `${HOME}/.config/gh/hosts.yml`],
-      ['hub token', `${HOME}/.config/hub`],
+      ['hub CLI token', `${HOME}/.config/hub`],
       ['netrc', `${HOME}/.netrc`],
       ['windows netrc', `${HOME}/_netrc`],
       ['pypi token', `${HOME}/.pypirc`],

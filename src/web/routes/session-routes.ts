@@ -152,7 +152,7 @@ import type { AgentSkillDir, CliEntry, NewlineSequence } from '../../config/cli-
 import { resolveCliLaunchError } from '../../utils/cli-launcher.js';
 import { applyLaunchDefaults } from '../launch-defaults.js';
 import { legacyConfigForMode } from '../../session-cli-registry-bridge.js';
-import { isHubOnlyMode, isMultiUserMode } from '../../config/multiuser.js';
+import { isHostOnlyMode, isMultiUserMode } from '../../config/multiuser.js';
 import { AUTH_COOKIE_NAME } from '../middleware/auth.js';
 import {
   writeHooksConfig,
@@ -1292,10 +1292,10 @@ export function registerSessionRoutes(
       remote = toAttachedSessionRemote(host, remoteSessionName, workingDir);
     }
 
-    if (isHubOnlyMode() && !remote) {
+    if (isHostOnlyMode() && !remote) {
       return createErrorResponse(
         ApiErrorCode.FORBIDDEN,
-        'Local sessions are disabled in Hub-only mode (CONCLAVEHUB_HUB_ONLY=1). Select a Member computer instead.'
+        'Local sessions are disabled in Host-only mode (CONCLAVEHUB_HOST_ONLY=1). Select a Member computer instead.'
       );
     }
 
@@ -4467,10 +4467,10 @@ export function registerSessionRoutes(
           : 'worktree is not available for Docker cases: git would run on this machine over a workspace the container can write'
       );
     }
-    if (isHubOnlyMode() && !remoteCase && !dockerCase) {
+    if (isHostOnlyMode() && !remoteCase && !dockerCase) {
       return createErrorResponse(
         ApiErrorCode.FORBIDDEN,
-        'Local cases are disabled in Hub-only mode (CONCLAVEHUB_HUB_ONLY=1). Select a Member or remote computer instead.'
+        'Local cases are disabled in Host-only mode (CONCLAVEHUB_HOST_ONLY=1). Select a Member or remote computer instead.'
       );
     }
     if (remoteCase) {

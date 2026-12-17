@@ -563,7 +563,7 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: SessionPort & Res
     }
   });
 
-  // Per-agent MCP catalog (src/agents/mcp-catalog.ts): list discovered + Hub remote HTTPS servers,
+  // Per-agent MCP catalog (src/agents/mcp-catalog.ts): list discovered + Host remote HTTPS servers,
   // add/remove remote HTTPS MCP servers with AES-256-GCM sealed headers.
   app.get('/api/mcp-catalog', async (req, reply) => {
     if (!agentGate(req, reply)) return;

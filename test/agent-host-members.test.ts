@@ -13,12 +13,12 @@ import {
   memberSessionAlive,
   notePresence,
   reportJob,
-  resetHubForTests,
+  resetHostForTests,
   revokeMember,
   takeJobs,
   verifyMemberToken,
   type StartJob,
-} from '../src/agents/hub-members.js';
+} from '../src/agents/host-members.js';
 import {
   cachedAgents,
   createMemberClient,
@@ -27,7 +27,7 @@ import {
   prepareMemberLaunch,
   writeMemberConfig,
 } from '../src/agents/member-client.js';
-import { registerHubRoutes } from '../src/web/routes/hub-routes.js';
+import { registerHostRoutes } from '../src/web/routes/host-routes.js';
 import { resetConclaveHubDbForTests } from '../src/agents/conclavehub-db.js';
 
 const startJob = (over: Partial<StartJob> = {}) => ({
@@ -43,11 +43,11 @@ const startJob = (over: Partial<StartJob> = {}) => ({
 });
 
 beforeEach(async () => {
-  resetHubForTests();
+  resetHostForTests();
   resetConclaveHubDbForTests();
 });
 
-describe('hub members', () => {
+describe('host members', () => {
   it('verifies a token until it is revoked, and stores only its hash', async () => {
     const { member, token } = createMember('laptop');
     expect(verifyMemberToken(token)?.id).toBe(member.id);
@@ -91,7 +91,7 @@ describe('hub members', () => {
   });
 });
 
-describe('hub routes', () => {
+describe('host routes', () => {
   it('proxies only agent calls, only for the member that owns the session', async () => {
     const app = Fastify();
     app.get('/api/agents/self/ping', async (req) => ({
@@ -102,38 +102,38 @@ describe('hub routes', () => {
       cancelled: req.params.id,
       as: req.headers['x-conclavehub-parent-session'],
     }));
-    registerHubRoutes(app);
+    registerHostRoutes(app);
     const a = createMember('a');
     const b = createMember('b');
     const job = enqueueJob(a.member.id, startJob()) as StartJob;
     reportJob(a.member.id, job.id, 'started');
     const call = (token: string, url: string, sid = job.sessionId) =>
-      app.inject({ method: 'GET', url, headers: { authorization: `Bearer ${token}`, 'x-hub-session': sid } });
-    const ok = await call(a.token, '/api/hub/m/proxy/api/agents/self/ping');
+      app.inject({ method: 'GET', url, headers: { authorization: `Bearer ${token}`, 'x-host-session': sid } });
+    const ok = await call(a.token, '/api/host/m/proxy/api/agents/self/ping');
     expect(ok.json()).toEqual({ success: true, data: { as: job.sessionId } });
     const cancelled = await app.inject({
       method: 'DELETE',
-      url: '/api/hub/m/proxy/api/agents/self/reminders/audit-reminder',
-      headers: { authorization: `Bearer ${a.token}`, 'x-hub-session': job.sessionId },
+      url: '/api/host/m/proxy/api/agents/self/reminders/audit-reminder',
+      headers: { authorization: `Bearer ${a.token}`, 'x-host-session': job.sessionId },
     });
     expect(cancelled.statusCode).toBe(200);
     expect(cancelled.json()).toEqual({ cancelled: 'audit-reminder', as: job.sessionId });
-    expect((await call(b.token, '/api/hub/m/proxy/api/agents/self/ping')).statusCode).toBe(403);
-    expect((await call(a.token, '/api/hub/m/proxy/api/sessions')).statusCode).toBe(403);
-    expect((await call('amm_bad', '/api/hub/m/proxy/api/agents/self/ping')).statusCode).toBe(401);
+    expect((await call(b.token, '/api/host/m/proxy/api/agents/self/ping')).statusCode).toBe(403);
+    expect((await call(a.token, '/api/host/m/proxy/api/sessions')).statusCode).toBe(403);
+    expect((await call('amm_bad', '/api/host/m/proxy/api/agents/self/ping')).statusCode).toBe(401);
     expect(
       (
         await app.inject({
           method: 'POST',
-          url: '/api/hub/members',
+          url: '/api/host/members',
           payload: { name: 'x' },
           headers: { 'x-conclavehub-parent-session': 's' },
         })
       ).statusCode
     ).toBe(403);
-    const made = (await app.inject({ method: 'POST', url: '/api/hub/members', payload: { name: 'pc' } })).json();
+    const made = (await app.inject({ method: 'POST', url: '/api/host/members', payload: { name: 'pc' } })).json();
     expect(made.data.token).toMatch(/^amm_/);
-    const list = (await app.inject({ method: 'GET', url: '/api/hub/members' })).json();
+    const list = (await app.inject({ method: 'GET', url: '/api/host/members' })).json();
     expect(JSON.stringify(list)).not.toMatch(/hash|amm_/);
     await app.close();
   });
@@ -148,8 +148,8 @@ describe('hub routes', () => {
 
 describe('member client', () => {
   it('refuses jobs outside its local allowlist and starts the rest through quick-start', async () => {
-    await writeMemberConfig({ hubUrl: 'http://hub.test:3000', token: 'amm_x', clis: ['claude'], cases: ['proj'] });
-    const hub: string[] = [];
+    await writeMemberConfig({ hostUrl: 'http://host.test:3000', token: 'amm_x', clis: ['claude'], cases: ['proj'] });
+    const host: string[] = [];
     const local: Array<[string, string, unknown]> = [];
     const jobs = [
       { ...startJob({ cli: 'codex' }), id: 'j-000000000001', sessionId: 'm-mb-aaaaaaaa-j-000000000001' },
@@ -165,14 +165,14 @@ describe('member client', () => {
       transcriptOf: () => 'pane text',
       localEstop: () => false,
       fetch: (async (u: URL, init: RequestInit) => {
-        hub.push(`${init.method} ${u.pathname} ${init.body ?? ''}`);
+        host.push(`${init.method} ${u.pathname} ${init.body ?? ''}`);
         const body =
-          u.pathname === '/api/hub/m/jobs' ? { success: true, data: { jobs, estop: false } } : { success: true };
+          u.pathname === '/api/host/m/jobs' ? { success: true, data: { jobs, estop: false } } : { success: true };
         return new Response(JSON.stringify(body));
       }) as unknown as typeof fetch,
     });
     expect(await client.round()).toBe(0);
-    const statuses = hub.filter((h) => h.includes('/status'));
+    const statuses = host.filter((h) => h.includes('/status'));
     expect(statuses[0]).toMatch(/000000000001\/status .*refused.*CLI codex/);
     expect(statuses[1]).toMatch(/000000000002\/status .*refused.*case secret/);
     expect(statuses[2]).toMatch(/000000000003\/status .*started/);
@@ -183,14 +183,14 @@ describe('member client', () => {
       caseName: 'proj',
       memberAgent: { snapshot: 'SNAP', jobId: 'j-000000000003' },
     });
-    expect(hub.every((h) => !h.includes('amm_x'))).toBe(true); // the token rides the header, never a body
+    expect(host.every((h) => !h.includes('amm_x'))).toBe(true); // the token rides the header, never a body
   });
 });
 
-describe('member offline start (hub down)', () => {
-  it('starts an agent from the snapshot of its last hub job, inside the allowlist, and never reports it', async () => {
-    await writeMemberConfig({ hubUrl: 'http://hub.test:3000', token: 'amm_x', clis: ['claude'], cases: ['proj'] });
-    const hub: string[] = [];
+describe('member offline start (host down)', () => {
+  it('starts an agent from the snapshot of its last host job, inside the allowlist, and never reports it', async () => {
+    await writeMemberConfig({ hostUrl: 'http://host.test:3000', token: 'amm_x', clis: ['claude'], cases: ['proj'] });
+    const host: string[] = [];
     const local: Array<[string, string, unknown]> = [];
     let alive = true;
     const client = createMemberClient({
@@ -202,7 +202,7 @@ describe('member offline start (hub down)', () => {
       transcriptOf: () => 'pane',
       localEstop: () => false,
       fetch: (async (u: URL) => {
-        hub.push(u.pathname);
+        host.push(u.pathname);
         throw new Error('ECONNREFUSED');
       }) as unknown as typeof fetch,
     });
@@ -213,7 +213,7 @@ describe('member offline start (hub down)', () => {
       'J1',
       {
         jobId: 'j-000000000009',
-        hubSessionId: 'm-mb-aaaaaaaa-j-000000000009',
+        hostSessionId: 'm-mb-aaaaaaaa-j-000000000009',
         agentId: 'coder',
         taskId: 't-aaaaaaaa',
         snapshot: 'MEM',
@@ -225,20 +225,20 @@ describe('member offline start (hub down)', () => {
     expect(await start('coder')).toBe('L9');
     expect(local[0][2]).toMatchObject({ memberAgent: { jobId: 'offline', agentId: 'coder', snapshot: 'MEM' } });
 
-    // A save from that session goes to the hub like always, so with the hub down it says so.
+    // A save from that session goes to the host like always, so with the host down it says so.
     await prepareMemberLaunch('L9', (local[0][2] as { memberAgent: never }).memberAgent, {
       mode: 'claude',
       workingDir: '/tmp',
       local: false,
     });
     const r = await client.forward('L9', 'POST', '/api/agents/self/memory', { op: 'add', text: 'x' });
-    expect(r).toMatchObject({ status: 503, json: { error: 'hub unreachable' } });
+    expect(r).toMatchObject({ status: 503, json: { error: 'host unreachable' } });
 
-    // Its end is never reported (the hub has no job for it); the entry is just dropped.
+    // Its end is never reported (the host has no job for it); the entry is just dropped.
     alive = false;
-    hub.length = 0;
+    host.length = 0;
     await client.round();
-    expect(hub).toEqual(['/api/hub/m/hello']);
+    expect(host).toEqual(['/api/host/m/hello']);
     expect(await memberSessionFor('L9')).toBeDefined(); // sweep runs only after a hello that worked
   });
 });
@@ -253,10 +253,10 @@ describe('member token through the real auth middleware', () => {
       const base = `http://localhost:${server.boundPort}`;
       const { token } = createMember('laptop');
       const auth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
-      const hello = await fetch(`${base}/api/hub/m/hello`, { method: 'POST', headers: auth, body: '{}' });
+      const hello = await fetch(`${base}/api/host/m/hello`, { method: 'POST', headers: auth, body: '{}' });
       expect(hello.status).toBe(200);
       expect((await fetch(`${base}/api/status`, { headers: auth })).status).toBe(401);
-      expect((await fetch(`${base}/api/hub/members`, { headers: auth })).status).toBe(401);
+      expect((await fetch(`${base}/api/host/members`, { headers: auth })).status).toBe(401);
     } finally {
       await server.stop();
       delete process.env.CONCLAVEHUB_PASSWORD;
@@ -264,8 +264,8 @@ describe('member token through the real auth middleware', () => {
   });
 });
 
-describe('offline session rejoins the hub', () => {
-  it('gets a hub id at the next round, so its saves forward again; another agent is refused', async () => {
+describe('offline session rejoins the host', () => {
+  it('gets a host id at the next round, so its saves forward again; another agent is refused', async () => {
     const { createAgent, agentsRoot } = await import('../src/agents/agent-store.js');
     await fs.rm(agentsRoot(), { recursive: true, force: true });
     resetConclaveHubDbForTests();
@@ -274,15 +274,15 @@ describe('offline session rejoins the hub', () => {
       success: true,
       data: { as: req.headers['x-conclavehub-parent-session'] },
     }));
-    registerHubRoutes(app);
+    registerHostRoutes(app);
     const a = createMember('b-pc');
     await createAgent({ id: 'coder', name: 'Coder', host: a.member.id });
     await createAgent({ id: 'other', name: 'Other' });
-    await writeMemberConfig({ hubUrl: 'http://hub.test:3000', token: a.token, clis: ['claude'], cases: ['proj'] });
+    await writeMemberConfig({ hostUrl: 'http://host.test:3000', token: a.token, clis: ['claude'], cases: ['proj'] });
     for (const agentId of ['coder', 'other'])
       await prepareMemberLaunch(
         `J-${agentId}`,
-        { jobId: 'j-000000000009', hubSessionId: 'm-x', agentId, taskId: '', snapshot: 'MEM' },
+        { jobId: 'j-000000000009', hostSessionId: 'm-x', agentId, taskId: '', snapshot: 'MEM' },
         { mode: 'claude', workingDir: '/tmp', local: false }
       );
     let n = 0;
@@ -298,7 +298,7 @@ describe('offline session rejoins the hub', () => {
       transcriptOf: () => null,
       localEstop: () => false,
       fetch: (async (u: URL, init: RequestInit) => {
-        if (u.pathname === '/api/hub/m/jobs')
+        if (u.pathname === '/api/host/m/jobs')
           return new Response(JSON.stringify({ success: true, data: { jobs: [] } }));
         const r = await app.inject({
           method: init.method as 'GET',
@@ -316,9 +316,9 @@ describe('offline session rejoins the hub', () => {
     await client.round();
     const e = (await memberSessionFor(mine))!;
     expect(e.jobId).toMatch(/^j-/);
-    expect(e.hubSessionId).toBe(`m-${a.member.id}-${e.jobId}`);
+    expect(e.hostSessionId).toBe(`m-${a.member.id}-${e.jobId}`);
     const r = await client.forward(mine, 'GET', '/api/agents/self/ping', undefined);
-    expect(r).toMatchObject({ status: 200, json: { data: { as: e.hubSessionId } } });
+    expect(r).toMatchObject({ status: 200, json: { data: { as: e.hostSessionId } } });
     const refused = await memberSessionFor(theirs);
     expect(refused?.jobId).toBe('offline');
     expect(refused?.cli).toBeUndefined(); // 403: not asked again

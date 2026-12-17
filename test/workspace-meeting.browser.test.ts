@@ -438,7 +438,7 @@ it('shows a recovery link and no composer for an unknown channel', async () => {
   await page.locator('#compose-main').waitFor();
 });
 
-it('keeps the join token visible while the member connects to the hub', async () => {
+it('keeps the join token visible while the member connects to the host', async () => {
   await page.goto(base + '/computers');
   await page.getByRole('button', { name: 'Add a computer' }).click();
   await page.getByLabel('Computer name').fill('Audit member');
@@ -453,7 +453,7 @@ it('keeps the join token visible while the member connects to the hub', async ()
   await pairing.getByText('Token copied.').waitFor();
   expect(await page.evaluate(async () => (await navigator.clipboard.readText()).startsWith('amm_'))).toBe(true);
 
-  const hello = await page.request.post(base + '/api/hub/m/hello', {
+  const hello = await page.request.post(base + '/api/host/m/hello', {
     headers: { Authorization: 'Bearer ' + token },
     data: { clis: ['codex'], cases: ['MeetingAudit'] },
   });

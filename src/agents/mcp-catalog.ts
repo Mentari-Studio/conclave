@@ -1,6 +1,6 @@
 /**
  * @fileoverview Per-agent MCP catalog: read-only CLI discovery, vetted host binaries, and
- * Hub-managed remote HTTPS MCP servers with AES-256-GCM encrypted headers/secrets.
+ * Host-managed remote HTTPS MCP servers with AES-256-GCM encrypted headers/secrets.
  *
  * Security invariants:
  * - Never executes or registers arbitrary `stdio` commands from the Web UI/API.
@@ -160,7 +160,7 @@ export async function addRemoteMcpServer(input: {
   };
 }
 
-/** Remove a Hub-managed remote MCP server. */
+/** Remove a Host-managed remote MCP server. */
 export async function removeRemoteMcpServer(name: string): Promise<boolean> {
   assertValidMcpName(name);
   const store = await readRemoteStore();
@@ -176,7 +176,7 @@ export interface DiscoverOpts {
   env?: Record<string, string | undefined>;
 }
 
-/** Masked catalog for UI/API: merges Hub remote servers + read-only CLI-discovered servers. */
+/** Masked catalog for UI/API: merges Host remote servers + read-only CLI-discovered servers. */
 export async function listMcpCatalog(opts: DiscoverOpts = {}): Promise<McpCatalogEntry[]> {
   const entries = new Map<string, McpCatalogEntry>();
   const remote = await readRemoteStore();

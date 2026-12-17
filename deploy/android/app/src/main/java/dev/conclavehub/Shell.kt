@@ -663,7 +663,7 @@ private fun EmergencyStop(api: Api, connection: Connection, nav: Nav, onError: (
 @Composable
 internal fun HomeScreen(api: Api, name: String, workspaces: List<Workspace>?, error: String?, unread: Map<String, Int>,
                         nav: Nav, admin: Boolean = true) {
-    var hub by remember { mutableStateOf<String?>(null) }
+    var host by remember { mutableStateOf<String?>(null) }
     var agents by remember { mutableStateOf<Map<String, Agent>>(emptyMap()) }
     var cases by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     val liveMeetings = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
@@ -671,9 +671,9 @@ internal fun HomeScreen(api: Api, name: String, workspaces: List<Workspace>?, er
     LaunchedEffect(api, workspaces, admin) {
         if (!admin) return@LaunchedEffect
         apiAttempt(nav, {}) { JSONObject(api.get("api/member")) }?.let {
-            if (it.optBoolean("configured")) hub = it.str("hubUrl")
+            if (it.optBoolean("configured")) host = it.str("hostUrl")
         }
-        if (hub != null) return@LaunchedEffect
+        if (host != null) return@LaunchedEffect
         launch { apiAttempt(nav, {}) { Parse.agents(api.get("api/agents")).associateBy { it.id } }?.let { agents = it } }
         launch {
             apiAttempt(nav, {}) {
@@ -688,12 +688,12 @@ internal fun HomeScreen(api: Api, name: String, workspaces: List<Workspace>?, er
             }
         }
     }
-    val hubUrl = hub
-    if (hubUrl != null) {
-        Page("This computer works for a hub") {
-            Text("It is a member of the hub at $hubUrl. Your workspaces, agents and chat live there.")
-            QuietButton({ openWebUrl(uri, hubUrl) }) { Text("Open the hub's page") }
-            Text("Keep ConclaveHub running here so the hub can send it work.", color = Web.muted)
+    val hostUrl = host
+    if (hostUrl != null) {
+        Page("This computer works for a host") {
+            Text("It is a member of the host at $hostUrl. Your workspaces, agents and chat live there.")
+            QuietButton({ openWebUrl(uri, hostUrl) }) { Text("Open the host's page") }
+            Text("Keep ConclaveHub running here so the host can send it work.", color = Web.muted)
         }
         return
     }

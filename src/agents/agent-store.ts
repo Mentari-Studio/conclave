@@ -73,7 +73,7 @@ export const AgentProfileSchema = z
       .max(100)
       .regex(/^[a-zA-Z0-9._:\-/]+$/)
       .optional(),
-    /** P3 §6: where this agent's workers run: this computer (unset) or a hub member id. */
+    /** P3 §6: where this agent's workers run: this computer (unset) or a host member id. */
     host: z
       .string()
       .regex(/^(local|mb-[a-z0-9]{8})$/)
