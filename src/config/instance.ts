@@ -25,7 +25,7 @@
 
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync } from 'node:fs';
 
 /** The port ConclaveHub listens on and its clients look for, unless CONCLAVEHUB_PORT or --port says otherwise. */
 export const DEFAULT_WEB_PORT = 3155;
@@ -43,6 +43,18 @@ const INSTANCE_SUFFIX = CONCLAVEHUB_INSTANCE ? `-${CONCLAVEHUB_INSTANCE}` : '';
 /** Data dir `~/.conclavehub[-<instance>]`, tmux socket `conclavehub[-<instance>]`. */
 const DATA_DIR = () => join(homedir(), `.conclavehub${INSTANCE_SUFFIX}`);
 const SOCKET = `conclavehub${INSTANCE_SUFFIX}`;
+/** Data dir of the same instance before the Conclave -> ConclaveHub rename (2026-12). */
+const LEGACY_DATA_DIR = () => join(homedir(), `.conclave${INSTANCE_SUFFIX}`);
+
+/** Moves a pre-rename `~/.conclave[-<instance>]` to the new name once, so an upgrade keeps its data. */
+export function migrateLegacyDataDir(dir: string, legacy: string): void {
+  if (existsSync(dir) || !existsSync(legacy)) return;
+  try {
+    renameSync(legacy, dir);
+  } catch {
+    /* another process moved it first, or a different filesystem: the old dir stays as it was */
+  }
+}
 
 /** Default tmux socket for this instance. `CONCLAVEHUB_TMUX_SOCKET` still overrides. */
 export function defaultTmuxSocket(): string {
@@ -74,6 +86,7 @@ let _ensured = false;
 export function getDataDir(): string {
   const dir = process.env.CONCLAVEHUB_DATA_DIR || DATA_DIR();
   if (!_ensured) {
+    if (!process.env.CONCLAVEHUB_DATA_DIR) migrateLegacyDataDir(dir, LEGACY_DATA_DIR());
     try {
       mkdirSync(dir, { recursive: true });
       _ensured = true;

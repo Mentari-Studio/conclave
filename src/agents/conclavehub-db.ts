@@ -9,7 +9,7 @@
  */
 
 import { createRequire } from 'node:module';
-import { chmodSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { dataPath } from '../config/instance.js';
 
@@ -56,6 +56,7 @@ export function db(): Db {
   const path = dataPath('conclavehub.db');
   if (handle && handlePath === path && existsSync(path)) return handle;
   closeConclaveHubDb();
+  migrateLegacyDbFile(path, dataPath('conclave.db'));
   const d = activeDriver.open(path);
   handle = d;
   handlePath = path;
@@ -64,6 +65,13 @@ export function db(): Db {
     for (const f of [path, `${path}-wal`, `${path}-shm`]) if (existsSync(f)) chmodSync(f, 0o600);
   }
   return d;
+}
+
+/** Renames a pre-rename `conclave.db` (with its -wal/-shm, so no committed write is lost) to `conclavehub.db` once. */
+export function migrateLegacyDbFile(path: string, legacy: string): void {
+  if (existsSync(path) || !existsSync(legacy)) return;
+  for (const suffix of ['-wal', '-shm', ''])
+    if (existsSync(legacy + suffix)) renameSync(legacy + suffix, path + suffix);
 }
 
 /** Close the handle (tests switch HOME between files). */
