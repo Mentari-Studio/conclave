@@ -3080,7 +3080,7 @@ export function GlobalHeader({ me, shell, children }) {
   return html`<header class="g-head">
       <${PhoneNav} badges=${shell?.badges} />
       <a class="g-brand" href=${BASE + 'home'} onClick=${link('/home')}
-        ><img src="conclavehub/logo.png" alt="" width="22" height="22" />Con<span>clave</span></a
+        ><img src="conclavehub/logo.png" alt="" width="22" height="22" />Conclave<span>Hub</span></a
       >
       ${children}
       <div class="g-right">

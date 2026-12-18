@@ -48,7 +48,7 @@ function useEvents(enabled) {
 
 function Brand() {
   return html`<p class="brand">
-    <img src="conclavehub/logo.png" alt="" width="32" height="32" />Con<span>clave</span>
+    <img src="conclavehub/logo.png" alt="" width="32" height="32" />Conclave<span>Hub</span>
   </p>`;
 }
 

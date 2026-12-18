@@ -335,7 +335,7 @@ a:hover {
 .brand img {
   width: 1.15em;
   height: 1.15em;
-  margin-right: 0.35em; /* not flex gap: that would also split "Con" from "clave" */
+  margin-right: 0.35em; /* not flex gap: that would also split "Conclave" from "Hub" */
 }
 .brand span {
   color: var(--accent);
