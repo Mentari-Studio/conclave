@@ -35,6 +35,7 @@
 - [Commands](#commands)
 - [Documentation](#documentation)
 - [Contributing](#contributing)
+- [Contact](#contact)
 - [Credits and license](#credits-and-license)
 
 ## Features
@@ -227,6 +228,12 @@ first OTA update, Android prompts once to allow **Install unknown apps** for Con
 Issues and pull requests are welcome. ConclaveHub is early: expect rough edges. Run `npm run dev` to start from
 source, `npx prettier --write <file>` (or `npm run format`) before committing (the pre-commit hook checks formatting),
 and `npm test` before you open a pull request. See the [roadmap](docs/conclavehub/GUIDE.md#status-and-roadmap).
+
+## Contact
+
+Questions, partnerships or press: **[hello@conclavehub.com](mailto:hello@conclavehub.com)**. Bugs and feature
+requests go in [GitHub Issues](https://github.com/Mentari-Studio/conclavehub/issues) so everyone can follow them.
+Website: [conclavehub.com](https://conclavehub.com).
 
 ## Credits and license
 
