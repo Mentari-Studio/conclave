@@ -30,6 +30,11 @@ dirs = "7"
 # WKWebView uses, so the probe and the window agree on which certificates pass.
 ureq = { version = "3", features = ["platform-verifier"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# gtk::Fixed holds the tab strip and tab pages (wry's GTK path). Already in the
+# tree through tao, wry and muda; this only names it.
+gtk = "0.18"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3"
 # Ignoring signals in the logo blinker (src/logo.rs). Already in the tree

@@ -7,8 +7,16 @@ needed), and ConclaveHub fills the window. Several servers open side by side as
 tabs in the title bar, one click apart. `⌃⌘F` puts it in full screen.
 
 macOS first: the app runs on 11.3 or later, and ConclaveHub's own page needs the
-WebKit of Safari 16.4 (see Known limits). The same code is meant to build for
-Windows and Linux later.
+WebKit of Safari 16.4 (see Known limits).
+
+**Linux** builds and runs (WebKitGTK; tab strip as page content under a normal
+decorated window, GTK menu bar). Needs `webkit2gtk-4.1` and `gtk3` (Arch:
+`pacman -S webkit2gtk-4.1 gtk3 pkgconf`; Debian: `libwebkit2gtk-4.1-dev
+libgtk-3-dev`), then `cargo build --release`. **Windows** is `cfg`-prepared
+(menu via `init_for_hwnd`) but has not been compiled or run. macOS-only so far:
+Keychain passwords (elsewhere not stored), JS dialogs and HTTP Basic answering
+after the first load, per-server data stores, the lid logo, keep-awake, and the
+installers (LaunchAgent, GUI installer).
 
 - **Size:** 5.3 MB for the universal `ConclaveHub.app` (Apple Silicon + Intel), 3.5 MB as a `.dmg` (measured 2026-11-09).
 - **Stack:** Rust with [tao](https://crates.io/crates/tao) (window and event loop),

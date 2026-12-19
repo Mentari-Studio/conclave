@@ -683,6 +683,21 @@ fn main() {
 
     let (window, wants_fullscreen) =
         create_main_window(&event_loop, &config).unwrap_or_else(|e| fatal(&format!("Could not open a window: {e}")));
+    // The menu bar goes in before any web view: muda packs it at the top of the
+    // GTK vbox.
+    #[cfg(target_os = "linux")]
+    {
+        use tao::platform::unix::WindowExtUnix;
+        if let Some(vbox) = window.default_vbox() {
+            let _ = menu.bar.init_for_gtk_window(window.gtk_window(), Some(vbox));
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use tao::platform::windows::WindowExtWindows;
+        // SAFETY: the window outlives its menu bar.
+        let _ = unsafe { menu.bar.init_for_hwnd(window.hwnd() as _) };
+    }
     let (width, _) = content_size(&window);
     let strip_spec = ViewSpec {
         id: ViewId(0),
@@ -1145,9 +1160,35 @@ fn build_webview(window: &Window, spec: ViewSpec<'_>, proxy: &EventLoopProxy<Use
         Load::Server { url, auth: None } => builder.with_url(url),
         Load::Nothing => builder,
     };
+    #[cfg(not(target_os = "linux"))]
     let webview = match bounds {
         Some(_) => builder.build_as_child(window)?,
         None => builder.build(window)?,
+    };
+    // wry's child views on Linux need the GTK path: bounded views go in one
+    // gtk::Fixed in the window's vbox, a pop-out fills the vbox.
+    #[cfg(target_os = "linux")]
+    let webview = {
+        use gtk::prelude::*;
+        use tao::platform::unix::WindowExtUnix;
+        use wry::WebViewBuilderExtUnix;
+        let vbox = window.default_vbox().ok_or(wry::Error::MessageSender)?;
+        match bounds {
+            Some(_) => {
+                let fixed = FIXED.with(|f| {
+                    f.borrow_mut()
+                        .get_or_insert_with(|| {
+                            let fixed = gtk::Fixed::new();
+                            vbox.pack_start(&fixed, true, true, 0);
+                            fixed.show();
+                            fixed
+                        })
+                        .clone()
+                });
+                builder.build_gtk(&fixed)?
+            }
+            None => builder.build_gtk(vbox)?,
+        }
     };
     #[cfg(target_os = "macos")]
     {
@@ -1158,6 +1199,12 @@ fn build_webview(window: &Window, spec: ViewSpec<'_>, proxy: &EventLoopProxy<Use
         }
     }
     Ok(webview)
+}
+
+#[cfg(target_os = "linux")]
+thread_local! {
+    /// The main window's container for the tab strip and the tab pages.
+    static FIXED: RefCell<Option<gtk::Fixed>> = const { RefCell::new(None) };
 }
 
 /// The connect page's address; `manual` keeps it from connecting by itself.
